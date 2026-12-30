@@ -18,10 +18,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Usual
@@ -29,6 +31,7 @@ import io.github.meldgrove.health.core.closest
 import io.github.meldgrove.health.core.number
 import io.github.meldgrove.health.core.runs
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -50,8 +53,15 @@ fun TodayScreen(data: Snapshot, notice: String?, onSources: () -> Unit) = Screen
     }
     if (data.empty) return@Screen
     DayCard(data)
-    Card { Rows(data, listOf(Measure.SLEEP, Measure.HRV, Measure.RESTING, Measure.STEPS)) }
-    Card { Rows(data, listOf(Measure.WEIGHT, Measure.BODY_FAT, Measure.MUSCLE)) }
+    Card { Rows(data, listOf(Measure.SLEEP, Measure.HRV, Measure.HRV_SDNN, Measure.RESTING, Measure.BREATHING, Measure.OXYGEN, Measure.SKIN)) }
+    Card { Rows(data, listOf(Measure.STEPS, Measure.MINDFULNESS)) }
+    Card {
+        Rows(data, listOf(Measure.WEIGHT, Measure.BODY_FAT, Measure.MUSCLE))
+        data.bloodPressure.firstOrNull()?.let {
+            Hairline()
+            PressureRow(it, data.today)
+        }
+    }
     Note("Dot: today. Darker bar: your usual range over the last 60 days.")
 }
 
@@ -95,33 +105,54 @@ private fun DayCard(data: Snapshot) = Card {
 }
 
 @Composable
-private fun Rows(data: Snapshot, measures: List<Measure>) = measures.forEachIndexed { i, measure ->
+private fun Rows(data: Snapshot, measures: List<Measure>) = data.shown(measures).forEachIndexed { i, measure ->
     if (i > 0) Hairline()
     val values = data.values.getValue(measure)
     val value = values[data.today]
-    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Dot(palette.of(measure))
-                Soft(measure.title)
+    val after = when {
+        measure.adds -> " so far"
+        measure == Measure.SKIN -> " vs. usual"
+        else -> ""
+    }
+    ValueRow(measure.title, palette.of(measure), value?.let(measure::text), after) {
+        val usual = remember(data) { Usual.of(values, data.today) }
+        when {
+            value == null -> values.keys.maxOrNull().let { last ->
+                val none = if (measure == Measure.SKIN) "After a week of nights" else "none so far"
+                Soft(if (last == null) none else "${last.format(DAY_MONTH)}\n${measure.text(values.getValue(last))}", size = 13, align = TextAlign.Center)
             }
-            if (value != null) Value(measure.text(value), after = if (measure == Measure.STEPS) " so far" else "")
-            else Label("No value today", 18, color = palette.soft)
-        }
-        Column(Modifier.width(116.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            val usual = remember(data) { Usual.of(values, data.today) }
-            when {
-                value == null -> values.keys.maxOrNull().let { last ->
-                    Soft(if (last == null) "none so far" else "${last.format(DAY_MONTH)}\n${measure.text(values.getValue(last))}", size = 13, align = TextAlign.Center)
-                }
-                usual != null -> {
-                    Meter(measure, value, usual)
-                    Soft(measure.range(usual), size = 13, align = TextAlign.Center)
-                }
-                else -> Soft("Usual range after a week", size = 13, align = TextAlign.Center)
+            usual != null -> {
+                Meter(measure, value, usual)
+                Soft(measure.range(usual), size = 13, align = TextAlign.Center)
             }
+            else -> Soft("Usual range after a week", size = 13, align = TextAlign.Center)
         }
     }
+}
+
+/** The newest reading. Two values have no single usual range, so it shows when that was instead. */
+@Composable
+private fun PressureRow(newest: BloodPressure, today: LocalDate) {
+    val text = BloodPressure.text(newest.upper, newest.lower)
+    val now = newest.day == today
+    ValueRow("Blood pressure", palette.heart, text.takeIf { now }) {
+        Soft(if (now) "at ${clock(newest.time, newest.offset)}" else "${newest.day.format(DAY_MONTH)}\n$text", size = 13, align = TextAlign.Center)
+    }
+}
+
+/** A name with its value of today on the left, and what helps to read it on the right. */
+@Composable
+private fun ValueRow(title: String, color: Color, value: String?, after: String = "", right: @Composable () -> Unit) = Row(
+    Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Dot(color)
+            Soft(title)
+        }
+        if (value != null) Value(value, after = after) else Label("No value today", 18, color = palette.soft)
+    }
+    Column(Modifier.width(116.dp), horizontalAlignment = Alignment.CenterHorizontally) { right() }
 }
 
 /** The usual range as a bar, and today's value as a dot on it. */
@@ -133,7 +164,7 @@ private fun Meter(measure: Measure, value: Double, usual: Usual) {
         val middle = size.height / 2
         val span = (usual.max - usual.min).takeIf { it > 0 } ?: 1.0
         fun x(v: Double) = edge + (size.width - 2 * edge) * ((v - usual.min) / span).coerceIn(0.0, 1.0).toFloat()
-        fun bar(from: Float, to: Float, height: Float, color: androidx.compose.ui.graphics.Color) =
+        fun bar(from: Float, to: Float, height: Float, color: Color) =
             drawRoundRect(color, Offset(from, middle - height / 2), Size(to - from, height), CornerRadius(height / 2))
         bar(0f, size.width, 4.dp.toPx(), colors.hair)
         bar(x(usual.low) - edge / 2, x(usual.high) + edge / 2, 8.dp.toPx(), colors.soft.copy(alpha = .45f))

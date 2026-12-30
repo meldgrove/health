@@ -121,8 +121,8 @@ class MainActivity : ComponentActivity() {
                     Tab.TODAY -> TodayScreen(data, notice(data)) { sources = true }
                     Tab.TRENDS -> TrendsScreen(data, period) { period = it }
                     Tab.SLEEP -> SleepScreen(data, app.store, ::sourceName) { night -> app.delete { delete(night.source, night.sessions) } }
-                    Tab.BODY -> BodyScreen(data, app.store, period, ::sourceName, { app.delete { delete(it) } }) { period = it }
-                    Tab.ACTIVITY -> ActivitiesScreen(data, app.zones, ::sourceName) { app.delete { delete(it.source, listOf(it.session)) } }
+                    Tab.BODY -> BodyScreen(data, app.store, period, ::sourceName, { app.delete { delete(it) } }, { app.delete { delete(it) } }) { period = it }
+                    Tab.ACTIVITY -> ActivitiesScreen(data, app.store, app.zones, ::sourceName) { app.delete { delete(it.source, listOf(it.session)) } }
                 }
             }
         }

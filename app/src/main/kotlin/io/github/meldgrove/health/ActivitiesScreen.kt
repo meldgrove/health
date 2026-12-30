@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,17 +16,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.meldgrove.health.core.Metric
+import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
+import io.github.meldgrove.health.core.Workout
 import io.github.meldgrove.health.core.Zones
 import io.github.meldgrove.health.core.closest
 import io.github.meldgrove.health.core.dayOf
@@ -35,11 +41,13 @@ import io.github.meldgrove.health.core.time
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val WEEKDAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
 @Composable
-fun ActivitiesScreen(data: Snapshot, zones: Zones, sourceName: (String) -> String, onDelete: (Activity) -> Unit) = Screen {
+fun ActivitiesScreen(data: Snapshot, store: Store, zones: Zones, sourceName: (String) -> String, onDelete: (Activity) -> Unit) = Screen {
     Title("Activities")
     if (data.activities.isEmpty()) {
         Card {
@@ -49,7 +57,7 @@ fun ActivitiesScreen(data: Snapshot, zones: Zones, sourceName: (String) -> Strin
         return@Screen
     }
     var open by remember(data) { mutableStateOf(data.activities.first()) }
-    Detail(open, zones, data.today, sourceName(open.source)) { onDelete(open) }
+    Detail(open, store, zones, data.today, sourceName(open.source)) { onDelete(open) }
     val others = data.activities.filter { it !== open }
     if (others.isNotEmpty()) Card {
         others.forEachIndexed { i, it ->
@@ -66,15 +74,30 @@ private fun date(session: Session, today: LocalDate): String {
 }
 
 @Composable
-private fun Detail(activity: Activity, zones: Zones, today: LocalDate, source: String, onDelete: () -> Unit) = Card {
+private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalDate, source: String, onDelete: () -> Unit) = Card {
     val session = activity.session
     val readings = activity.heartRate
+    val found by produceState<Workout?>(null, activity) { value = withContext(Dispatchers.IO) { store.workout(activity.source, session) } }
+    // Until the new one is read, this is still the activity shown before.
+    val workout = found?.takeIf { it.session == session }
     Head(session.title, date(session, today))
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Fact(time(session.end - session.start), "Time", Modifier.weight(1f))
         Fact(if (readings.isEmpty()) "none" else number(readings.map { it.value }.average()) + " bpm", "Average heart rate", Modifier.weight(1f))
     }
+    for (pair in workout?.facts.orEmpty().chunked(2)) Row(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        for (it in pair) Fact(it.value, it.name, Modifier.weight(1f))
+        if (pair.size == 1) Spacer(Modifier.weight(1f))
+    }
+    if (workout?.speedFromDistance == true) Soft("Average ${workout.sport.speedTitle}: distance divided by time, breaks included.", Modifier.padding(bottom = 10.dp), 13)
     if (readings.isEmpty()) Soft("No heart rate for this activity.") else Pulse(activity, zones)
+    if (workout != null) {
+        val speed = workout.readings(Metric.SPEED)
+        val power = workout.readings(Metric.POWER)
+        val name = workout.sport.speedTitle.replaceFirstChar(Char::uppercase)
+        if (speed.size > 1) Curve(name, session, speed, palette.steps, Modifier.padding(top = 16.dp), top = "fastest", format = workout.sport::speed)
+        if (power.size > 1) Curve("Power", session, power, palette.steps, Modifier.padding(top = 16.dp)) { number(it) + " W" }
+    }
     Soft("From $source.", Modifier.padding(top = 8.dp), 13)
     DeleteButton("this activity", "${session.title}, ${date(session, today)}, ${time(session.end - session.start)}. The heart rate stays.", onDelete = onDelete)
 }
@@ -82,24 +105,12 @@ private fun Detail(activity: Activity, zones: Zones, today: LocalDate, source: S
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Pulse(activity: Activity, zones: Zones) {
-    val session = activity.session
     val readings = activity.heartRate
-    val runs = remember(activity) { runs(readings) }
+    val low = readings.minOf { it.value }
     val high = readings.maxOf { it.value }
-    val length = session.end - session.start
-    var touched by remember(activity) { mutableStateOf<Float?>(null) }
-    val text = touched?.let { at ->
-        "${time((at * length).toLong())} · ${closest(runs, session.start + (at * length).toLong())?.let { number(it.value) + " bpm" } ?: "no value"}"
-    } ?: "highest ${number(high)} bpm"
-    Head("Heart rate", text, Modifier.padding(bottom = 4.dp))
-    Chart("Heart rate during the activity, highest ${number(high)} bpm", 96.dp, { touched = it }, right = 32.dp) {
-        val low = readings.minOf { it.value }
-        val scale = Scale(low - 5, high + 5, plot, 0f)
-        for (bpm in 40..220 step if (high - low > 60) 30 else 20) if (bpm > low && bpm < high) grid(scale.y(bpm.toDouble()), "$bpm")
-        for (run in runs) line(run.map { Offset((it.start - session.start).toFloat() / length * wide, scale.y(it.value)) }, colors.heart)
-        axis(listOf(0f to "0 min", wide / 2 to time(length / 2), wide to time(length)))
-    }
-    val times = zones.times(readings, session.end)
+    val lines = (40..220 step if (high - low > 60) 30 else 20).filter { it > low && it < high }
+    Curve("Heart rate", activity.session, readings, palette.heart, lines = lines) { number(it) + " bpm" }
+    val times = zones.times(readings, activity.session.end)
     ZoneBar(times)
     FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(14.dp), Arrangement.spacedBy(4.dp)) {
         times.forEachIndexed { i, it ->
@@ -108,6 +119,31 @@ private fun Pulse(activity: Activity, zones: Zones) {
                 Soft("Zone ${i + 1}: ${time(it)}", size = 13)
             }
         }
+    }
+}
+
+/** Readings during the activity, all on the same time axis. [lines] are drawn across with their number. */
+@Composable
+private fun Curve(
+    name: String, session: Session, readings: List<Sample>, color: Color, modifier: Modifier = Modifier, lines: List<Int> = emptyList(), top: String = "highest", format: (Double) -> String,
+) = Column(modifier) {
+    val runs = remember(readings) { runs(readings) }
+    val low = readings.minOf { it.value }
+    val high = readings.maxOf { it.value }
+    val length = session.end - session.start
+    var touched by remember(session) { mutableStateOf<Float?>(null) }
+    val highest = "$top ${format(high)}"
+    val text = touched?.let { at ->
+        val time = (at * length).toLong()
+        "${time(time)} · ${closest(runs, session.start + time)?.let { format(it.value) } ?: "no value"}"
+    } ?: highest
+    Head(name, text, Modifier.padding(bottom = 4.dp))
+    Chart("$name during the activity, $highest", 96.dp, { touched = it }, right = 32.dp) {
+        val air = maxOf((high - low) * .1, if (high == low) 1.0 else 0.0)
+        val scale = Scale(low - air, high + air, plot, 0f)
+        for (it in lines) grid(scale.y(it.toDouble()), "$it")
+        for (run in runs) line(run.map { Offset((it.start - session.start).toFloat() / length * wide, scale.y(it.value)) }, color)
+        axis(listOf(0f to "0 min", wide / 2 to time(length / 2), wide to time(length)))
     }
 }
 

@@ -15,6 +15,42 @@ fun dayOf(time: Long, offset: Int): LocalDate = LocalDate.ofEpochDay(Math.floorD
 fun pickSource(values: List<DayValue>): Map<LocalDate, DayValue> =
     values.groupBy { it.day }.mapValues { (_, sameDay) -> sameDay.minBy { rank(it.source) } }
 
+/** The time of all sessions that begin on a day, per source. */
+fun timePerDay(sessions: List<Pair<String, Session>>): List<DayValue> = sessions
+    .groupBy { (source, it) -> dayOf(it.start, it.offset) to source }
+    .map { (key, own) -> DayValue(key.first, key.second, own.sumOf { (_, it) -> it.end - it.start }.toDouble()) }
+
+/**
+ * How far each day is from what was usual before it: the median of the
+ * [Usual.DAYS] days before. Days with fewer than [Usual.ENOUGH] values before
+ * them are left out. Per source, because two devices never measure the same skin.
+ */
+fun againstUsual(values: List<DayValue>): List<DayValue> = values.groupBy { it.source }.values.flatMap { own ->
+    val days = own.associate { it.day to it.value }
+    own.mapNotNull {
+        val before = (1..Usual.DAYS).mapNotNull { ago -> days[it.day.minusDays(ago)] }.sorted()
+        if (before.size < Usual.ENOUGH) null else it.copy(value = it.value - (before[(before.size - 1) / 2] + before[before.size / 2]) / 2)
+    }
+}
+
+/** One reading in mmHg. Upper and lower belong together and are never shown alone. */
+data class BloodPressure(val source: String, val time: Long, val offset: Int, val upper: Double, val lower: Double) {
+    val day: LocalDate get() = dayOf(time, offset)
+
+    companion object {
+        fun text(upper: Double, lower: Double) = "${number(upper)}/${number(lower)} mmHg"
+
+        /** All readings of one source per day; see [rank]. */
+        fun pick(readings: List<BloodPressure>): List<BloodPressure> = readings.groupBy { it.day }.values.flatMap { sameDay ->
+            val best = sameDay.minOf { rank(it.source) }
+            sameDay.filter { rank(it.source) == best }
+        }
+
+        fun average(readings: List<BloodPressure>, part: (BloodPressure) -> Double): Map<LocalDate, Double> =
+            readings.groupBy { it.day }.mapValues { (_, sameDay) -> sameDay.map(part).average() }
+    }
+}
+
 /**
  * One night: the sleep sessions of a source with less than [GAP] between them,
  * because some devices end a session when somebody gets up for a while.

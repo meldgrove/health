@@ -6,16 +6,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.DayValue
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Measure
+import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
 import io.github.meldgrove.health.core.Zones
+import io.github.meldgrove.health.core.againstUsual
 import io.github.meldgrove.health.core.pickSource
+import io.github.meldgrove.health.core.timePerDay
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +36,10 @@ class Snapshot(
     val today: LocalDate,
     val nights: Map<LocalDate, Night>,
     val days: Map<Measure, Map<LocalDate, DayValue>>,
+    /** What has values at all, even if none could be worked out for a day yet. */
+    private val arrived: Set<Measure>,
+    /** Newest first. */
+    val bloodPressure: List<BloodPressure>,
     val activities: List<Activity>,
     val moreActivities: Boolean,
     /** Heart rate from [chartFrom] until now. */
@@ -39,7 +47,10 @@ class Snapshot(
     val heartRate: List<Sample>,
 ) {
     val values: Map<Measure, Map<LocalDate, Double>> = days.mapValues { (_, all) -> all.mapValues { it.value.value } }
-    val empty = nights.isEmpty() && activities.isEmpty() && heartRate.isEmpty() && days.values.all { it.isEmpty() }
+    val empty = nights.isEmpty() && activities.isEmpty() && heartRate.isEmpty() && bloodPressure.isEmpty() && arrived.isEmpty()
+
+    /** Leaves out what is optional and never had a value. */
+    fun shown(measures: List<Measure>) = measures.filter { !it.optional || it in arrived }
 }
 
 class Activity(val source: String, val session: Session, val heartRate: List<Sample>)
@@ -129,15 +140,21 @@ class HealthApp : Application() {
         val since = today.minusDays(2 * 364L + 1).atStartOfDay(zone).toInstant().toEpochMilli()
         val nights = Night.of(store.sessions(SessionType.SLEEP, since))
         val days = Measure.entries.associateWith { measure ->
-            measure.metric?.let { pickSource(store.days(it, since)) }
-                ?: nights.mapValues { (day, night) -> DayValue(day, night.source, night.asleep.toDouble()) }
+            when (measure) {
+                Measure.SLEEP -> nights.mapValues { (day, night) -> DayValue(day, night.source, night.asleep.toDouble()) }
+                Measure.MINDFULNESS -> pickSource(timePerDay(store.sessions(SessionType.MINDFULNESS, since)))
+                Measure.OXYGEN -> pickSource(store.asleep(Metric.OXYGEN_SATURATION, nights.values))
+                Measure.SKIN -> pickSource(againstUsual(store.asleep(Metric.SKIN_TEMPERATURE, nights.values)))
+                else -> pickSource(store.days(measure.metric!!, since))
+            }
         }
+        val arrived = Measure.entries.filterTo(mutableSetOf()) { days.getValue(it).isNotEmpty() || it.metric?.let(store::delivered)?.isNotEmpty() == true }
         val activities = store.sessions(SessionType.ACTIVITY, since, ACTIVITIES + 1)
         // From 22:00 the evening before, or earlier for an early night.
         val evening = today.atStartOfDay(zone).toInstant().toEpochMilli() - 2 * HOUR
         val from = minOf(evening, nights[today]?.start ?: evening)
         return Snapshot(
-            today, nights, days,
+            today, nights, days, arrived, BloodPressure.pick(store.bloodPressure(since)),
             activities.take(ACTIVITIES).map { (source, it) -> Activity(source, it, store.heartRate(it.start, it.end)) }, activities.size > ACTIVITIES,
             from, store.heartRate(from, System.currentTimeMillis()),
         )

@@ -11,16 +11,31 @@ import android.health.connect.changelog.ChangeLogTokenRequest
 import android.health.connect.changelog.ChangeLogTokenResponse
 import android.health.connect.changelog.ChangeLogsRequest
 import android.health.connect.changelog.ChangeLogsResponse
+import android.health.connect.datatypes.ActiveCaloriesBurnedRecord
+import android.health.connect.datatypes.BloodPressureRecord
 import android.health.connect.datatypes.BodyFatRecord
+import android.health.connect.datatypes.CyclingPedalingCadenceRecord
+import android.health.connect.datatypes.DistanceRecord
+import android.health.connect.datatypes.ElevationGainedRecord
 import android.health.connect.datatypes.ExerciseSessionRecord
 import android.health.connect.datatypes.ExerciseSessionType
 import android.health.connect.datatypes.HeartRateRecord
 import android.health.connect.datatypes.HeartRateVariabilityRmssdRecord
 import android.health.connect.datatypes.InstantRecord
+import android.health.connect.datatypes.IntervalRecord
+import android.health.connect.datatypes.MindfulnessSessionRecord
+import android.health.connect.datatypes.OxygenSaturationRecord
+import android.health.connect.datatypes.PowerRecord
+import android.health.connect.datatypes.RespiratoryRateRecord
 import android.health.connect.datatypes.RestingHeartRateRecord
+import android.health.connect.datatypes.SkinTemperatureRecord
 import android.health.connect.datatypes.SleepSessionRecord
 import android.health.connect.datatypes.SleepSessionRecord.StageType
+import android.health.connect.datatypes.SpeedRecord
+import android.health.connect.datatypes.StepsCadenceRecord
 import android.health.connect.datatypes.StepsRecord
+import android.health.connect.datatypes.TotalCaloriesBurnedRecord
+import android.health.connect.datatypes.Vo2MaxRecord
 import android.health.connect.datatypes.WeightRecord
 import android.os.OutcomeReceiver
 import io.github.meldgrove.health.core.Metric
@@ -28,6 +43,7 @@ import io.github.meldgrove.health.core.Record
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
+import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.Stage
 import io.github.meldgrove.health.core.StageKind
 import java.time.Instant
@@ -53,9 +69,11 @@ class HealthConnect(private val context: Context, private val store: Store) {
             val before = store.progress(type.name)
             val history = allowed(HISTORY)
             try {
+                // Versions before the workout details did not store the sport of an activity.
+                val incomplete = type == Type.ACTIVITY && store.delivered(Metric.SPORT).isEmpty()
                 val next = if (before?.token == null) readAll(manager, type) else readChanges(manager, type, before.token).also {
                     // After the changes, because only they tell what was deleted.
-                    if (history && !before.history) readRecords(manager, type)
+                    if (incomplete || (history && !before.history)) readRecords(manager, type)
                 }
                 store.save(type.name, Progress(next, System.currentTimeMillis(), history, null))
             } catch (e: HealthConnectException) {
@@ -123,17 +141,35 @@ class HealthConnect(private val context: Context, private val store: Store) {
         else -> e.message ?: "Error ${e.errorCode}"
     }
 
-    enum class Type(val title: String, val permission: String, val record: Class<out PlatformRecord>, val pageSize: Int = 1000) {
-        SLEEP("Sleep", HealthPermissions.READ_SLEEP, SleepSessionRecord::class.java),
-        HRV("HRV", HealthPermissions.READ_HEART_RATE_VARIABILITY, HeartRateVariabilityRmssdRecord::class.java),
-        RESTING("Resting heart rate", HealthPermissions.READ_RESTING_HEART_RATE, RestingHeartRateRecord::class.java),
-        STEPS("Steps", HealthPermissions.READ_STEPS, StepsRecord::class.java),
-        WEIGHT("Weight", HealthPermissions.READ_WEIGHT, WeightRecord::class.java),
-        BODY_FAT("Body fat", HealthPermissions.READ_BODY_FAT, BodyFatRecord::class.java),
-        ACTIVITY("Activities", HealthPermissions.READ_EXERCISE, ExerciseSessionRecord::class.java),
+    /** Each delivers a [metric] or a [session]; blood pressure delivers two metrics and is counted by the first. */
+    enum class Type(
+        val title: String, val permission: String, val record: Class<out PlatformRecord>,
+        val metric: Metric? = null, val session: SessionType? = null, val pageSize: Int = 1000,
+    ) {
+        SLEEP("Sleep", HealthPermissions.READ_SLEEP, SleepSessionRecord::class.java, session = SessionType.SLEEP),
+        HRV("HRV", HealthPermissions.READ_HEART_RATE_VARIABILITY, HeartRateVariabilityRmssdRecord::class.java, Metric.HRV),
+        RESTING("Resting heart rate", HealthPermissions.READ_RESTING_HEART_RATE, RestingHeartRateRecord::class.java, Metric.RESTING_HEART_RATE),
+        BREATHING("Breathing rate", HealthPermissions.READ_RESPIRATORY_RATE, RespiratoryRateRecord::class.java, Metric.RESPIRATORY_RATE),
+        OXYGEN("Blood oxygen", HealthPermissions.READ_OXYGEN_SATURATION, OxygenSaturationRecord::class.java, Metric.OXYGEN_SATURATION),
+        SKIN("Skin temperature", HealthPermissions.READ_SKIN_TEMPERATURE, SkinTemperatureRecord::class.java, Metric.SKIN_TEMPERATURE, pageSize = 50),
+        VO2_MAX("VO₂ max", HealthPermissions.READ_VO2_MAX, Vo2MaxRecord::class.java, Metric.VO2_MAX),
+        BLOOD_PRESSURE("Blood pressure", HealthPermissions.READ_BLOOD_PRESSURE, BloodPressureRecord::class.java, Metric.SYSTOLIC),
+        STEPS("Steps", HealthPermissions.READ_STEPS, StepsRecord::class.java, Metric.STEPS),
+        MINDFULNESS("Mindfulness", HealthPermissions.READ_MINDFULNESS, MindfulnessSessionRecord::class.java, session = SessionType.MINDFULNESS),
+        WEIGHT("Weight", HealthPermissions.READ_WEIGHT, WeightRecord::class.java, Metric.WEIGHT),
+        BODY_FAT("Body fat", HealthPermissions.READ_BODY_FAT, BodyFatRecord::class.java, Metric.BODY_FAT),
+        ACTIVITY("Activities", HealthPermissions.READ_EXERCISE, ExerciseSessionRecord::class.java, session = SessionType.ACTIVITY),
+        DISTANCE("Distance", HealthPermissions.READ_DISTANCE, DistanceRecord::class.java, Metric.DISTANCE),
+        ELEVATION("Elevation gained", HealthPermissions.READ_ELEVATION_GAINED, ElevationGainedRecord::class.java, Metric.ELEVATION_GAINED),
+        ACTIVE_CALORIES("Active calories", HealthPermissions.READ_ACTIVE_CALORIES_BURNED, ActiveCaloriesBurnedRecord::class.java, Metric.ACTIVE_CALORIES),
+        TOTAL_CALORIES("Total calories", HealthPermissions.READ_TOTAL_CALORIES_BURNED, TotalCaloriesBurnedRecord::class.java, Metric.TOTAL_CALORIES),
 
-        /** Last, because it has the most data, and in small pages: one record can hold a whole day. */
-        HEART_RATE("Heart rate", HealthPermissions.READ_HEART_RATE, HeartRateRecord::class.java, 50),
+        // Last, because they have the most data, and in small pages: one record can hold a whole day.
+        SPEED("Speed", HealthPermissions.READ_SPEED, SpeedRecord::class.java, Metric.SPEED, pageSize = 50),
+        POWER("Power", HealthPermissions.READ_POWER, PowerRecord::class.java, Metric.POWER, pageSize = 50),
+        CYCLING_CADENCE("Cycling cadence", HealthPermissions.READ_EXERCISE, CyclingPedalingCadenceRecord::class.java, Metric.CYCLING_CADENCE, pageSize = 50),
+        STEP_CADENCE("Step cadence", HealthPermissions.READ_STEPS, StepsCadenceRecord::class.java, Metric.STEP_CADENCE, pageSize = 50),
+        HEART_RATE("Heart rate", HealthPermissions.READ_HEART_RATE, HeartRateRecord::class.java, Metric.HEART_RATE, pageSize = 50),
     }
 
     companion object {
@@ -144,12 +180,31 @@ class HealthConnect(private val context: Context, private val store: Store) {
         fun convert(record: PlatformRecord): Record? {
             val source = record.metadata.dataOrigin.packageName ?: return null
             val samples = when (record) {
-                is StepsRecord -> listOf(Sample(Metric.STEPS, record.startTime.toEpochMilli(), record.endTime.toEpochMilli(), record.startZoneOffset.totalSeconds, record.count.toDouble()))
+                is StepsRecord -> listOf(record.whole(Metric.STEPS, record.count.toDouble()))
                 is HeartRateRecord -> record.samples.map { one(Metric.HEART_RATE, it.time, record.startZoneOffset.totalSeconds, it.beatsPerMinute.toDouble()) }
                 is RestingHeartRateRecord -> listOf(record.one(Metric.RESTING_HEART_RATE, record.beatsPerMinute.toDouble()))
                 is HeartRateVariabilityRmssdRecord -> listOf(record.one(Metric.HRV, record.heartRateVariabilityMillis))
                 is WeightRecord -> listOf(record.one(Metric.WEIGHT, record.weight.inGrams / 1000))
                 is BodyFatRecord -> listOf(record.one(Metric.BODY_FAT, record.percentage.value))
+                is RespiratoryRateRecord -> listOf(record.one(Metric.RESPIRATORY_RATE, record.rate))
+                is OxygenSaturationRecord -> listOf(record.one(Metric.OXYGEN_SATURATION, record.percentage.value))
+                // Without the temperature they start from, the differences say nothing.
+                is SkinTemperatureRecord -> record.baseline?.let { baseline ->
+                    record.deltas.map { one(Metric.SKIN_TEMPERATURE, it.time, record.startZoneOffset.totalSeconds, baseline.inCelsius + it.delta.inCelsius) }
+                }.orEmpty()
+                is Vo2MaxRecord -> listOf(record.one(Metric.VO2_MAX, record.vo2MillilitersPerMinuteKilogram))
+                is BloodPressureRecord -> listOf(
+                    record.one(Metric.SYSTOLIC, record.systolic.inMillimetersOfMercury), record.one(Metric.DIASTOLIC, record.diastolic.inMillimetersOfMercury),
+                )
+                is DistanceRecord -> listOf(record.whole(Metric.DISTANCE, record.distance.inMeters))
+                is ElevationGainedRecord -> listOf(record.whole(Metric.ELEVATION_GAINED, record.elevation.inMeters))
+                is ActiveCaloriesBurnedRecord -> listOf(record.whole(Metric.ACTIVE_CALORIES, record.energy.inCalories / 1000))
+                is TotalCaloriesBurnedRecord -> listOf(record.whole(Metric.TOTAL_CALORIES, record.energy.inCalories / 1000))
+                is SpeedRecord -> record.samples.map { one(Metric.SPEED, it.time, record.startZoneOffset.totalSeconds, it.speed.inMetersPerSecond) }
+                is PowerRecord -> record.samples.map { one(Metric.POWER, it.time, record.startZoneOffset.totalSeconds, it.power.inWatts) }
+                is CyclingPedalingCadenceRecord -> record.samples.map { one(Metric.CYCLING_CADENCE, it.time, record.startZoneOffset.totalSeconds, it.revolutionsPerMinute) }
+                is StepsCadenceRecord -> record.samples.map { one(Metric.STEP_CADENCE, it.time, record.startZoneOffset.totalSeconds, it.rate) }
+                is ExerciseSessionRecord -> listOf(record.whole(Metric.SPORT, sport(record.exerciseType).id.toDouble()))
                 else -> emptyList()
             }
             val session = when (record) {
@@ -159,13 +214,22 @@ class HealthConnect(private val context: Context, private val store: Store) {
                 )
                 is ExerciseSessionRecord -> Session(
                     SessionType.ACTIVITY, record.startTime.toEpochMilli(), record.endTime.toEpochMilli(), record.startZoneOffset.totalSeconds,
-                    title = record.title?.toString()?.takeIf { it.isNotBlank() } ?: exerciseName(record.exerciseType),
+                    title = record.title?.toString()?.takeIf { it.isNotBlank() } ?: sport(record.exerciseType).title,
+                )
+                is MindfulnessSessionRecord -> Session(
+                    SessionType.MINDFULNESS, record.startTime.toEpochMilli(), record.endTime.toEpochMilli(), record.startZoneOffset.totalSeconds,
+                    title = record.title?.toString().orEmpty(),
                 )
                 else -> null
             }
-            // Zero means "not measured" for all of these.
-            return Record(source, record.metadata.id, samples.filter { it.value > 0 }, listOfNotNull(session))
+            return Record(source, record.metadata.id, samples.filter { it.value > 0 || it.metric in ZERO_COUNTS }, listOfNotNull(session))
         }
+
+        /** Standing still is a value. For everything else, zero means "not measured". */
+        private val ZERO_COUNTS = setOf(Metric.SPEED, Metric.POWER, Metric.SPORT)
+
+        private fun IntervalRecord.whole(metric: Metric, value: Double) =
+            Sample(metric, startTime.toEpochMilli(), endTime.toEpochMilli(), startZoneOffset.totalSeconds, value)
 
         private fun InstantRecord.one(metric: Metric, value: Double) = one(metric, time, zoneOffset.totalSeconds, value)
 
@@ -180,16 +244,16 @@ class HealthConnect(private val context: Context, private val store: Store) {
             else -> null
         }
 
-        private fun exerciseName(type: Int) = when (type) {
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_ROWING_MACHINE, ExerciseSessionType.EXERCISE_SESSION_TYPE_ROWING -> "Rowing"
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_STRENGTH_TRAINING, ExerciseSessionType.EXERCISE_SESSION_TYPE_WEIGHTLIFTING -> "Strength training"
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_WALKING -> "Walking"
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING, ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING_TREADMILL -> "Running"
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_BIKING, ExerciseSessionType.EXERCISE_SESSION_TYPE_BIKING_STATIONARY -> "Cycling"
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_HIKING -> "Hiking"
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_SWIMMING_POOL, ExerciseSessionType.EXERCISE_SESSION_TYPE_SWIMMING_OPEN_WATER -> "Swimming"
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_YOGA -> "Yoga"
-            else -> "Activity"
+        private fun sport(type: Int): Sport = when (type) {
+            ExerciseSessionType.EXERCISE_SESSION_TYPE_ROWING_MACHINE, ExerciseSessionType.EXERCISE_SESSION_TYPE_ROWING -> Sport.ROWING
+            ExerciseSessionType.EXERCISE_SESSION_TYPE_STRENGTH_TRAINING, ExerciseSessionType.EXERCISE_SESSION_TYPE_WEIGHTLIFTING -> Sport.STRENGTH
+            ExerciseSessionType.EXERCISE_SESSION_TYPE_WALKING -> Sport.WALKING
+            ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING, ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING_TREADMILL -> Sport.RUNNING
+            ExerciseSessionType.EXERCISE_SESSION_TYPE_BIKING, ExerciseSessionType.EXERCISE_SESSION_TYPE_BIKING_STATIONARY -> Sport.CYCLING
+            ExerciseSessionType.EXERCISE_SESSION_TYPE_HIKING -> Sport.HIKING
+            ExerciseSessionType.EXERCISE_SESSION_TYPE_SWIMMING_POOL, ExerciseSessionType.EXERCISE_SESSION_TYPE_SWIMMING_OPEN_WATER -> Sport.SWIMMING
+            ExerciseSessionType.EXERCISE_SESSION_TYPE_YOGA -> Sport.YOGA
+            else -> Sport.OTHER
         }
     }
 }

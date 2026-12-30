@@ -20,8 +20,8 @@ A SQLite database in the app's private storage. The code is
 | --- | --- |
 | `source` | an app that wrote data; for openScale also whose measurements these are |
 | `record` | a record with the id its app gave it, and its state: there, deleted by its source, or deleted in this app |
-| `sample` | one number at one time: steps, heart rate, resting heart rate, HRV, weight, body fat, muscle |
-| `session` | something with a beginning and an end: sleep with its stages, or an activity |
+| `sample` | one number at one time, or for a stretch of time. The types and their units are in [`Data.kt`](../core/src/main/kotlin/io/github/meldgrove/health/core/Data.kt) |
+| `session` | something with a beginning and an end: sleep with its stages, an activity, or mindfulness |
 | `progress` | where reading goes on for one type, and what went wrong last time |
 | `waiting` | a day of one type and source that changed since it was last sent; triggers fill it |
 | `sent` | a hash of what was last sent for such a day |
@@ -30,11 +30,14 @@ A SQLite database in the app's private storage. The code is
 
 - **Heart rate** is stored per reading, not per record. Gadgetbridge writes many
   readings into one record without a stable id. If it groups them differently next
-  time, the readings still have the same times.
+  time, the readings still have the same times. The same goes for skin temperature,
+  speed, power and cadence.
+- **Blood pressure** is two samples with the same time and source.
+- **The kind of an activity** is a sample too, because its title can be in any
+  language.
 - **Sleep** goes by record id, because Gadgetbridge moves the start and end of a
   night when later data arrives and keeps the id.
-
-- **Corrections:** some apps correct a night or steps by deleting the record and
+- **Corrections:** some apps correct a night, steps or a distance by deleting the record and
   writing a new one. So a record its source has deleted goes when another one of the
   same source and type covers some of the same time. Otherwise both would count.
 - **Deleted in this app:** the record stays without its values, so that reading it
