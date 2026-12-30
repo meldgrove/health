@@ -8,6 +8,8 @@ A SQLite database in the app's private storage. The code is
 - Every value keeps its **source**: the package name of the app that wrote it.
   Values from two sources stay side by side and are never added up.
 - Reading the same data twice changes nothing.
+- What a source deletes stays here. Only the person deletes values, in the app, and
+  then they stay away even if the source still has them.
 - A missing value has no row. A zero that means "not measured" is not stored.
 - Times are UTC in milliseconds, with the offset of that moment, so a value stays
   on its day after a trip.
@@ -16,18 +18,30 @@ A SQLite database in the app's private storage. The code is
 
 | Table | One row is |
 | --- | --- |
-| `source` | an app that wrote data |
-| `record` | a record with the id its app gave it, for changes and deletions |
+| `source` | an app that wrote data; for openScale also whose measurements these are |
+| `record` | a record with the id its app gave it, and its state: there, deleted by its source, or deleted in this app |
 | `sample` | one number at one time: steps, heart rate, resting heart rate, HRV, weight, body fat, muscle |
 | `session` | something with a beginning and an end: sleep with its stages, or an activity |
 | `progress` | where reading goes on for one type, and what went wrong last time |
 
 - **Heart rate** is stored per reading, not per record. Gadgetbridge writes many
   readings into one record without a stable id. If it groups them differently next
-  time, the readings still have the same times. When such a record is deleted, the
-  time it covered is read again, because another record may hold the same readings.
+  time, the readings still have the same times.
 - **Sleep** goes by record id, because Gadgetbridge moves the start and end of a
   night when later data arrives and keeps the id.
+
+- **Corrections:** some apps correct a night or steps by deleting the record and
+  writing a new one. So a record its source has deleted goes when another one of the
+  same source and type covers some of the same time. Otherwise both would count.
+- **Deleted in this app:** the record stays without its values, so that reading it
+  again does not bring them back.
+- **openScale** has one measurement per person and time. The time is the id here,
+  because openScale's own numbers start again when it is reset. If somebody changes
+  the time of a measurement there, the old one stays and can be deleted here.
+- **Another person in openScale:** the measurements until then are put aside as the
+  source `com.health.openscale#<number> <name>`, which no screen shows. They come back
+  when that person is chosen again. Somebody with the same name as before, or
+  else the same number, is the same person, for example after a reset.
 
 ## Which source is shown
 
@@ -39,6 +53,5 @@ by name.
 - **Health Connect:** everything once, then only changes, with one token per type.
   A token expires after 30 days without use; then everything is read again. The
   same happens when access to past data is allowed later.
-- **openScale:** reports no changes, so its list is read in full each time and
-  replaces the stored one. An empty list replaces nothing: openScale also answers
-  with an empty list when it fails.
+- **openScale:** reports no changes, so its list is read in full each time.
+  What is missing from it stays here.
