@@ -5,7 +5,7 @@ and activities from your own devices on one phone, for Android without Google
 services. No account. The data stays on the phone, unless you turn on an encrypted
 copy to a server of your own.
 
-![Today, a night, an activity, and the trends in dark mode](docs/screenshots.png)
+![Today, all data, a night, and the connections in dark mode](docs/screenshots.png)
 
 The pictures show invented data.
 
@@ -15,11 +15,10 @@ The pictures show invented data.
 
 | | |
 | --- | --- |
-| Today | Heart rate since the evening before, and each value next to your usual range: the middle 70 percent of the last 60 days. |
-| Trends | 4 weeks, 3 months or a year, compared with the time before. |
-| Sleep | One night with its stages and heart rate, and the last 14 nights. |
-| Body | Weight, body fat, muscle and blood pressure. |
-| Activity | Time, heart rate and heart rate zones, and what the source measured of distance, pace or speed, power, cadence, elevation and calories. |
+| Today | Only what differs from your usual range, the middle 70 percent of the last 60 days. Below it your tiles: choose, move and resize them with "Edit". |
+| All data | Every value in four groups: sleep, heart, movement and body. For today, or as 4 weeks, 3 months or a year. |
+| A value | Tap it anywhere for its history, compared with the time before. Sleep also shows single nights, and activities their heart rate zones and what the source measured of distance, pace or speed, power, cadence, elevation and calories. |
+| Connections | Values side by side on the same days, and what they were like after an activity, a late or a short night. |
 | Sources | What the app may read, what has arrived from which app, the encrypted copy, and your highest heart rate for the zones. |
 
 Hold a finger on a chart to see single values. A missing value is shown as
@@ -143,6 +142,8 @@ changes while it is read.
   measurement or a blood pressure reading in this app.
 - No analytics, no crash reports. The code from others is Kotlin, its
   coroutines and JSON library, and AndroidX with Compose, all under Apache 2.0.
+  The font is Instrument Sans, under the
+  [SIL Open Font License](app/src/main/assets/InstrumentSans-OFL.txt).
 
 This is not a medical device.
 

@@ -1,5 +1,6 @@
 package io.github.meldgrove.health
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -7,14 +8,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -31,7 +37,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -41,15 +54,23 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.StageKind
@@ -58,15 +79,20 @@ import io.github.meldgrove.health.core.StageKind
 @Immutable
 class Palette(
     val ground: Color, val card: Color, val ink: Color, val soft: Color, val hair: Color, val band: Color, val warn: Color,
-    val sleep: Color, val heart: Color, val steps: Color, val body: Color, val night: Color,
-    val awake: Color, val rem: Color, val light: Color, val deep: Color,
+    val sleep: Color, val heart: Color, val steps: Color, val body: Color,
+    val awake: Color, val rem: Color, val light: Color, val deep: Color, val zones: List<Color>,
 ) {
     fun of(measure: Measure) = when (measure) {
-        Measure.SLEEP -> sleep
-        Measure.HRV, Measure.HRV_SDNN, Measure.RESTING, Measure.VO2_MAX -> heart
-        Measure.BREATHING, Measure.OXYGEN, Measure.SKIN -> night
-        Measure.STEPS, Measure.MINDFULNESS -> steps
-        Measure.WEIGHT, Measure.BODY_FAT, Measure.MUSCLE -> body
+        Measure.DEEP -> deep
+        Measure.REM -> rem
+        Measure.LIGHT -> light
+        Measure.AWAKE -> awake
+        else -> when (measure.group) {
+            Group.SLEEP -> sleep
+            Group.HEART -> heart
+            Group.MOVEMENT -> if (measure == Measure.ACTIVITIES) heart else steps
+            Group.BODY -> body
+        }
     }
 
     fun of(stage: StageKind) = when (stage) {
@@ -79,16 +105,17 @@ class Palette(
 }
 
 private val Day = Palette(
-    ground = Color(0xFFF0F3F8), card = Color.White, ink = Color(0xFF121826), soft = Color(0xFF586174), hair = Color(0xFFDFE4EC), band = Color(0xFFDDE4EE), warn = Color(0xFF9A3B12),
-    sleep = Color(0xFF257DE0), heart = Color(0xFFEC4647), steps = Color(0xFF00B894), body = Color(0xFF6A4CE2), night = Color(0xFFB47A00),
-    awake = Color(0xFFF47230), rem = Color(0xFF338CED), light = Color(0xFF84B9F3), deep = Color(0xFF1757AC),
+    ground = Color(0xFFF2F1EE), card = Color.White, ink = Color(0xFF191817), soft = Color(0xFF67635D), hair = Color(0xFFE2DFD9), band = Color(0xFFE1E0DD), warn = Color(0xFFA3390A),
+    sleep = Color(0xFF3E63DD), heart = Color(0xFFDC3E42), steps = Color(0xFF0B8A60), body = Color(0xFF8145B5),
+    awake = Color(0xFFDE7A2A), rem = Color(0xFF0E9C8B), light = Color(0xFF7C9CF0), deep = Color(0xFF3E52C9),
+    zones = listOf(0xFFA7B0BD, 0xFF5AA9E6, 0xFF3DB57A, 0xFFF0A02E, 0xFFE5484D).map(::Color),
 )
 private val Dark = Palette(
-    ground = Color(0xFF12161F), card = Color(0xFF1B202B), ink = Color(0xFFEDF0F6), soft = Color(0xFFA0A9BA), hair = Color(0xFF2C3341), band = Color(0xFF323A4A), warn = Color(0xFFF5A77F),
-    sleep = Color(0xFF338CED), heart = Color(0xFFEB6263), steps = Color(0xFF00A888), body = Color(0xFF9887EF), night = Color(0xFFCF9A2C),
-    awake = Color(0xFFE76624), rem = Color(0xFF338CED), light = Color(0xFF9DC8F7), deep = Color(0xFF1F66C4),
+    ground = Color(0xFF121110), card = Color(0xFF1E1C1A), ink = Color(0xFFF5F2ED), soft = Color(0xFFA39D94), hair = Color(0xFF35322D), band = Color(0xFF2E2B28), warn = Color(0xFFFFB374),
+    sleep = Color(0xFF7C9BFF), heart = Color(0xFFFF7B7E), steps = Color(0xFF3ECF9B), body = Color(0xFFC099EA),
+    awake = Color(0xFFE8954A), rem = Color(0xFF25B09D), light = Color(0xFF94ABF8), deep = Color(0xFF5C70EE),
+    zones = listOf(0xFF7D8794, 0xFF5AA9E6, 0xFF3DB57A, 0xFFF0A02E, 0xFFFF7073).map(::Color),
 )
-val ZoneColors = listOf(0xFFA9B7BC, 0xFF4FB4F2, 0xFF4CCB74, 0xFFFFAE2B, 0xFFFF6B57).map(::Color)
 
 private val LocalPalette = compositionLocalOf { Day }
 val palette: Palette @Composable get() = LocalPalette.current
@@ -102,7 +129,17 @@ fun Label(
 ) = BasicText(text, modifier, style(size, weight, color, align))
 
 fun style(size: Int, weight: FontWeight, color: Color, align: TextAlign = TextAlign.Start) =
-    TextStyle(color = color, fontSize = size.sp, lineHeight = (size * 1.3).sp, fontWeight = weight, textAlign = align)
+    TextStyle(
+        color = color, fontSize = size.sp, lineHeight = (size * if (size > 24) 1.1 else 1.3).sp, fontWeight = weight, textAlign = align,
+        fontFamily = Sans, letterSpacing = if (size > 24) (-.03).em else 0.em,
+    )
+
+@OptIn(ExperimentalTextApi::class)
+private val Sans = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold).map {
+        Font(R.font.instrument_sans, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight)))
+    },
+)
 
 @Composable
 fun Soft(text: String, modifier: Modifier = Modifier, size: Int = 14, align: TextAlign = TextAlign.Start) = Label(text, size, modifier, color = palette.soft, align = align)
@@ -110,7 +147,7 @@ fun Soft(text: String, modifier: Modifier = Modifier, size: Int = 14, align: Tex
 /** A value with large digits and small units, such as "7 h 12 min". */
 @Composable
 fun Value(text: String, modifier: Modifier = Modifier, size: Int = 24, after: String = "") =
-    BasicText(units("$text$after", (size * .6f).coerceAtLeast(16f)), modifier, style(size, FontWeight.SemiBold, palette.ink))
+    BasicText(units("$text$after", (size * .6f).coerceAtLeast(14f)), modifier, style(size, FontWeight.SemiBold, palette.ink))
 
 private fun units(text: String, small: Float): AnnotatedString = buildAnnotatedString {
     text.split(' ').forEachIndexed { i, part ->
@@ -124,27 +161,59 @@ fun Dot(color: Color, square: Boolean = false) = Box(Modifier.size(if (square) 1
 
 /** [question]: something at the top that needs an answer. When it comes, the screen scrolls there. */
 @Composable
-fun Screen(question: Any? = null, content: @Composable ColumnScope.() -> Unit) {
-    val scroll = rememberScrollState()
+fun Screen(question: Any? = null, scroll: ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) {
     LaunchedEffect(question) { if (question != null) scroll.scrollTo(0) }
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
 }
 
 @Composable
 fun Title(title: String, below: String? = null, end: @Composable () -> Unit = {}) = Row(
-    Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, bottom = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically,
+    Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, bottom = 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically,
 ) {
-    Column(Modifier.weight(1f)) {
-        Label(title, 26, Modifier.semantics { heading() }, FontWeight.SemiBold)
-        if (below != null) Soft(below)
+    Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+        Label(title, 30, Modifier.semantics { heading() }, FontWeight.SemiBold)
+        if (below != null) Soft(below, size = 15)
     }
     end()
 }
 
+/** The top of a page that was opened from another one. */
 @Composable
-fun Card(content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.card).padding(horizontal = 16.dp, vertical = 14.dp), content = content,
+fun PageTitle(title: String, below: String, onBack: () -> Unit) = Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    IconButton(Sign.BACK, "Back", Modifier.offset(x = (-8).dp), onClick = onBack)
+    Column(Modifier.weight(1f)) {
+        Label(title, 21, Modifier.semantics { heading() }, FontWeight.SemiBold)
+        Soft(below)
+    }
+}
+
+private val CARD = RoundedCornerShape(24.dp)
+
+@Composable
+fun Card(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) = Column(
+    modifier.fillMaxWidth().clip(CARD).background(palette.card).then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)).padding(16.dp),
+    content = content,
 )
+
+/** For what is missing. */
+@Composable
+fun DashedCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val color = palette.soft
+    Column(
+        modifier.fillMaxWidth().drawBehind {
+            val line = 1.5.dp.toPx()
+            drawRoundRect(
+                color, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), CornerRadius(24.dp.toPx()),
+                Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))),
+            )
+        }.padding(16.dp),
+        content = content,
+    )
+}
+
+/** Between the cards of a page. */
+@Composable
+fun Heading(text: String, modifier: Modifier = Modifier) = Label(text, 19, modifier.semantics { heading() }, FontWeight.SemiBold)
 
 /** A name on the left, a short text on the right. */
 @Composable
@@ -155,7 +224,7 @@ fun Head(name: String, right: String, modifier: Modifier = Modifier) = Row(modif
 }
 
 @Composable
-fun Hairline() = Box(Modifier.fillMaxWidth().padding(vertical = 0.dp).heightIn(min = 1.dp, max = 1.dp).background(palette.hair))
+fun Hairline(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(palette.hair))
 
 @Composable
 fun Note(text: String) = Soft(text, Modifier.padding(horizontal = 4.dp))
@@ -201,7 +270,7 @@ const val STAYS_AWAY = "This can't be undone. Only Health deletes it, and does n
 @Composable
 fun Question(title: String, onCancel: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Dialog(onCancel) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.card).verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxWidth().clip(CARD).background(palette.card).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Label(title, 20, Modifier.semantics { heading() }, FontWeight.SemiBold)
@@ -224,13 +293,51 @@ fun RoundButton(sign: String, description: String, enabled: Boolean = true, onCl
     Alignment.Center,
 ) { Label(sign, 22, color = if (enabled) palette.ink else palette.band) }
 
+/** One of several, all visible side by side. */
 @Composable
-fun PeriodBar(period: Period, onChoose: (Period) -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(palette.band).padding(3.dp), Arrangement.spacedBy(2.dp),
+fun <T> Switch(all: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit) = SideBySideText {
+    Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(15.dp)).background(palette.band).padding(3.dp).selectableGroup(), Arrangement.spacedBy(2.dp),
+    ) {
+        for ((it, title) in all) Box(
+            Modifier.weight(1f).fillMaxHeight().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).background(if (it == chosen) palette.card else Color.Transparent)
+                .selectable(it == chosen, role = Role.Tab) { onChoose(it) }.padding(horizontal = 2.dp),
+            Alignment.Center,
+        ) { Label(title, 14, weight = if (it == chosen) FontWeight.SemiBold else FontWeight.Medium, align = TextAlign.Center) }
+    }
+}
+
+/** For words that have to fit side by side: their text grows by a third at most, or they would break. */
+@Composable
+fun SideBySideText(content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalDensity provides LocalDensity.current.let { Density(it.density, minOf(it.fontScale, 1.3f)) }, content)
+
+@Composable
+fun PeriodBar(period: Period, onChoose: (Period) -> Unit) = Switch(Period.entries.map { it to it.title }, period, onChoose)
+
+/** A small round button with a text, filled when it is [on]. */
+@Composable
+fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier, sides: Dp = 14.dp) = Box(
+    modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(if (on) palette.ink else palette.band).padding(horizontal = sides, vertical = 6.dp), Alignment.Center,
+) { Label(text, 14, weight = FontWeight.Medium, color = if (on) palette.ground else palette.ink, align = TextAlign.Center) }
+
+/** Text that leads to another page. */
+@Composable
+fun Link(text: String, onClick: () -> Unit) = Row(
+    Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick), Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
 ) {
-    for (it in Period.entries) Box(
-        Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(9.dp)).background(if (it == period) palette.card else Color.Transparent)
-            .selectable(it == period, role = Role.Tab) { onChoose(it) },
-        Alignment.Center,
-    ) { Label(it.title, 15, weight = if (it == period) FontWeight.SemiBold else FontWeight.Normal) }
+    Label(text, 15, weight = FontWeight.SemiBold)
+    Icon(Sign.NEXT, size = 16.dp)
+}
+
+@Composable
+fun IconButton(sign: Sign, description: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) = Box(
+    modifier.size(48.dp).clip(CircleShape).clickable(enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = description }, Alignment.Center,
+) { Icon(sign, if (enabled) palette.ink else palette.hair, 22.dp) }
+
+/** The name of a value with its sign. */
+@Composable
+fun Name(measure: Measure, modifier: Modifier = Modifier, title: String = measure.title) = Row(modifier, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+    Icon(measure.sign, palette.of(measure), 19.dp)
+    Label(title, 15, weight = FontWeight.SemiBold)
 }

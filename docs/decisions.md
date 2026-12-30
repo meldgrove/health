@@ -29,6 +29,20 @@
 - **No scores.** The screens compare a value with the person's own usual range:
   the 15th to 85th percentile of the last 60 days without today, from 7 values
   on.
+- **Today names only what differs.** It checks the seven main values: sleep,
+  resting heart rate, HRV, steps, weight, body fat and muscle. The rest is on the
+  tiles and under "All data".
+- **Steps are compared with the same time of day,** or every morning would look
+  like a day with too few. The time is that of the last reading, not of the clock,
+  because a watch may not have passed on its steps yet.
+- **A value counts as missing** when it was there on more than 7 of the last 14
+  days. Somebody who steps on the scale once a week is not told about it daily.
+- **A sleep stage counts only if the source has ever reported it.** Otherwise a
+  watch without REM would show 0 minutes.
+- **Connections name no cause.** They put two groups of days next to each other,
+  from 5 days in each group on. What is late or short is the person's own middle of
+  the last 90 days, because a fixed time would fit few people.
+- **The tiles are kept on the phone** and are not part of the encrypted copy.
 - **"Not allowed", "nothing yet" and "failed" stay apart,** and a missing value is
   never shown as 0.
 - **A night belongs to the day it ends.** Sessions less than 90 minutes apart are
@@ -62,6 +76,7 @@
   normal apps.
 - **Android 16 or newer.** Older versions would need code and tests that nobody
   uses.
+- **A font of its own,** cut down to 70 KB, because the look rests on large numbers.
 - **Compose without Material.** The app draws its few parts itself, which keeps it
   small.
 - **`core` has no Android code,** so its tests run on any machine.

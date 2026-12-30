@@ -57,7 +57,10 @@ import kotlin.random.Random
 /**
  * Fills Health Connect with 60 days of invented data up to now. Started again,
  * it writes the same records with the same ids, as Gadgetbridge does.
- * `am start … --ez delete true` deletes them all.
+ *
+ * `am start … --ez delete true` deletes them all, `--ei days 400` writes more, and
+ * `--es today short`, `usual` or `missing` makes today differ from usual, or
+ * not, or leaves the device unworn.
  */
 class SamplesActivity : Activity() {
     private lateinit var status: TextView
@@ -68,7 +71,7 @@ class SamplesActivity : Activity() {
         setContentView(status)
         if (intent.getBooleanExtra("delete", false)) return delete()
         val today = LocalDate.now()
-        write((0L..60L).flatMap { records(today.minusDays(it)) }.chunked(500), 0)
+        write((0L..intent.getIntExtra("days", 60)).flatMap { records(today.minusDays(it)) }.chunked(500), 0)
     }
 
     private fun write(chunks: List<List<Record>>, done: Int) {
@@ -99,7 +102,9 @@ class SamplesActivity : Activity() {
     }
 
     private fun records(day: LocalDate): List<Record> {
-        val random = Random(day.toEpochDay())
+        val kind = if (day == LocalDate.now()) intent.getStringExtra("today") else null
+        val short = kind == "short"
+        val random = if (kind == "usual") Middle else Random(day.toEpochDay())
         val midnight = day.atStartOfDay(ZoneId.systemDefault()).toInstant()
         fun at(minutes: Int): Instant = midnight + Duration.ofMinutes(minutes.toLong())
         fun meta(type: String, at: Instant) = Metadata.Builder().setClientRecordId("sample-$type-${at.epochSecond}").build()
@@ -111,12 +116,12 @@ class SamplesActivity : Activity() {
 
         return buildList {
             // Four days ago the device was not worn.
-            if (day != LocalDate.now().minusDays(4)) {
+            if (day != LocalDate.now().minusDays(4) && kind != "missing") {
                 // Sleep from 23:00 the evening before, in cycles of light, deep, light, REM.
                 val start = at(-60 + random.nextInt(40))
                 var end = start
                 val stages = buildList {
-                    repeat(5) { cycle ->
+                    repeat(if (short) 4 else 5) { cycle ->
                         listOf(
                             StageType.STAGE_TYPE_SLEEPING_LIGHT to 30 + random.nextInt(15),
                             StageType.STAGE_TYPE_SLEEPING_DEEP to 30 - cycle * 5 + random.nextInt(6),
@@ -131,7 +136,7 @@ class SamplesActivity : Activity() {
                     }
                 }
                 add(SleepSessionRecord.Builder(meta("sleep", start), start, end).setStages(stages).build())
-                repeat(8) { add(HeartRateVariabilityRmssdRecord.Builder(meta("hrv", at(it * 45)), at(it * 45), 35.0 + random.nextInt(30)).build()) }
+                repeat(8) { add(HeartRateVariabilityRmssdRecord.Builder(meta("hrv", at(it * 45)), at(it * 45), (if (short) 25.0 else 35.0) + random.nextInt(30)).build()) }
                 for (it in 0..5) {
                     val time = at(it * 60)
                     add(RespiratoryRateRecord.Builder(meta("breathing", time), time, 14 + random.nextInt(20) / 10.0).build())
@@ -146,7 +151,7 @@ class SamplesActivity : Activity() {
                     SkinTemperatureRecord.Builder(meta("skin", at(0)), at(0), skin.last().time + Duration.ofSeconds(1)).setBaseline(Temperature.fromCelsius(33.0)).setDeltas(skin).build(),
                 )
                 addPast(at(421)) { Vo2MaxRecord.Builder(meta("vo2", at(421)), at(421), Vo2MaxMeasurementMethod.MEASUREMENT_METHOD_HEART_RATE_RATIO, 43 + (60 - day.until(LocalDate.now(), ChronoUnit.DAYS)) / 30.0).build() }
-                add(RestingHeartRateRecord.Builder(meta("rhr", at(420)), at(420), 50L + random.nextInt(8)).build())
+                add(RestingHeartRateRecord.Builder(meta("rhr", at(420)), at(420), (if (short) 60L else 50L) + random.nextInt(8)).build())
 
                 // Calm at night, 32 minutes of rowing at 12:10 on some days, livelier otherwise. A reading per minute.
                 val beats = (0 until 1440).filter { at(it) <= now }.map {
@@ -209,6 +214,12 @@ class SamplesActivity : Activity() {
                 }).build()
             }
         }
+    }
+
+    /** Always the middle, for a day on which nothing differs. */
+    private object Middle : Random() {
+        override fun nextBits(bitCount: Int) = 1 shl (bitCount - 1)
+        override fun nextInt(until: Int) = until / 2
     }
 
     private companion object {

@@ -7,8 +7,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import io.github.meldgrove.health.core.BloodPressure
+import io.github.meldgrove.health.core.Connection
+import io.github.meldgrove.health.core.DayCheck
 import io.github.meldgrove.health.core.DayValue
 import io.github.meldgrove.health.core.HOUR
+import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Metric
@@ -16,8 +19,13 @@ import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
+import io.github.meldgrove.health.core.StepTimes
+import io.github.meldgrove.health.core.Tiles
+import io.github.meldgrove.health.core.Usual
 import io.github.meldgrove.health.core.Zones
 import io.github.meldgrove.health.core.againstUsual
+import io.github.meldgrove.health.core.dayOf
+import io.github.meldgrove.health.core.nightValues
 import io.github.meldgrove.health.core.pickSource
 import io.github.meldgrove.health.core.timePerDay
 import java.time.LocalDate
@@ -40,6 +48,8 @@ class Snapshot(
     private val arrived: Set<Measure>,
     /** Newest first. */
     val bloodPressure: List<BloodPressure>,
+    /** Null without steps today. */
+    val steps: StepTimes?,
     val activities: List<Activity>,
     val moreActivities: Boolean,
     /** Heart rate from [chartFrom] until now. */
@@ -47,10 +57,16 @@ class Snapshot(
     val heartRate: List<Sample>,
 ) {
     val values: Map<Measure, Map<LocalDate, Double>> = days.mapValues { (_, all) -> all.mapValues { it.value.value } }
-    val empty = nights.isEmpty() && activities.isEmpty() && heartRate.isEmpty() && bloodPressure.isEmpty() && arrived.isEmpty()
+    val empty = nights.isEmpty() && activities.isEmpty() && heartRate.isEmpty() && arrived.isEmpty()
 
     /** Leaves out what is optional and never had a value. */
     fun shown(measures: List<Measure>) = measures.filter { !it.optional || it in arrived }
+
+    val check = DayCheck(values, today, steps)
+    val connections by lazy { Connection.of(values, today) }
+
+    /** The newest heart rate of today, not one from the evening before. */
+    val pulse = heartRate.lastOrNull()?.takeIf { dayOf(it.start, it.offset) == today }
 }
 
 class Activity(val source: String, val session: Session, val heartRate: List<Sample>)
@@ -78,7 +94,24 @@ class HealthApp : Application() {
     override fun onCreate() {
         super.onCreate()
         zones = Zones(settings.getInt("highest_heart_rate", Zones.DEFAULT))
-        scope.launch { changes.collectLatest { snapshot = withContext(Dispatchers.IO) { load() } } }
+        tiles = settings.getString("tiles", null)?.let(Tiles::decode) ?: Tiles.DEFAULT
+        scope.launch {
+            changes.collectLatest {
+                // Two years of heart rate take a moment, and Today does not need them.
+                if (snapshot == null) snapshot = withContext(Dispatchers.IO) { load(RECENT) }
+                snapshot = withContext(Dispatchers.IO) { load(ALL) }
+            }
+        }
+    }
+
+    /** The tiles on Today as the person arranged them. */
+    var tiles by mutableStateOf(Tiles.DEFAULT)
+        private set
+
+    fun arrange(tiles: Tiles) {
+        if (tiles == this.tiles) return
+        this.tiles = tiles
+        settings.edit { putString("tiles", tiles.encode()) }
     }
 
     fun setHighestHeartRate(bpm: Int) {
@@ -134,34 +167,57 @@ class HealthApp : Application() {
         }
     }
 
-    private fun load(): Snapshot {
+    /** [heartRateDays]: so many days get their average heart rate. */
+    private fun load(heartRateDays: Long): Snapshot {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now()
-        val since = today.minusDays(2 * 364L + 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        fun daysAgo(days: Long) = today.minusDays(days).atStartOfDay(zone).toInstant().toEpochMilli()
+        val since = daysAgo(ALL)
         val nights = Night.of(store.sessions(SessionType.SLEEP, since))
+        val sessions = store.sessions(SessionType.ACTIVITY, since)
+        val asleep = nightValues(nights)
         val days = Measure.entries.associateWith { measure ->
-            when (measure) {
-                Measure.SLEEP -> nights.mapValues { (day, night) -> DayValue(day, night.source, night.asleep.toDouble()) }
-                Measure.MINDFULNESS -> pickSource(timePerDay(store.sessions(SessionType.MINDFULNESS, since)))
-                Measure.BREATHING -> pickSource(store.asleep(Metric.RESPIRATORY_RATE, nights.values))
-                Measure.OXYGEN -> pickSource(store.asleep(Metric.OXYGEN_SATURATION, nights.values))
-                Measure.SKIN -> pickSource(againstUsual(store.asleep(Metric.SKIN_TEMPERATURE, nights.values)))
-                else -> pickSource(store.days(measure.metric!!, since))
-            }
+            asleep[measure] ?: pickSource(
+                when (measure) {
+                    Measure.ACTIVITIES -> timePerDay(sessions)
+                    Measure.MINDFULNESS -> timePerDay(store.sessions(SessionType.MINDFULNESS, since))
+                    Measure.HEART_RATE -> store.days(Metric.HEART_RATE, daysAgo(heartRateDays))
+                    Measure.BREATHING, Measure.OXYGEN -> store.asleep(measure.metric!!, nights.values)
+                    Measure.SKIN -> againstUsual(store.asleep(Metric.SKIN_TEMPERATURE, nights.values))
+                    // Two numbers are no value of a day: see [Snapshot.bloodPressure].
+                    Measure.BLOOD_PRESSURE -> emptyList()
+                    else -> store.days(measure.metric!!, since)
+                },
+            )
         }
+        val bloodPressure = BloodPressure.pick(store.bloodPressure(since))
         val arrived = Measure.entries.filterTo(mutableSetOf()) { days.getValue(it).isNotEmpty() || it.metric?.let(store::delivered)?.isNotEmpty() == true }
-        val activities = store.sessions(SessionType.ACTIVITY, since, ACTIVITIES + 1)
+        if (bloodPressure.isNotEmpty()) arrived += Measure.BLOOD_PRESSURE
         // From 22:00 the evening before, or earlier for an early night.
         val evening = today.atStartOfDay(zone).toInstant().toEpochMilli() - 2 * HOUR
         val from = minOf(evening, nights[today]?.start ?: evening)
         return Snapshot(
-            today, nights, days, arrived, BloodPressure.pick(store.bloodPressure(since)),
-            activities.take(ACTIVITIES).map { (source, it) -> Activity(source, it, store.heartRate(it.start, it.end)) }, activities.size > ACTIVITIES,
+            today, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone),
+            sessions.take(ACTIVITIES).map { (source, it) -> Activity(source, it, store.heartRate(it.start, it.end)) }, sessions.size > ACTIVITIES,
             from, store.heartRate(from, System.currentTimeMillis()),
         )
     }
 
+    private fun steps(days: Map<LocalDate, DayValue>, today: LocalDate, zone: ZoneId): StepTimes? {
+        val source = days[today]?.source ?: return null
+        val midnight = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val samples = store.steps(today.minusDays(Usual.DAYS).atStartOfDay(zone).toInstant().toEpochMilli())
+            .groupBy { (_, it) -> dayOf(it.start, it.offset) }
+            .mapValues { (day, all) -> all.filter { it.first == days[day]?.source }.map { it.second } }
+        val until = minOf(store.until(source, midnight) ?: midnight, System.currentTimeMillis())
+        return StepTimes(samples, today, ((until - midnight) / MINUTE).toInt().coerceIn(0, 24 * 60))
+    }
+
     private companion object {
         const val ACTIVITIES = 50
+
+        /** A year and the year before. */
+        const val ALL = 2 * 364L + 1
+        const val RECENT = 30L
     }
 }

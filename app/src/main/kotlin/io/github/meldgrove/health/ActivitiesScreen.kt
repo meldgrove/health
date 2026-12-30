@@ -47,14 +47,13 @@ import kotlinx.coroutines.withContext
 private val WEEKDAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
 @Composable
-fun ActivitiesScreen(data: Snapshot, store: Store, zones: Zones, sourceName: (String) -> String, onDelete: (Activity) -> Unit) = Screen {
-    Title("Activities")
+fun ActivitiesPage(data: Snapshot, store: Store, zones: Zones, sourceName: (String) -> String, onDelete: (Activity) -> Unit) {
     if (data.activities.isEmpty()) {
         Card {
             Label("No activities yet", 18, color = palette.soft)
             Soft("Activities appear here when an app writes them to Health Connect.", Modifier.padding(top = 4.dp))
         }
-        return@Screen
+        return
     }
     var open by remember(data) { mutableStateOf(data.activities.first()) }
     Detail(open, store, zones, data.today, sourceName(open.source)) { onDelete(open) }
@@ -68,10 +67,9 @@ fun ActivitiesScreen(data: Snapshot, store: Store, zones: Zones, sourceName: (St
     if (data.moreActivities) Note("The newest ${data.activities.size} activities.")
 }
 
-private fun date(session: Session, today: LocalDate): String {
-    val day = dayOf(session.start, session.offset)
-    return (if (day == today) "Today" else day.format(WEEKDAY)) + ", " + clock(session.start, session.offset)
-}
+fun day(session: Session, today: LocalDate): String = dayOf(session.start, session.offset).let { if (it == today) "Today" else it.format(WEEKDAY) }
+
+private fun date(session: Session, today: LocalDate): String = day(session, today) + ", " + clock(session.start, session.offset)
 
 @Composable
 private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalDate, source: String, onDelete: () -> Unit) = Card {
@@ -80,6 +78,7 @@ private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalD
     val found by produceState<Workout?>(null, activity) { value = withContext(Dispatchers.IO) { store.workout(activity.source, session) } }
     // Until the new one is read, this is still the activity shown before.
     val workout = found?.takeIf { it.session == session }
+    val touch = rememberTouch(activity)
     Head(session.title, date(session, today))
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Fact(time(session.end - session.start), "Time", Modifier.weight(1f))
@@ -90,13 +89,13 @@ private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalD
         if (pair.size == 1) Spacer(Modifier.weight(1f))
     }
     if (workout?.speedFromDistance == true) Soft("Average ${workout.sport.speedTitle}: distance divided by time, breaks included.", Modifier.padding(bottom = 10.dp), 13)
-    if (readings.isEmpty()) Soft("No heart rate for this activity.") else Pulse(activity, zones)
+    if (readings.isEmpty()) Soft("No heart rate for this activity.") else Pulse(activity, zones, touch)
     if (workout != null) {
         val speed = workout.readings(Metric.SPEED)
         val power = workout.readings(Metric.POWER)
         val name = workout.sport.speedTitle.replaceFirstChar(Char::uppercase)
-        if (speed.size > 1) Curve(name, session, speed, palette.steps, Modifier.padding(top = 16.dp), top = "fastest", format = workout.sport::speed)
-        if (power.size > 1) Curve("Power", session, power, palette.steps, Modifier.padding(top = 16.dp)) { number(it) + " W" }
+        if (speed.size > 1) Curve(name, session, speed, palette.steps, touch, Modifier.padding(top = 16.dp), top = "fastest", format = workout.sport::speed)
+        if (power.size > 1) Curve("Power", session, power, palette.steps, touch, Modifier.padding(top = 16.dp)) { number(it) + " W" }
     }
     Soft("From $source.", Modifier.padding(top = 8.dp), 13)
     DeleteButton("this activity", "${session.title}, ${date(session, today)}, ${time(session.end - session.start)}. The heart rate stays.", onDelete = onDelete)
@@ -104,41 +103,41 @@ private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalD
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Pulse(activity: Activity, zones: Zones) {
+private fun Pulse(activity: Activity, zones: Zones, touch: Touch) {
     val readings = activity.heartRate
     val low = readings.minOf { it.value }
     val high = readings.maxOf { it.value }
     val lines = (40..220 step if (high - low > 60) 30 else 20).filter { it > low && it < high }
-    Curve("Heart rate", activity.session, readings, palette.heart, lines = lines) { number(it) + " bpm" }
+    Curve("Heart rate", activity.session, readings, palette.heart, touch, lines = lines) { number(it) + " bpm" }
     val times = zones.times(readings, activity.session.end)
     ZoneBar(times)
     FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(14.dp), Arrangement.spacedBy(4.dp)) {
         times.forEachIndexed { i, it ->
             if (it > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Dot(ZoneColors[i], square = true)
+                Dot(palette.zones[i], square = true)
                 Soft("Zone ${i + 1}: ${time(it)}", size = 13)
             }
         }
     }
 }
 
-/** Readings during the activity, all on the same time axis. [lines] are drawn across with their number. */
+/** Readings during the activity, all on the same time axis and read together. [lines] are drawn across with their number. */
 @Composable
 private fun Curve(
-    name: String, session: Session, readings: List<Sample>, color: Color, modifier: Modifier = Modifier, lines: List<Int> = emptyList(), top: String = "highest", format: (Double) -> String,
+    name: String, session: Session, readings: List<Sample>, color: Color, touch: Touch, modifier: Modifier = Modifier, lines: List<Int> = emptyList(), top: String = "highest",
+    format: (Double) -> String,
 ) = Column(modifier) {
     val runs = remember(readings) { runs(readings) }
     val low = readings.minOf { it.value }
     val high = readings.maxOf { it.value }
     val length = session.end - session.start
-    var touched by remember(session) { mutableStateOf<Float?>(null) }
     val highest = "$top ${format(high)}"
-    val text = touched?.let { at ->
-        val time = (at * length).toLong()
+    val text = touch.value?.let { at ->
+        val time = (at.x * length).toLong()
         "${time(time)} · ${closest(runs, session.start + time)?.let { format(it.value) } ?: "no value"}"
     } ?: highest
     Head(name, text, Modifier.padding(bottom = 4.dp))
-    Chart("$name during the activity, $highest", 96.dp, { touched = it }, right = 32.dp) {
+    Chart("$name during the activity, $highest", 96.dp, touch, right = 32.dp) {
         val air = maxOf((high - low) * .1, if (high == low) 1.0 else 0.0)
         val scale = Scale(low - air, high + air, plot, 0f)
         for (it in lines) grid(scale.y(it.toDouble()), "$it")
@@ -167,11 +166,11 @@ private fun Item(activity: Activity, zones: Zones, today: LocalDate, onOpen: () 
 }
 
 @Composable
-private fun ZoneBar(times: List<Long>) = Row(
+fun ZoneBar(times: List<Long>) = Row(
     Modifier.fillMaxWidth().padding(top = 10.dp).height(8.dp).clearAndSetSemantics {
         contentDescription = times.withIndex().filter { it.value > 0 }.joinToString { "zone ${it.index + 1}: ${time(it.value)}" }
     },
     Arrangement.spacedBy(2.dp),
 ) {
-    times.forEachIndexed { i, it -> if (it > 0) Box(Modifier.weight(it.toFloat()).height(8.dp).clip(RoundedCornerShape(3.dp)).background(ZoneColors[i])) }
+    times.forEachIndexed { i, it -> if (it > 0) Box(Modifier.weight(it.toFloat()).height(8.dp).clip(RoundedCornerShape(3.dp)).background(palette.zones[i])) }
 }

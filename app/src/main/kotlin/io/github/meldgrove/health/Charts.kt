@@ -1,23 +1,32 @@
 package io.github.meldgrove.health
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -35,11 +44,18 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import io.github.meldgrove.health.core.Period
+import io.github.meldgrove.health.core.Group
+import io.github.meldgrove.health.core.Kind
+import io.github.meldgrove.health.core.MINUTE
+import io.github.meldgrove.health.core.Measure
+import io.github.meldgrove.health.core.State
 import io.github.meldgrove.health.core.Trend
+import io.github.meldgrove.health.core.Usual
+import io.github.meldgrove.health.core.state
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.ceil
 
 val DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 
@@ -53,7 +69,7 @@ class Plot(private val scope: DrawScope, private val measurer: TextMeasurer, val
     fun write(text: String, x: Float, y: Float, align: Align = Align.MIDDLE, above: Boolean = false) {
         val laid = measurer.measure(text, style(12, FontWeight.Normal, colors.soft))
         val left = when (align) { Align.START -> x; Align.MIDDLE -> x - laid.size.width / 2; Align.END -> x - laid.size.width }
-        val place = Rect(Offset(left.coerceIn(0f, (size.width - laid.size.width).coerceAtLeast(0f)), if (above) y - laid.size.height else y), laid.size.toSize())
+        val place = Rect(Offset(left.coerceIn(0f, (size.width - laid.size.width).coerceAtLeast(0f)), if (above) (y - laid.size.height).coerceAtLeast(0f) else y), laid.size.toSize())
         if (written.any { it.inflate(2.dp.toPx()).overlaps(place) }) return
         written += place
         drawText(laid, topLeft = place.topLeft)
@@ -79,82 +95,242 @@ class Plot(private val scope: DrawScope, private val measurer: TextMeasurer, val
         drawPath(path, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 
+    /** The usual range as a band behind a line, open where nothing was usual. From left to right: x, upper and lower end. */
+    fun band(places: List<Triple<Float, Float, Float>?>, color: Color) = stretches(places) { run ->
+        val path = Path().apply {
+            run.forEachIndexed { i, (x, top, _) -> if (i == 0) moveTo(x, top) else lineTo(x, top) }
+            run.reversed().forEach { (x, _, bottom) -> lineTo(x, bottom) }
+            close()
+        }
+        drawPath(path, color.copy(alpha = BAND))
+    }
+
+    /** Lines through all points, open where one is missing. */
+    fun lines(points: List<Offset?>, color: Color) = stretches(points) { line(it, color) }
+
+    private fun <T : Any> stretches(all: List<T?>, draw: (List<T>) -> Unit) {
+        var run = mutableListOf<T>()
+        for (it in all + null) if (it != null) run += it else if (run.isNotEmpty()) { draw(run); run = mutableListOf() }
+    }
+
+    /** The newest value, with a ring in the color of the card around it. */
+    fun end(at: Offset, color: Color) {
+        drawCircle(colors.card, 6.5.dp.toPx(), at)
+        drawCircle(color, 4.5.dp.toPx(), at)
+    }
+
+    /** A value outside the usual range. */
+    fun ring(at: Offset, color: Color) {
+        drawCircle(colors.card, 3.5.dp.toPx(), at)
+        drawCircle(color, 3.dp.toPx(), at, style = Stroke(1.6.dp.toPx()))
+    }
+
     fun bar(x: Float, y: Float, width: Float, height: Float, color: Color, radius: Dp = 3.dp) =
         drawRoundRect(color, Offset(x, y), Size(width, height), CornerRadius(minOf(radius.toPx(), width / 2, height / 2)))
 }
 
+private const val BAND = .15f
+
+/** Where the finger is on a chart, from 0 to 1 in both directions. Null without one. Charts that share it are read together. */
+typealias Touch = MutableState<Offset?>
+
 /**
- * A chart that shows single values while a finger is on it. [onTouch] gets the
- * place from 0 to 1 along the plot, or null when the finger leaves. Dragging
- * up or down still scrolls the page.
+ * A chart. With a [touch] it shows single values while a finger is on it;
+ * dragging up or down still scrolls the page. Without, it is only a picture.
  */
 @Composable
-fun Chart(description: String, height: Dp, onTouch: (Float?) -> Unit, axis: Dp = 20.dp, right: Dp = 0.dp, draw: Plot.() -> Unit) {
+fun Chart(description: String, height: Dp, touch: Touch?, axis: Dp = 20.dp, right: Dp = 0.dp, line: Boolean = true, draw: Plot.() -> Unit) {
     val colors = palette
     val measurer = rememberTextMeasurer()
-    var touch by remember { mutableStateOf<Float?>(null) }
-    val current by rememberUpdatedState(onTouch)
     // The text below and beside the plot grows with the text size of the phone.
     val larger = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val beside = right * larger
+    val below = if (axis == 0.dp) 0.dp else axis + 16.dp * (larger - 1)
     Canvas(
-        Modifier.fillMaxWidth().height(height + axis + 16.dp * (larger - 1)).semantics { contentDescription = description }.pointerInput(beside) {
-            val wide = size.width - beside.toPx()
-            fun show(x: Float?) { touch = x?.let { (it / wide).coerceIn(0f, 1f) }; current(touch) }
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                show(down.position.x)
-                val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume(); show(change.position.x) }
-                if (drag != null) horizontalDrag(drag.id) { it.consume(); show(it.position.x) }
-                show(null)
-            }
-        },
+        Modifier.fillMaxWidth().height(height + below).semantics { contentDescription = description }.then(
+            if (touch == null) Modifier else Modifier.pointerInput(touch, beside) {
+                val wide = size.width - beside.toPx()
+                fun show(at: Offset?) { touch.value = at?.let { Offset((it.x / wide).coerceIn(0f, 1f), (it.y / height.toPx()).coerceIn(0f, 1f)) } }
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    show(down.position)
+                    val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume(); show(change.position) }
+                    if (drag != null) horizontalDrag(drag.id) { it.consume(); show(it.position) }
+                    show(null)
+                }
+            },
+        ),
     ) {
         val plot = Plot(this, measurer, colors, height.toPx(), size.width - beside.toPx())
         plot.draw()
-        touch?.let { drawLine(colors.soft, Offset(it * plot.wide, 0f), Offset(it * plot.wide, plot.plot), 1.dp.toPx()) }
+        if (line) touch?.value?.let { drawLine(colors.soft, Offset(it.x * plot.wide, 0f), Offset(it.x * plot.wide, plot.plot), 1.dp.toPx()) }
     }
 }
+
+@Composable
+fun rememberTouch(vararg keys: Any?): Touch = remember(*keys) { mutableStateOf(null) }
 
 /** Maps values to the height of a plot, with some air at both ends. */
 class Scale(private val low: Double, private val high: Double, private val height: Float, private val air: Float) {
     fun y(value: Double): Float = air + (height - 2 * air) * (1 - (value - low) / (high - low)).toFloat()
 }
 
-/** Several [trends] of the same period share one scale. */
+/** Round values between two others, at most three. */
+private fun ticks(measure: Measure, low: Double, high: Double): List<Double> {
+    val unit = if (measure.kind == Kind.NUMBER) 1.0 else MINUTE.toDouble()
+    val steps = if (measure.kind == Kind.NUMBER) listOf(.1, .2, .5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10_000.0)
+    else listOf(1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 240.0, 480.0)
+    val step = (steps.find { (high - low) / (it * unit) <= 3 } ?: steps.last()) * unit
+    return generateSequence(ceil(low / step) * step) { it + step }.takeWhile { it <= high }.toList()
+}
+
+/** The value under the finger, such as "12 Dec · 48 ms". */
+fun Trend.reading(touch: Offset, text: (Int) -> String?): String {
+    val i = (touch.x * points.lastIndex + .5f).toInt()
+    val point = points[i]
+    return (if (point.from == point.to) "" else "Week to ") + point.to.format(DAY_MONTH) + " · " + (text(i) ?: "no value")
+}
+
+fun Trend.reading(touch: Offset, measure: Measure): String = reading(touch) { points[it].value?.let(measure::text) }
+
+/** Values over time in front of what was usual on each day. What differed has a ring. A [second] trend shares the scale. */
 @Composable
-fun TrendChart(trends: List<Trend>, period: Period, bars: Boolean, color: Color, height: Dp, description: String, onTouch: (Trend.Point?) -> Unit) {
-    val points = trends.first().points
-    Chart(description, height, { at -> onTouch(at?.let { points[(it * points.lastIndex + .5f).toInt()] }) }) {
-        val values = trends.flatMap { it.points }.mapNotNull { it.value }
-        if (bars) {
-            val slot = wide / points.size
-            val width = minOf(24.dp.toPx(), slot - 2.dp.toPx())
-            grid(plot)
-            points.forEachIndexed { i, it -> it.value?.let { v -> (v / values.max() * plot).toFloat().let { h -> bar(i * slot + (slot - width) / 2, plot - h, width, h, color) } } }
-        } else if (values.isNotEmpty()) {
-            val edge = 4.dp.toPx()
-            val pad = ((values.max() - values.min()) * .1).takeIf { it > 0 } ?: 1.0
-            val scale = Scale(values.min() - pad, values.max() + pad, plot, 6.dp.toPx())
-            fun x(i: Int) = edge + (wide - 2 * edge) * i / points.lastIndex
-            for (trend in trends) {
-                trend.average?.let { grid(scale.y(it)) }
-                var run = mutableListOf<Offset>()
-                trend.points.forEachIndexed { i, it ->
-                    val value = it.value
-                    if (value != null) run += Offset(x(i), scale.y(value))
-                    if ((value == null || i == points.lastIndex) && run.isNotEmpty()) { line(run, color); run = mutableListOf() }
-                }
-                val last = trend.points.indexOfLast { it.value != null }
-                if (last < 0) continue
-                val end = Offset(x(last), scale.y(trend.points[last].value!!))
-                drawCircle(colors.card, 6.dp.toPx(), end)
-                drawCircle(color, 4.dp.toPx(), end)
+fun TrendChart(
+    trend: Trend, measure: Measure, height: Dp, touch: Touch?, dates: Boolean = true, second: Trend? = null, average: String? = trend.average?.let(measure::text),
+) {
+    val points = trend.points
+    val color = palette.of(measure)
+    val weeks = points.first().from != points.first().to
+    val title = "${measure.title}, ${points.first().from.format(DAY_MONTH)} to ${points.last().to.format(DAY_MONTH)}: " + (average?.let { "average $it" } ?: "no values")
+    Chart(title, height, touch, axis = if (dates) 20.dp else 0.dp, right = 40.dp) {
+        val trends = listOfNotNull(trend, second)
+        val values = trends.flatMap { it.points }.flatMap { listOf(it.value, it.usual?.low, it.usual?.high) }.filterNotNull()
+        if (values.isEmpty()) return@Chart
+        val air = (values.max() - values.min()).takeIf { it > 0 }?.let { it * .06 } ?: 1.0
+        val low = values.min() - air
+        val high = values.max() + air
+        val scale = Scale(low, high, plot, 5.dp.toPx())
+        val edge = 5.dp.toPx()
+        fun x(i: Int) = edge + (wide - 2 * edge) * i / points.lastIndex
+        for (it in ticks(measure, low, high)) grid(scale.y(it), measure.short(it))
+        // A day that is not over would look like a fall, so it stands alone.
+        val open = measure.running && !weeks
+        for ((points) in trends) {
+            band(points.mapIndexed { i, it -> it.usual?.let { usual -> Triple(x(i), scale.y(usual.high), scale.y(usual.low)) } }, color)
+            val places = points.mapIndexed { i, it -> it.value?.let { value -> Offset(x(i), scale.y(value)) } }
+            lines(if (open) places.dropLast(1) else places, color)
+            if (!weeks && points.size <= 31) points.forEachIndexed { i, it ->
+                val usual = it.usual
+                if (it.value != null && usual != null && usual.state(measure, it.value!!) != State.USUAL && !(open && i == points.lastIndex)) ring(places[i]!!, color)
             }
+            places.last()?.let { if (open) ring(it, colors.soft) else end(it, color) }
         }
-        axis(listOf(0f to points.first().from, wide / 2 to points[points.size / 2].from, wide to points.last().to).map { (x, day) -> x to label(day, period) })
+        if (dates) axis(
+            listOf(0f to points.first().from, wide / 2 to points[points.size / 2].from).map { (x, day) -> x to day.format(if (weeks) MONTH_YEAR else DAY_MONTH) } + (wide to "today"),
+        )
     }
 }
 
-private fun label(day: LocalDate, period: Period) =
-    if (period == Period.YEAR) day.format(DateTimeFormatter.ofPattern("MMM yy", Locale.ENGLISH)) else day.format(DAY_MONTH)
+private val MONTH_YEAR = DateTimeFormatter.ofPattern("MMM yy", Locale.ENGLISH)
+
+/** A small trend beside a value, without any text. */
+@Composable
+fun Spark(trend: Trend, usual: Usual?, measure: Measure, modifier: Modifier) {
+    val color = palette.of(measure)
+    val ground = palette.card
+    val measurer = rememberTextMeasurer()
+    val colors = palette
+    if (measure.sessions) return Canvas(modifier) {
+        // Days with nothing to join: a bar each.
+        val high = trend.points.maxOfOrNull { it.value ?: 0.0 }?.takeIf { it > 0 } ?: return@Canvas
+        val slot = size.width / trend.points.size
+        val gap = minOf(1.5.dp.toPx(), slot / 4)
+        trend.points.forEachIndexed { i, it ->
+            val tall = ((it.value ?: return@forEachIndexed) / high * size.height * .85f).toFloat()
+            drawRoundRect(color, Offset(i * slot + gap / 2, size.height - tall), Size(slot - gap, tall), CornerRadius(gap))
+        }
+    }
+    Canvas(modifier) {
+        val points = if (measure.running) trend.points.dropLast(1) else trend.points
+        val values = points.mapNotNull { it.value } + listOfNotNull(usual?.low, usual?.high)
+        if (points.none { it.value != null }) return@Canvas
+        val air = if (values.max() > values.min()) 0.0 else 1.0
+        val scale = Scale(values.min() - air, values.max() + air, size.height, 4.dp.toPx())
+        val edge = 4.dp.toPx()
+        fun x(i: Int) = edge + (size.width - 2 * edge) * i / points.lastIndex
+        Plot(this, measurer, colors, size.height, size.width).apply {
+            if (usual != null) drawRoundRect(color.copy(alpha = BAND), Offset(0f, scale.y(usual.high)), Size(size.width, (scale.y(usual.low) - scale.y(usual.high)).coerceAtLeast(2.dp.toPx())), CornerRadius(3.dp.toPx()))
+            val places = points.mapIndexed { i, it -> it.value?.let { value -> Offset(x(i), scale.y(value)) } }
+            lines(places, color)
+            places.last()?.let { drawCircle(ground, 5.dp.toPx(), it); drawCircle(color, 3.5.dp.toPx(), it) }
+        }
+    }
+}
+
+/** The usual range as a bar, and a value as a dot on it. The thin line goes from the lowest to the highest value of the last 60 days. */
+@Composable
+fun Meter(measure: Measure, value: Double, usual: Usual, modifier: Modifier = Modifier) {
+    val colors = palette
+    Canvas(modifier.fillMaxWidth().height(20.dp)) {
+        val edge = 7.dp.toPx()
+        val middle = size.height / 2
+        val low = minOf(usual.min, value)
+        val span = (maxOf(usual.max, value) - low).takeIf { it > 0 } ?: 1.0
+        fun x(v: Double) = edge + (size.width - 2 * edge) * ((v - low) / span).toFloat()
+        fun bar(from: Float, to: Float, height: Float, color: Color) = drawRoundRect(color, Offset(from, middle - height / 2), Size(to - from, height), CornerRadius(height / 2))
+        bar(0f, size.width, 4.dp.toPx(), colors.hair)
+        bar(x(usual.low) - edge / 2, x(usual.high) + edge / 2, 8.dp.toPx(), colors.of(measure).copy(alpha = .4f))
+        drawCircle(colors.card, 8.dp.toPx(), Offset(x(value), middle))
+        drawCircle(colors.of(measure), 6.dp.toPx(), Offset(x(value), middle))
+    }
+}
+
+/** A year as a calendar with a column per week, darker for more. A day without a value is an outline. */
+@Composable
+fun YearCard(values: Map<LocalDate, Double>, measure: Measure, today: LocalDate) {
+    val first = today.minusDays(51 * 7L + today.dayOfWeek.value - 1)
+    val shown = remember(values, today) { values.filterKeys { it >= first && it <= today }.values.sorted() }
+    if (shown.isEmpty()) return
+    val color = palette.of(measure)
+    // One odd day would make all others look the same.
+    val low = shown[(shown.lastIndex * .04).toInt()]
+    val high = shown[(shown.lastIndex * .96).toInt()]
+    val touch = rememberTouch(values)
+    val text = touch.value?.let { first.plusDays((it.x * 52).toInt().coerceAtMost(51) * 7L + (it.y * 7).toInt().coerceAtMost(6)) }?.takeIf { it <= today }
+        ?.let { "${it.format(DAY_MONTH)} · ${values[it]?.let(measure::text) ?: "no value"}" }
+    Card {
+        Head(if (measure.group == Group.SLEEP) "Every night of the year" else "Every day of the year", text ?: "", Modifier.padding(bottom = 10.dp))
+        BoxWithConstraints {
+            val cell = maxWidth / 52
+            Chart("${measure.title} on ${shown.size} days of the last year, from ${measure.text(shown.first())} to ${measure.text(shown.last())}", cell * 7, touch, line = false) {
+                val side = wide / 52
+                val gap = 1.dp.toPx()
+                var month = first.month
+                var day = first
+                while (day <= today) {
+                    val i = (day.toEpochDay() - first.toEpochDay()).toInt()
+                    val at = Offset(i / 7 * side, i % 7 * side)
+                    val value = values[day]
+                    if (value == null) drawRect(colors.hair, at + Offset(gap, gap), Size(side - 2 * gap, side - 2 * gap), style = Stroke(gap))
+                    else drawRoundRect(
+                        color.copy(alpha = .12f + .88f * (if (high > low) (value - low) / (high - low) else 1.0).coerceIn(0.0, 1.0).toFloat()),
+                        at + Offset(gap / 2, gap / 2), Size(side - gap, side - gap), CornerRadius(gap),
+                    )
+                    if (i % 7 == 0 && day.month != month) {
+                        month = day.month
+                        if (month.value % 2 == 1) write(day.format(MONTH), at.x, plot + 4.dp.toPx(), Plot.Align.START)
+                    }
+                    day = day.plusDays(1)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Soft(measure.text(low), size = 13)
+            Box(Modifier.width(56.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Brush.horizontalGradient(listOf(color.copy(alpha = .12f), color))))
+            Soft(measure.text(high), size = 13)
+        }
+        Soft("An outline is a day without a value.", Modifier.padding(top = 2.dp), 13)
+    }
+}
+
+private val MONTH = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)

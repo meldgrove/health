@@ -12,62 +12,125 @@ fun time(millis: Long): String {
 
 fun number(value: Double, digits: Int = 0): String = "%,.${digits}f".format(Locale.ENGLISH, value)
 
-private const val MINUS = "−"
-
 /** "+0.3", "−0.3" or "0.0". */
 private fun signed(value: Double, digits: Int): String {
     val amount = number(abs(value), digits)
-    return if (amount == number(0.0, digits)) amount else (if (value > 0) "+" else MINUS) + amount
+    return if (amount == number(0.0, digits)) amount else (if (value > 0) "+" else "−") + amount
 }
 
+/** Where a value stands on the page with all data. */
+enum class Group(val title: String) {
+    SLEEP("Sleep"), HEART("Heart"), MOVEMENT("Movement"), BODY("Body");
+
+    val measures get() = Measure.entries.filter { it.group == this }
+}
+
+/** How a value is counted. [TIME] is in milliseconds, [CLOCK] in milliseconds from midnight, negative before it. */
+enum class Kind { NUMBER, TIME, CLOCK }
+
 /**
- * What a trend or a row shows: a time, or one of the metrics. Times are in
- * milliseconds. An [optional] one is left out until its first value arrives.
+ * Every value the screens show, one per day. The [main] ones can stand under
+ * "differs from usual"; the parts of a night only do so on its own page. The
+ * names are stored for the tiles on Today and never change. An [optional] one is
+ * left out until its first value arrives.
  */
-enum class Measure(val title: String, val metric: Metric?, private val unit: String, private val digits: Int, val optional: Boolean = false) {
-    SLEEP("Sleep", null, "", 0),
-    HRV("HRV (RMSSD)", Metric.HRV, " ms", 0),
-    HRV_SDNN("HRV (SDNN)", Metric.HRV_SDNN, " ms", 0, true),
-    RESTING("Resting heart rate", Metric.RESTING_HEART_RATE, " bpm", 0),
-    BREATHING("Breathing rate", Metric.RESPIRATORY_RATE, " per min", 1, true),
-    OXYGEN("Blood oxygen", Metric.OXYGEN_SATURATION, " %", 1, true),
+enum class Measure(
+    val title: String, val group: Group, val metric: Metric?, val kind: Kind, private val unit: String, private val digits: Int,
+    private val less: String, private val more: String, val main: Boolean = false, val optional: Boolean = false,
+) {
+    SLEEP("Sleep", Group.SLEEP, null, Kind.TIME, "", 0, "Shorter", "Longer", true),
+    FELL_ASLEEP("Fell asleep", Group.SLEEP, null, Kind.CLOCK, "", 0, "Earlier", "Later"),
+    WOKE_UP("Woke up", Group.SLEEP, null, Kind.CLOCK, "", 0, "Earlier", "Later"),
+    DEEP("Deep", Group.SLEEP, null, Kind.TIME, "", 0, "Less", "More"),
+    REM("REM", Group.SLEEP, null, Kind.TIME, "", 0, "Less", "More"),
+    LIGHT("Light", Group.SLEEP, null, Kind.TIME, "", 0, "Less", "More"),
+    AWAKE("Awake", Group.SLEEP, null, Kind.TIME, "", 0, "Less", "More"),
+    BREATHING("Breathing rate", Group.SLEEP, Metric.RESPIRATORY_RATE, Kind.NUMBER, " per min", 1, "Lower", "Higher", optional = true),
+    OXYGEN("Blood oxygen", Group.SLEEP, Metric.OXYGEN_SATURATION, Kind.NUMBER, " %", 1, "Lower", "Higher", optional = true),
 
     /** The difference from [againstUsual], not a temperature. */
-    SKIN("Skin temperature", Metric.SKIN_TEMPERATURE, " °C", 1, true),
-    VO2_MAX("VO₂ max", Metric.VO2_MAX, " ml/kg/min", 1, true),
-    STEPS("Steps", Metric.STEPS, "", 0),
-    MINDFULNESS("Mindfulness", null, "", 0, true),
-    WEIGHT("Weight", Metric.WEIGHT, " kg", 1),
-    BODY_FAT("Body fat", Metric.BODY_FAT, " %", 1),
-    MUSCLE("Muscle", Metric.MUSCLE, " %", 1);
+    SKIN("Skin temperature", Group.SLEEP, Metric.SKIN_TEMPERATURE, Kind.NUMBER, " °C", 1, "Lower", "Higher", optional = true),
+    HEART_RATE("Heart rate", Group.HEART, Metric.HEART_RATE, Kind.NUMBER, " bpm", 0, "Lower", "Higher"),
+    RESTING("Resting heart rate", Group.HEART, Metric.RESTING_HEART_RATE, Kind.NUMBER, " bpm", 0, "Lower", "Higher", true),
+    HRV("HRV (RMSSD)", Group.HEART, Metric.HRV, Kind.NUMBER, " ms", 0, "Lower", "Higher", true),
+    HRV_SDNN("HRV (SDNN)", Group.HEART, Metric.HRV_SDNN, Kind.NUMBER, " ms", 0, "Lower", "Higher", optional = true),
 
-    private val isTime get() = metric == null
+    /** Two numbers, so it has no value of its own here: see [BloodPressure]. */
+    BLOOD_PRESSURE("Blood pressure", Group.HEART, null, Kind.NUMBER, " mmHg", 0, "Lower", "Higher", optional = true),
+    VO2_MAX("VO₂ max", Group.HEART, Metric.VO2_MAX, Kind.NUMBER, " ml/kg/min", 1, "Lower", "Higher", optional = true),
+    STEPS("Steps", Group.MOVEMENT, Metric.STEPS, Kind.NUMBER, "", 0, "Fewer", "More", true),
+    ACTIVITIES("Activities", Group.MOVEMENT, null, Kind.TIME, "", 0, "Less", "More"),
+    MINDFULNESS("Mindfulness", Group.MOVEMENT, null, Kind.TIME, "", 0, "Less", "More", optional = true),
+    WEIGHT("Weight", Group.BODY, Metric.WEIGHT, Kind.NUMBER, " kg", 1, "Lower", "Higher", true),
+    BODY_FAT("Body fat", Group.BODY, Metric.BODY_FAT, Kind.NUMBER, " %", 1, "Lower", "Higher", true),
+    MUSCLE("Muscle", Group.BODY, Metric.MUSCLE, Kind.NUMBER, " %", 1, "Lower", "Higher", true);
 
-    /** Grows during the day, so today is not over yet. */
-    val adds get() = this == STEPS || this == MINDFULNESS
+    /** Inside a sentence: "HRV", but "sleep". */
+    val inText get() = if (title[1].isUpperCase()) title else title.replaceFirstChar(Char::lowercase)
 
-    fun text(value: Double): String = when {
-        isTime -> time(value.toLong())
-        this == SKIN -> signed(value, digits) + unit
-        else -> number(value, digits) + unit
+    /** The time of what somebody does on some days. A day without it is no value. */
+    val sessions get() = this == ACTIVITIES || this == MINDFULNESS
+
+    /** Grows until midnight, so today is not over yet. */
+    val running get() = this == STEPS || this == HEART_RATE || sessions
+
+    /**
+     * Whether today can stand next to the usual range. The average heart rate
+     * of half a day says nothing, and neither do sessions before the day is over.
+     */
+    val comparable get() = this != HEART_RATE && this != BLOOD_PRESSURE && !sessions
+
+    fun text(value: Double): String = when (kind) {
+        Kind.TIME -> time(value.toLong())
+        Kind.CLOCK -> onClock(value)
+        Kind.NUMBER -> short(value, digits) + unit
     }
 
     /** Without the unit, for "6:51 to 7:42" under a value. */
     fun short(value: Double): String = when {
-        isTime -> (value / MINUTE).roundToLong().let { "%d:%02d".format(Locale.ENGLISH, it / 60, it % 60) }
-        this == STEPS -> if (value >= 1000) number(value / 1000, 1) + "k" else number(value)
-        this == SKIN -> signed(value, digits)
-        else -> number(value, digits)
+        kind == Kind.TIME -> (value / MINUTE).roundToLong().let { "%d:%02d".format(Locale.ENGLISH, it / 60, it % 60) }
+        kind == Kind.CLOCK -> onClock(value)
+        this == STEPS && rounded(value) >= 1000 -> number(value / 1000, 1) + "k"
+        else -> short(value, digits)
     }
+
+    private fun short(value: Double, digits: Int) = if (this == SKIN) signed(value, digits) else number(value, digits)
+
+    /** The smallest difference that can be seen in [short]. */
+    internal fun unit(value: Double): Double = when {
+        kind != Kind.NUMBER -> MINUTE.toDouble()
+        this == STEPS && value >= 1000 -> 100.0
+        digits == 1 -> .1
+        else -> 1.0
+    }
+
+    /** As it is shown, so that a value never differs from a range that looks the same. */
+    internal fun rounded(value: Double): Long = unit(value).let { (value / it).roundToLong() * (it * 10).roundToLong() }
 
     /** "6:51 to 7:42", or one value if both ends look the same. */
     fun range(usual: Usual): String = listOf(short(usual.low), short(usual.high)).distinct().joinToString(" to ")
 
-    fun change(value: Double, before: String): String {
-        val amount = if (isTime) time(abs(value).toLong()) else number(abs(value), digits)
-        val none = if (isTime) "0 min" else number(0.0, digits)
-        return if (amount == none) "same as $before" else "${if (value > 0) "+" else MINUS}$amount vs. $before"
+    /** "Shorter than usual". */
+    fun word(state: State): String = when (state) {
+        State.BELOW -> "$less than usual"
+        State.USUAL -> "As usual"
+        State.ABOVE -> "$more than usual"
     }
+
+    /** "+5 min", or null if both look the same. */
+    fun change(value: Double): String? {
+        val amount = if (kind == Kind.NUMBER) number(abs(value), digits) else time(abs(value).toLong())
+        val none = if (kind == Kind.NUMBER) number(0.0, digits) else "0 min"
+        return if (amount == none) null else "${if (value > 0) "+" else "−"}$amount"
+    }
+
+    fun change(value: Double, before: String): String = change(value)?.let { "$it vs. $before" } ?: "same as $before"
 }
+
+private fun onClock(value: Double): String =
+    Math.floorMod((value / MINUTE).roundToLong(), 24 * 60L).let { "%02d:%02d".format(Locale.ENGLISH, it / 60, it % 60) }
+
+/** "sleep, HRV and steps". */
+fun listed(names: List<String>): String = if (names.size < 2) names.joinToString() else names.dropLast(1).joinToString() + " and " + names.last()
 
 fun records(count: Int): String = if (count == 1) "1 value" else "%,d values".format(Locale.ENGLISH, count)

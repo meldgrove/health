@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,28 +24,27 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.Mailbox
+import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Period
 
-private enum class Tab(val title: String) { TODAY("Today"), TRENDS("Trends"), SLEEP("Sleep"), BODY("Body"), ACTIVITY("Activity") }
+private enum class Tab(val title: String, val sign: Sign) { TODAY("Today", Sign.SUN), ALL("All data", Sign.GRID), CONNECTIONS("Connections", Sign.LINK) }
+
+private const val SOURCES = "SOURCES"
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as HealthApp
@@ -76,7 +76,9 @@ class MainActivity : ComponentActivity() {
 
     /** The link of a mailbox. Anyone can make such a link, so nothing happens before the person agrees. */
     private var offered by mutableStateOf<Mailbox?>(null)
-    private var sources by mutableStateOf(false)
+
+    /** Set when a link came: the question is on the page Sources. */
+    private var toSources by mutableStateOf(false)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -85,7 +87,7 @@ class MainActivity : ComponentActivity() {
 
     private fun open(intent: Intent) {
         offer(intent.dataString ?: return)
-        sources = true
+        toSources = true
     }
 
     private fun offer(link: String) {
@@ -102,31 +104,48 @@ class MainActivity : ComponentActivity() {
         app.read()
     }
 
+    /** Pages are opened on top of a tab: the name of a value, or [SOURCES]. */
     @Composable
     private fun Content() = Column(Modifier.fillMaxSize().background(palette.ground).statusBarsPadding()) {
         var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
+        var path by rememberSaveable { mutableStateOf("") }
         var period by rememberSaveable { mutableStateOf(Period.MONTH) }
-        BackHandler(sources || tab != Tab.TODAY) { if (sources) sources = false else tab = Tab.TODAY }
+        val states = rememberSaveableStateHolder()
+        val page = path.substringAfterLast('/')
+        // Going back finds a page as it was left. Opened anew, it starts at the top.
+        fun leave() { states.removeState("$tab$path"); path = path.substringBeforeLast('/', "") }
+        fun open(page: String) { path += "/$page" }
+        fun open(measure: Measure) = open(measure.name)
+        fun choose(next: Tab) {
+            while (path.isNotEmpty()) leave()
+            tab = next
+        }
+        LaunchedEffect(toSources) {
+            if (toSources && page != SOURCES) open(SOURCES)
+            toSources = false
+        }
+        BackHandler(path.isNotEmpty() || tab != Tab.TODAY) { if (path.isNotEmpty()) leave() else tab = Tab.TODAY }
         Box(Modifier.weight(1f)) {
             val data = app.snapshot
-            if (sources) SourcesScreen(
+            if (page == SOURCES) SourcesScreen(
                 app, ::sourceName,
                 onAllowHealthConnect = { ask(HealthConnect.Type.entries.map { it.permission } + HealthConnect.HISTORY) },
                 onAllowOpenScale = { ask(listOf(OpenScale.PERMISSION)) },
                 onAllowBackground = { ask(listOf(HealthConnect.BACKGROUND)) },
                 offered = offered, onPaste = ::paste, onAnswer = { yes -> offered?.takeIf { yes }?.let(app::turnSyncOn); offered = null },
-                onBack = { sources = false },
-            ) else if (data != null) key(tab) {
-                when (tab) {
-                    Tab.TODAY -> TodayScreen(data, notice(data)) { sources = true }
-                    Tab.TRENDS -> TrendsScreen(data, period) { period = it }
-                    Tab.SLEEP -> SleepScreen(data, app.store, ::sourceName) { night -> app.delete { delete(night.source, night.sessions) } }
-                    Tab.BODY -> BodyScreen(data, app.store, period, ::sourceName, { app.delete { delete(it) } }, { app.delete { delete(it) } }) { period = it }
-                    Tab.ACTIVITY -> ActivitiesScreen(data, app.store, app.zones, ::sourceName) { app.delete { delete(it.source, listOf(it.session)) } }
+                onBack = ::leave,
+            ) else if (data != null) states.SaveableStateProvider("$tab$path") {
+                val measure = Measure.entries.find { it.name == page }
+                when {
+                    measure == Measure.SLEEP -> SleepScreen(data, app, ::sourceName, ::open, { choose(Tab.CONNECTIONS) }, ::leave)
+                    measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, { period = it }, { leave(); open(it) }, ::leave)
+                    tab == Tab.TODAY -> TodayScreen(data, app, notice(data), { open(SOURCES) }, { choose(Tab.ALL) }, ::open)
+                    tab == Tab.ALL -> AllDataScreen(data, { open(SOURCES) }, ::open)
+                    else -> ConnectionsScreen(data)
                 }
             }
         }
-        if (!sources) Tabs(tab) { tab = it }
+        Tabs(tab, ::choose)
     }
 
     /** Why there is nothing to see. Null when all is well. */
@@ -150,17 +169,19 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** The five names have to fit side by side, so their text grows by a third at most. */
 @Composable
-private fun Tabs(chosen: Tab, onChoose: (Tab) -> Unit) = CompositionLocalProvider(
-    LocalDensity provides LocalDensity.current.let { Density(it.density, minOf(it.fontScale, 1.3f)) },
-) { TabRow(chosen, onChoose) }
-
-@Composable
-private fun TabRow(chosen: Tab, onChoose: (Tab) -> Unit) = Row(Modifier.fillMaxWidth().background(palette.card).navigationBarsPadding().padding(6.dp)) {
-    for (tab in Tab.entries) Box(
-        Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(if (tab == chosen) palette.band else Color.Transparent)
-            .selectable(tab == chosen, role = Role.Tab) { onChoose(tab) },
-        Alignment.Center,
-    ) { Label(tab.title, 13, weight = if (tab == chosen) FontWeight.SemiBold else FontWeight.Normal, color = if (tab == chosen) palette.ink else palette.soft) }
+private fun Tabs(chosen: Tab, onChoose: (Tab) -> Unit) = SideBySideText {
+    Column(Modifier.background(palette.card)) {
+        Hairline()
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup()) {
+            for (tab in Tab.entries) Column(
+                Modifier.weight(1f).heightIn(min = 60.dp).selectable(tab == chosen, role = Role.Tab) { onChoose(tab) }.padding(vertical = 8.dp),
+                Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+            ) {
+                val color = if (tab == chosen) palette.ink else palette.soft
+                Icon(tab.sign, color, 22.dp)
+                Label(tab.title, 12, weight = if (tab == chosen) FontWeight.SemiBold else FontWeight.Medium, color = color)
+            }
+        }
+    }
 }

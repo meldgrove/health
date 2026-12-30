@@ -1,0 +1,114 @@
+package io.github.meldgrove.health.core
+
+import java.time.LocalDate
+import kotlin.math.max
+
+/** Where a value lies next to the usual range. */
+enum class State { BELOW, USUAL, ABOVE }
+
+fun Usual.state(measure: Measure, value: Double): State = when {
+    measure.rounded(value) < measure.rounded(low) -> State.BELOW
+    measure.rounded(value) > measure.rounded(high) -> State.ABOVE
+    else -> State.USUAL
+}
+
+/** How far outside the usual range, in widths of that range. Only sorts values; it is never shown. */
+internal fun Usual.distance(measure: Measure, value: Double): Double =
+    max(low - value, value - high).coerceAtLeast(0.0) / max(high - low, measure.unit(value))
+
+/**
+ * One day next to what was usual before it. Steps are compared with the usual
+ * count at the same time of day: see [StepTimes].
+ */
+class DayCheck(private val values: Map<Measure, Map<LocalDate, Double>>, val day: LocalDate, steps: StepTimes? = null) {
+    private val usual = Measure.entries.filter { it.comparable }.associateWith { measure ->
+        if (measure == Measure.STEPS && steps != null) steps.usual(steps.until) else Usual.of(values[measure].orEmpty(), day)
+    }
+
+    fun value(measure: Measure): Double? = values[measure]?.get(day)
+
+    fun usual(measure: Measure): Usual? = usual[measure]
+
+    /** Null without a value, or while nothing is usual yet. */
+    fun state(measure: Measure): State? = value(measure)?.let { usual(measure)?.state(measure, it) }
+
+    /** The newest value before this day. */
+    fun last(measure: Measure): Pair<LocalDate, Double>? = values[measure]?.filterKeys { it < day }?.maxByOrNull { it.key }?.toPair()
+
+    /** What differs of [measures], the furthest first. */
+    fun differs(measures: List<Measure>): List<Measure> = measures
+        .filter { state(it).let { state -> state != null && state != State.USUAL } }
+        .sortedByDescending { usual(it)!!.distance(it, value(it)!!) }
+
+    fun same(measures: List<Measure>): List<Measure> = measures.filter { state(it) == State.USUAL }
+
+    /** What was there on most of the last 14 days, but not on this one. Somebody who steps on the scale once a week misses nothing. */
+    fun missing(measures: List<Measure>): List<Measure> = measures.filter { measure ->
+        value(measure) == null && (1L..14).count { values[measure]?.containsKey(day.minusDays(it)) == true } > 7
+    }
+
+    companion object {
+        val MAIN = Measure.entries.filter { it.main }
+    }
+}
+
+/**
+ * How the steps of each day added up. [until] is the minute of today up to
+ * which the source has delivered: later, its count would look too low.
+ */
+class StepTimes(days: Map<LocalDate, List<Sample>>, private val today: LocalDate, val until: Int) {
+    private val sums = days.mapValues { (_, samples) -> sums(samples) }
+
+    /** The steps of a [day] up to a [minute] of it. Null for a day without steps. */
+    fun at(day: LocalDate, minute: Int): Double? = sums[day]?.let { sums ->
+        val slot = minute / SLOT
+        if (slot >= sums.lastIndex) sums.last() else sums[slot] + (sums[slot + 1] - sums[slot]) * (minute % SLOT) / SLOT
+    }
+
+    /** What is usual up to a [minute] of the day. */
+    fun usual(minute: Int): Usual? = Usual.of(sums.keys.associateWith { at(it, minute)!! }, today)
+
+    companion object {
+        /** Minutes. */
+        const val SLOT = 10
+
+        /** A record can cover hours, so its steps are spread over its time. */
+        private fun sums(samples: List<Sample>): DoubleArray {
+            val slots = DoubleArray(24 * 60 / SLOT + 1)
+            for (it in samples) {
+                val from = Math.floorMod(it.start / MINUTE + it.offset / 60, 24 * 60L).toInt()
+                val length = ((it.end - it.start) / MINUTE).toInt().coerceAtLeast(1)
+                for (minute in from until from + length) slots[(minute / SLOT + 1).coerceAtMost(slots.lastIndex)] += it.value / length
+            }
+            for (i in 1..slots.lastIndex) slots[i] += slots[i - 1]
+            return slots
+        }
+    }
+}
+
+/** The average of one source in one part of a day. */
+data class SlotValue(val day: LocalDate, val source: String, val slot: Int, val value: Double)
+
+/** What is usual at each time of the day, with one source per day. */
+fun usualByTime(values: List<SlotValue>, slots: Int, today: LocalDate): List<Usual?> {
+    val picked = values.groupBy { it.day }.values.flatMap { sameDay ->
+        val best = sameDay.minOf { rank(it.source) }
+        sameDay.filter { rank(it.source) == best }
+    }.groupBy { it.slot }
+    return List(slots) { slot -> Usual.of(picked[slot].orEmpty().associate { it.day to it.value }, today) }
+}
+
+/** The day in a few words. */
+fun DayCheck.headline(): String {
+    val differs = differs(DayCheck.MAIN).size
+    val same = same(DayCheck.MAIN).size
+    val missing = missing(DayCheck.MAIN).size
+    return when {
+        differs == 1 -> "1 value differs from usual"
+        differs > 1 -> "$differs values differ from usual"
+        missing == 1 && same == 0 -> "1 value is missing today"
+        missing > same -> "$missing values are missing today"
+        same > 0 -> "Everything is as usual"
+        else -> "Today"
+    }
+}

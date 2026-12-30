@@ -27,6 +27,7 @@ import android.health.connect.datatypes.MindfulnessSessionRecord
 import android.health.connect.datatypes.OxygenSaturationRecord
 import android.health.connect.datatypes.PowerRecord
 import android.health.connect.datatypes.RespiratoryRateRecord
+import android.health.connect.datatypes.Record as PlatformRecord
 import android.health.connect.datatypes.RestingHeartRateRecord
 import android.health.connect.datatypes.SkinTemperatureRecord
 import android.health.connect.datatypes.SleepSessionRecord
@@ -52,7 +53,6 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
-import android.health.connect.datatypes.Record as PlatformRecord
 
 /** Copies Health Connect into the [store], through Android itself without a library. */
 class HealthConnect(private val context: Context, private val store: Store) {
