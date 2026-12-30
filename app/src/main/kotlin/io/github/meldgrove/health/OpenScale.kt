@@ -32,17 +32,21 @@ class OpenScale(private val context: Context, private val store: Store) {
         get() = settings.getLong("openscale_person", -1)
         set(value) = settings.edit { putLong("openscale_person", value) }
 
-    @Volatile var people: List<Pair<Long, String>> = emptyList()
+    @Volatile var people: List<Person> = emptyList()
         private set
 
     fun read() {
         if (!installed || !allowed) return
         val error = try {
-            people = query("users") { getLong(column("_ID")) to getString(column("username")) }
-            val chosen = people.find { it.first == person } ?: people.firstOrNull()
+            people = query("users") { Person(getLong(column("_ID")), getString(column("username"))) }
+            val before = store.person()
+            val same = before?.among(people)
+            val chosen = same.takeIf { person == before?.id } ?: people.find { it.id == person } ?: same ?: people.firstOrNull()
             if (chosen != null) {
-                person = chosen.first
-                store.replace(OPEN_SCALE, query("measurements/${chosen.first}") { measurement() })
+                val measurements = query("measurements/${chosen.id}") { measurement() }
+                person = chosen.id
+                store.setPerson(chosen, people)
+                store.put(measurements)
             }
             null
         } catch (_: OldVersion) {
@@ -61,7 +65,8 @@ class OpenScale(private val context: Context, private val store: Store) {
         val offset = ZoneId.systemDefault().rules.getOffset(Instant.ofEpochMilli(time)).totalSeconds
         val samples = listOf(Metric.WEIGHT to body.weightKg, Metric.BODY_FAT to body.fatPercent, Metric.MUSCLE to body.musclePercent)
             .mapNotNull { (metric, value) -> value?.let { Sample(metric, time, time, offset, it) } }
-        return Record(OPEN_SCALE, getLong(column("_ID")).toString(), samples)
+        // Not by openScale's own number: those start again when it is reset.
+        return Record(OPEN_SCALE, time.toString(), samples)
     }
 
     private fun <T> query(path: String, row: Cursor.() -> T): List<T> {

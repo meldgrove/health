@@ -90,6 +90,14 @@ class HealthApp : Application() {
         }
     }
 
+    /** Deletes something the person no longer wants to see. */
+    fun delete(work: Store.() -> Unit) {
+        scope.launch {
+            withContext(Dispatchers.IO) { store.work() }
+            changes.value++
+        }
+    }
+
     private fun load(): Snapshot {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now()

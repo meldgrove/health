@@ -72,11 +72,11 @@ fun SourcesScreen(app: HealthApp, sourceName: (String) -> String, onAllowHealthC
                 Button("Allow access to openScale", Modifier.padding(top = 12.dp), onClick = onAllowOpenScale)
             }
             app.openScale.people.isEmpty() -> Label("Allowed, but openScale has no person yet.", 16)
-            app.openScale.people.size == 1 -> Label("Reads the measurements of ${app.openScale.people.single().second}.", 16)
+            app.openScale.people.size == 1 -> Label("Reads the measurements of ${app.openScale.people.single().name}.", 16)
             else -> {
                 Label("Whose measurements?", 16)
                 for ((id, name) in app.openScale.people) Row(
-                    Modifier.fillMaxWidth().selectable(id == app.openScale.person, role = Role.RadioButton) { app.openScale.person = id; app.read() }.padding(vertical = 13.dp),
+                    Modifier.fillMaxWidth().selectable(id == app.openScale.person, enabled = !app.reading, role = Role.RadioButton) { app.openScale.person = id; app.read() }.padding(vertical = 13.dp),
                     Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
                 ) {
                     Label(name, 16, Modifier.weight(1f), if (id == app.openScale.person) FontWeight.SemiBold else FontWeight.Normal)

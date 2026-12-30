@@ -19,7 +19,7 @@ fun pickSource(values: List<DayValue>): Map<LocalDate, DayValue> =
  * One night: the sleep sessions of a source with less than [GAP] between them,
  * because some devices end a session when somebody gets up for a while.
  */
-data class Night(val source: String, val start: Long, val end: Long, val offset: Int, val stages: List<Stage>, private val sessions: List<Session>) {
+data class Night(val source: String, val start: Long, val end: Long, val offset: Int, val stages: List<Stage>, val sessions: List<Session>) {
     /** The day it ends. */
     val day: LocalDate get() = dayOf(end, offset)
 

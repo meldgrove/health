@@ -39,7 +39,7 @@ import java.util.Locale
 private val WEEKDAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
 @Composable
-fun ActivitiesScreen(data: Snapshot, zones: Zones, sourceName: (String) -> String) = Screen {
+fun ActivitiesScreen(data: Snapshot, zones: Zones, sourceName: (String) -> String, onDelete: (Activity) -> Unit) = Screen {
     Title("Activities")
     if (data.activities.isEmpty()) {
         Card {
@@ -49,7 +49,7 @@ fun ActivitiesScreen(data: Snapshot, zones: Zones, sourceName: (String) -> Strin
         return@Screen
     }
     var open by remember(data) { mutableStateOf(data.activities.first()) }
-    Detail(open, zones, data.today, sourceName(open.source))
+    Detail(open, zones, data.today, sourceName(open.source)) { onDelete(open) }
     val others = data.activities.filter { it !== open }
     if (others.isNotEmpty()) Card {
         others.forEachIndexed { i, it ->
@@ -65,9 +65,8 @@ private fun date(session: Session, today: LocalDate): String {
     return (if (day == today) "Today" else day.format(WEEKDAY)) + ", " + clock(session.start, session.offset)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Detail(activity: Activity, zones: Zones, today: LocalDate, source: String) = Card {
+private fun Detail(activity: Activity, zones: Zones, today: LocalDate, source: String, onDelete: () -> Unit) = Card {
     val session = activity.session
     val readings = activity.heartRate
     Head(session.title, date(session, today))
@@ -75,10 +74,16 @@ private fun Detail(activity: Activity, zones: Zones, today: LocalDate, source: S
         Fact(time(session.end - session.start), "Time", Modifier.weight(1f))
         Fact(if (readings.isEmpty()) "none" else number(readings.map { it.value }.average()) + " bpm", "Average heart rate", Modifier.weight(1f))
     }
-    if (readings.isEmpty()) {
-        Soft("No heart rate for this activity.")
-        return@Card
-    }
+    if (readings.isEmpty()) Soft("No heart rate for this activity.") else Pulse(activity, zones)
+    Soft("From $source.", Modifier.padding(top = 8.dp), 13)
+    DeleteButton("this activity", "${session.title}, ${date(session, today)}, ${time(session.end - session.start)}. The heart rate stays.", onDelete = onDelete)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Pulse(activity: Activity, zones: Zones) {
+    val session = activity.session
+    val readings = activity.heartRate
     val runs = remember(activity) { runs(readings) }
     val high = readings.maxOf { it.value }
     val length = session.end - session.start
@@ -104,7 +109,6 @@ private fun Detail(activity: Activity, zones: Zones, today: LocalDate, source: S
             }
         }
     }
-    Soft("From $source.", Modifier.padding(top = 8.dp), 13)
 }
 
 @Composable
