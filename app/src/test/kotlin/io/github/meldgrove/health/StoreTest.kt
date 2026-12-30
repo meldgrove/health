@@ -142,6 +142,11 @@ class StoreTest {
         assertEquals(listOf(80.0), shown())
         store.setPerson(Person(1, "Benjamin"), listOf(Person(1, "Benjamin"), now[1]))
         assertEquals(listOf(80.0), shown())
+
+        // Reset again, and only the other one was created, under the number of the one shown.
+        val alone = Person(1, "Ada B")
+        store.setPerson(alone, listOf(alone))
+        assertEquals(listOf(60.0), shown())
     }
 
     @Test

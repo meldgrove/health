@@ -133,8 +133,10 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
      */
     fun setPerson(person: Person, people: List<Person>) = inTransaction { db ->
         val before = person()
-        if (before != null && before.among(people) != person) {
-            val back = people("name != '$OPEN_SCALE'").filter { it.among(people) == person }.let { all -> all.find { it == person } ?: all.firstOrNull() }
+        // Of those stored, who this can be. The name says more than the number here too.
+        val stored = people("true").filter { it.among(people) == person }
+        val back = stored.find { it == person } ?: stored.find { it.name == person.name } ?: stored.firstOrNull()
+        if (before != null && back != before) {
             db.execSQL("UPDATE source SET name = ? WHERE name = ?", arrayOf(aside(before), OPEN_SCALE))
             if (back != null) db.execSQL("UPDATE source SET name = ? WHERE name = ?", arrayOf(OPEN_SCALE, aside(back)))
         }
