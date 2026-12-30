@@ -22,8 +22,8 @@ import io.github.meldgrove.health.core.runs
 import java.time.Instant
 import java.time.ZoneId
 
-/** What the clock shows, in minutes and rounded up. Not the time since midnight: a day can have 23 or 25 hours. */
-fun minuteOfDay(time: Long, zone: ZoneId = ZoneId.systemDefault()): Int = (Instant.ofEpochMilli(time).atZone(zone).toLocalTime().toSecondOfDay() + 59) / 60
+/** What the clock shows, in whole minutes. Not the time since midnight: a day can have 23 or 25 hours. */
+fun minuteOfDay(time: Long, zone: ZoneId = ZoneId.systemDefault()): Int = Instant.ofEpochMilli(time).atZone(zone).toLocalTime().toSecondOfDay() / 60
 
 /** "by now", or "by 14:00" if nothing newer has arrived for an hour. */
 private fun Snapshot.by(): String {

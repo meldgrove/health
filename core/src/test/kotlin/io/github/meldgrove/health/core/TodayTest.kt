@@ -82,6 +82,15 @@ class TodayTest {
         val check = DayCheck(mapOf(Measure.STEPS to samples.mapValues { 500.0 }), today, StepTimes(samples, today, 9 * 60 + 5))
         assertEquals(Usual(500.0, 500.0, 500.0, 500.0), check.usual(Measure.STEPS))
         assertEquals(State.USUAL, check.state(Measure.STEPS))
+
+        // Records that begin and end within a minute, and more steps later on the other days.
+        val half = MINUTE / 2
+        val first = steps(9, 500.0, 5).let { it.copy(end = it.end + half) }
+        val short = Sample(Metric.STEPS, first.start, first.start + half, 0, 40.0)
+        val later = Sample(Metric.STEPS, first.end, first.end + MINUTE, 0, 100.0)
+        val times = StepTimes(mapOf(today to listOf(first, short, later)), today, 0)
+        assertEquals(listOf(40.0, 540.0, 640.0), listOf(9 * 60, 9 * 60 + 5, 9 * 60 + 6).map { times.at(today, it) })
+        assertEquals("a sum of sixty parts", 1150.0, StepTimes(mapOf(today to listOf(steps(9, 1150.0))), today, 0).at(today, 600)!!, 0.0)
     }
 
     @Test

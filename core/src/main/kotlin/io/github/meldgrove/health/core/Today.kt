@@ -2,6 +2,7 @@ package io.github.meldgrove.health.core
 
 import java.time.LocalDate
 import kotlin.math.max
+import kotlin.math.roundToLong
 
 /** Where a value lies next to the usual range. */
 enum class State { BELOW, USUAL, ABOVE }
@@ -60,7 +61,7 @@ class StepTimes(days: Map<LocalDate, List<Sample>>, private val today: LocalDate
     private val sums = days.mapValues { (_, samples) -> sums(samples) }
 
     /** The steps of a [day] up to a [minute] of it. Null for a day without steps. */
-    fun at(day: LocalDate, minute: Int): Double? = sums[day]?.let { it[minute.coerceAtMost(it.lastIndex)] }
+    fun at(day: LocalDate, minute: Int): Double? = sums[day]?.let { it[minute.coerceAtMost(it.lastIndex)].roundToLong().toDouble() }
 
     /** What is usual up to a [minute] of the day. */
     fun usual(minute: Int): Usual? = Usual.of(sums.keys.associateWith { at(it, minute)!! }, today)
@@ -71,8 +72,10 @@ class StepTimes(days: Map<LocalDate, List<Sample>>, private val today: LocalDate
             val sums = DoubleArray(24 * 60 + 1)
             for (it in samples) {
                 val from = Math.floorMod(it.start / MINUTE + it.offset / 60, 24 * 60L).toInt()
-                val length = ((it.end - it.start) / MINUTE).toInt().coerceAtLeast(1)
-                for (minute in from until from + length) sums[(minute + 1).coerceAtMost(sums.lastIndex)] += it.value / length
+                // Whole minutes for both ends, as for [until]: what ends within a minute is there at that minute.
+                val to = from + (it.end / MINUTE - it.start / MINUTE).toInt()
+                val minutes = if (to > from) from + 1..to else to..to
+                for (minute in minutes) sums[minute.coerceAtMost(sums.lastIndex)] += it.value / minutes.count()
             }
             for (i in 1..sums.lastIndex) sums[i] += sums[i - 1]
             return sums
