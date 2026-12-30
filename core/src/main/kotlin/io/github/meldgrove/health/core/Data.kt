@@ -5,14 +5,42 @@ enum class Metric(val id: Int, val title: String) {
     STEPS(1, "Steps"),
     HEART_RATE(2, "Heart rate"),
     RESTING_HEART_RATE(3, "Resting heart rate"),
-    HRV(4, "HRV"),
+
+    /** HRV as RMSSD, which Health Connect has. It can't be compared with [HRV_SDNN], so the two never share a type. */
+    HRV(4, "HRV (RMSSD)"),
     WEIGHT(5, "Weight"),
     BODY_FAT(6, "Body fat"),
     MUSCLE(7, "Muscle"),
+
+    /** HRV as SDNN. Health Connect has no type for it; it can only come from an import. */
+    HRV_SDNN(8, "HRV (SDNN)"),
+    RESPIRATORY_RATE(9, "Breathing rate"),
+
+    /** In °C as measured on the skin. What the screens show is worked out from it: see [againstUsual]. */
+    SKIN_TEMPERATURE(10, "Skin temperature"),
+    OXYGEN_SATURATION(11, "Blood oxygen"),
+    VO2_MAX(12, "VO₂ max"),
+
+    /** Upper and lower blood pressure in mmHg. Only shown together: see [BloodPressure]. */
+    SYSTOLIC(13, "Blood pressure, upper"),
+    DIASTOLIC(14, "Blood pressure, lower"),
+
+    // From here on for activities, in m, m/s, W, turns or steps per minute, and kcal.
+    DISTANCE(15, "Distance"),
+    SPEED(16, "Speed"),
+    POWER(17, "Power"),
+    CYCLING_CADENCE(18, "Cycling cadence"),
+    STEP_CADENCE(19, "Step cadence"),
+    ELEVATION_GAINED(20, "Elevation gained"),
+    ACTIVE_CALORIES(21, "Active calories"),
+    TOTAL_CALORIES(22, "Total calories"),
+
+    /** What kind of activity it was, as the id of a [Sport]. */
+    SPORT(23, "Sport"),
 }
 
 /** Something with a beginning, an end and parts. */
-enum class SessionType(val id: Int, val title: String) { SLEEP(1, "Sleep"), ACTIVITY(2, "Activities") }
+enum class SessionType(val id: Int, val title: String) { SLEEP(1, "Sleep"), ACTIVITY(2, "Activities"), MINDFULNESS(3, "Mindfulness") }
 
 /** Times are milliseconds since 1970 (UTC). [offset] is the time zone at that moment, in seconds. */
 data class Sample(val metric: Metric, val start: Long, val end: Long, val offset: Int, val value: Double)

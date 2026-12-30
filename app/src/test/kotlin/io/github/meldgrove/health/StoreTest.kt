@@ -1,15 +1,18 @@
 package io.github.meldgrove.health
 
 import androidx.test.core.app.ApplicationProvider
+import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.GADGETBRIDGE
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Metric
+import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.OPEN_SCALE
 import io.github.meldgrove.health.core.Record
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
+import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.Stage
 import io.github.meldgrove.health.core.StageKind
 import java.time.LocalDate
@@ -208,6 +211,68 @@ class StoreTest {
         assertEquals(listOf(300.0, 50.0), store.days(Metric.STEPS, 0).map { it.value })
         assertEquals("the evening belongs to the next day", listOf(1L to 50.0), store.days(Metric.HRV, 0).map { it.day.toEpochDay() to it.value })
         assertEquals(listOf(76.0), store.days(Metric.WEIGHT, 0).map { it.value })
+    }
+
+    @Test
+    fun `the two kinds of HRV never mix`() {
+        store.put(listOf(Record("a", "1", listOf(one(Metric.HRV, HOUR, 40.0), one(Metric.HRV_SDNN, HOUR, 90.0)))))
+        assertEquals(listOf(40.0), store.days(Metric.HRV, 0).map { it.value })
+        assertEquals(listOf(90.0), store.days(Metric.HRV_SDNN, 0).map { it.value })
+    }
+
+    @Test
+    fun `only readings during sleep count, not those while up between two sessions`() {
+        val night = Night.of(listOf("a" to Session(SessionType.SLEEP, 23 * HOUR, 27 * HOUR, 0), "a" to Session(SessionType.SLEEP, 28 * HOUR, 31 * HOUR, 0)))
+        store.put(listOf(Record("a", "1", listOf(one(Metric.SKIN_TEMPERATURE, 22 * HOUR, 30.0), one(Metric.SKIN_TEMPERATURE, 24 * HOUR, 34.0), one(Metric.SKIN_TEMPERATURE, 27 * HOUR + MINUTE, 20.0), one(Metric.SKIN_TEMPERATURE, 31 * HOUR, 35.0)))))
+        assertEquals(listOf(1L to 34.5), store.asleep(Metric.SKIN_TEMPERATURE, night.values).map { it.day.toEpochDay() to it.value })
+        assertEquals(emptyList<Any>(), store.asleep(Metric.OXYGEN_SATURATION, night.values))
+        val overlapping = Night.of(listOf("a" to Session(SessionType.SLEEP, 23 * HOUR, 25 * HOUR, 0), "a" to Session(SessionType.SLEEP, 24 * HOUR, 31 * HOUR, 0)))
+        store.put(listOf(Record("a", "2", listOf(one(Metric.OXYGEN_SATURATION, 24 * HOUR, 90.0), one(Metric.OXYGEN_SATURATION, 30 * HOUR, 96.0)))))
+        assertEquals("a reading in two sessions counts once", listOf(93.0), store.asleep(Metric.OXYGEN_SATURATION, overlapping.values).map { it.value })
+    }
+
+    @Test
+    fun `blood pressure needs both halves from the same source`() {
+        store.put(
+            listOf(
+                Record("a", "1", listOf(one(Metric.SYSTOLIC, HOUR, 120.0), one(Metric.DIASTOLIC, HOUR, 80.0))),
+                Record("a", "2", listOf(one(Metric.SYSTOLIC, 2 * HOUR, 130.0))),
+                Record("b", "3", listOf(one(Metric.DIASTOLIC, 2 * HOUR, 85.0))),
+            ),
+        )
+        assertEquals(listOf(BloodPressure("a", HOUR, 0, 120.0, 80.0)), store.bloodPressure(0))
+    }
+
+    @Test
+    fun `a deleted blood pressure reading does not come back`() {
+        val readings = listOf(1L, 2L).map { Record("a", "$it", listOf(one(Metric.SYSTOLIC, it * HOUR, 120.0 + it), one(Metric.DIASTOLIC, it * HOUR, 80.0))) }
+        store.put(readings)
+        store.delete(store.bloodPressure(0).first())
+        store.put(readings)
+        assertEquals(listOf(121.0), store.bloodPressure(0).map { it.upper })
+    }
+
+    @Test
+    fun `a corrected distance replaces the old one`() {
+        store.put(listOf(Record("a", "old", listOf(Sample(Metric.DISTANCE, 0, HOUR, 0, 5000.0)))))
+        store.gone(listOf("old"))
+        store.put(listOf(Record("a", "new", listOf(Sample(Metric.DISTANCE, MINUTE, HOUR, 0, 4800.0)))))
+        assertEquals(listOf(4800.0), store.workout("a", Session(SessionType.ACTIVITY, 0, HOUR, 0)).readings(Metric.DISTANCE).map { it.value })
+    }
+
+    @Test
+    fun `a workout takes only what its own source measured during it`() {
+        fun distance(from: Long, to: Long, meters: Double) = Sample(Metric.DISTANCE, from, to, 0, meters)
+        val session = Session(SessionType.ACTIVITY, HOUR, 2 * HOUR, 0, "Laufen")
+        store.put(
+            listOf(
+                Record("a", "1", listOf(Sample(Metric.SPORT, HOUR, 2 * HOUR, 0, Sport.RUNNING.id.toDouble())), listOf(session)),
+                Record("a", "2", listOf(distance(HOUR, 2 * HOUR, 9000.0))), Record("a", "3", listOf(distance(2 * HOUR - MINUTE, 2 * HOUR + MINUTE, 50.0))),
+                Record("b", "4", listOf(distance(HOUR, 2 * HOUR, 8000.0))),
+            ),
+        )
+        assertEquals(listOf(9000.0), store.workout("a", session).readings(Metric.DISTANCE).map { it.value })
+        assertEquals(Sport.RUNNING, store.workout("a", session).sport)
     }
 
     @Test

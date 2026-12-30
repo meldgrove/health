@@ -58,13 +58,14 @@ import io.github.meldgrove.health.core.StageKind
 @Immutable
 class Palette(
     val ground: Color, val card: Color, val ink: Color, val soft: Color, val hair: Color, val band: Color, val warn: Color,
-    val sleep: Color, val heart: Color, val steps: Color, val body: Color,
+    val sleep: Color, val heart: Color, val steps: Color, val body: Color, val night: Color,
     val awake: Color, val rem: Color, val light: Color, val deep: Color,
 ) {
     fun of(measure: Measure) = when (measure) {
         Measure.SLEEP -> sleep
-        Measure.HRV, Measure.RESTING -> heart
-        Measure.STEPS -> steps
+        Measure.HRV, Measure.HRV_SDNN, Measure.RESTING, Measure.VO2_MAX -> heart
+        Measure.BREATHING, Measure.OXYGEN, Measure.SKIN -> night
+        Measure.STEPS, Measure.MINDFULNESS -> steps
         Measure.WEIGHT, Measure.BODY_FAT, Measure.MUSCLE -> body
     }
 
@@ -79,12 +80,12 @@ class Palette(
 
 private val Day = Palette(
     ground = Color(0xFFF0F3F8), card = Color.White, ink = Color(0xFF121826), soft = Color(0xFF586174), hair = Color(0xFFDFE4EC), band = Color(0xFFDDE4EE), warn = Color(0xFF9A3B12),
-    sleep = Color(0xFF257DE0), heart = Color(0xFFEC4647), steps = Color(0xFF00B894), body = Color(0xFF6A4CE2),
+    sleep = Color(0xFF257DE0), heart = Color(0xFFEC4647), steps = Color(0xFF00B894), body = Color(0xFF6A4CE2), night = Color(0xFFB47A00),
     awake = Color(0xFFF47230), rem = Color(0xFF338CED), light = Color(0xFF84B9F3), deep = Color(0xFF1757AC),
 )
 private val Dark = Palette(
     ground = Color(0xFF12161F), card = Color(0xFF1B202B), ink = Color(0xFFEDF0F6), soft = Color(0xFFA0A9BA), hair = Color(0xFF2C3341), band = Color(0xFF323A4A), warn = Color(0xFFF5A77F),
-    sleep = Color(0xFF338CED), heart = Color(0xFFEB6263), steps = Color(0xFF00A888), body = Color(0xFF9887EF),
+    sleep = Color(0xFF338CED), heart = Color(0xFFEB6263), steps = Color(0xFF00A888), body = Color(0xFF9887EF), night = Color(0xFFCF9A2C),
     awake = Color(0xFFE76624), rem = Color(0xFF338CED), light = Color(0xFF9DC8F7), deep = Color(0xFF1F66C4),
 )
 val ZoneColors = listOf(0xFFA9B7BC, 0xFF4FB4F2, 0xFF4CCB74, 0xFFFFAE2B, 0xFFFF6B57).map(::Color)
@@ -114,7 +115,7 @@ fun Value(text: String, modifier: Modifier = Modifier, size: Int = 24, after: St
 private fun units(text: String, small: Float): AnnotatedString = buildAnnotatedString {
     text.split(' ').forEachIndexed { i, part ->
         if (i > 0) append(' ')
-        if (part.first().isDigit()) append(part) else withStyle(SpanStyle(fontSize = small.sp, fontWeight = FontWeight.Normal)) { append(part) }
+        if (part.first().isDigit() || part.first() in "+−") append(part) else withStyle(SpanStyle(fontSize = small.sp, fontWeight = FontWeight.Normal)) { append(part) }
     }
 }
 
@@ -149,7 +150,8 @@ fun Card(content: @Composable ColumnScope.() -> Unit) = Column(
 @Composable
 fun Head(name: String, right: String, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
     Label(name, 16, Modifier.weight(1f), FontWeight.SemiBold)
-    Soft(right, align = TextAlign.End)
+    // A share of its own, or a long text leaves the name no room when the text is large.
+    if (right.isNotEmpty()) Soft(right, Modifier.weight(1.2f), align = TextAlign.End)
 }
 
 @Composable

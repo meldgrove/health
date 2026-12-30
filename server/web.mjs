@@ -2,7 +2,6 @@
 // proxy in front decides who gets in.
 import { createServer } from "node:http"
 import { readFile } from "node:fs/promises"
-import { SAMPLES } from "./store.mjs"
 import { zoneTimes } from "./public/numbers.mjs"
 
 const FILES = {
@@ -14,6 +13,8 @@ const HEADERS = {
   "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "cache-control": "no-store"
 }
 const ACTIVITIES = 100
+/** What the page shows per day. The other types are only stored. */
+const SHOWN = ["steps", "resting_heart_rate", "hrv", "weight", "body_fat", "muscle"]
 
 /** Everything the page shows, except the heart rate of single days. */
 function summary(store, status) {
@@ -21,7 +22,7 @@ function summary(store, status) {
   const activities = store.sessions("activity")
   return {
     status: status(), highest,
-    days: Object.fromEntries(SAMPLES.filter((type) => type !== "heart_rate").map((type) => [type, store.days(type)])),
+    days: Object.fromEntries(SHOWN.map((type) => [type, store.days(type)])),
     nights: [...store.nights().values()],
     activities: activities.slice(-ACTIVITIES).reverse().map(({ source, start, end, offset, title }) => {
       const heart = store.heart(start, end)

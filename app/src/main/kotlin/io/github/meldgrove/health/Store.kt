@@ -4,15 +4,18 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.DayValue
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.Metric
+import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.OPEN_SCALE
 import io.github.meldgrove.health.core.Record
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
 import io.github.meldgrove.health.core.Sheet
+import io.github.meldgrove.health.core.Workout
 import io.github.meldgrove.health.core.decodeStages
 import io.github.meldgrove.health.core.encode
 import io.github.meldgrove.health.core.rank
@@ -136,15 +139,25 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     fun delete(measurement: Measurement) = inTransaction { db ->
         db.forget(
             db.rows(
-                "SELECT DISTINCT record FROM sample JOIN source ON source.id = source WHERE type IN ($BODY) AND start = ? AND name = ?",
+                "SELECT DISTINCT record FROM sample JOIN source ON source.id = source WHERE type IN (${BODY.ids()}) AND start = ? AND name = ?",
                 measurement.time, measurement.source,
+            ) { getLong(0) },
+        )
+    }
+
+    /** And for one blood pressure reading. */
+    fun delete(reading: BloodPressure) = inTransaction { db ->
+        db.forget(
+            db.rows(
+                "SELECT DISTINCT record FROM sample JOIN source ON source.id = source WHERE type IN (${Metric.SYSTOLIC.id}, ${Metric.DIASTOLIC.id}) AND start = ? AND name = ?",
+                reading.time, reading.source,
             ) { getLong(0) },
         )
     }
 
     /** Everything measured on the scale on one day, from all sources. */
     fun measurements(day: LocalDate): List<Measurement> = readableDatabase.rows(
-        "SELECT name, start, offset_s, type, value FROM sample $FROM_SOURCE WHERE type IN ($BODY) AND (start / 1000 + offset_s) / 86400 = ? ORDER BY start",
+        "SELECT name, start, offset_s, type, value FROM sample $FROM_SOURCE WHERE type IN (${BODY.ids()}) AND (start / 1000 + offset_s) / 86400 = ? ORDER BY start",
         day.toEpochDay(),
     ) { Triple(getString(0), getLong(1), getInt(2)) to (Metric.entries.first { it.id == getInt(3) } to getDouble(4)) }
         .groupBy({ it.first }, { it.second }).map { (key, values) -> Measurement(key.first, key.second, key.third, values.toMap()) }
@@ -191,17 +204,49 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     fun days(metric: Metric, since: Long): List<DayValue> {
         val value = when (metric) {
             Metric.STEPS -> "sum(value)"
-            Metric.HRV, Metric.HEART_RATE -> "avg(value)"
+            Metric.HEART_RATE, in AT_NIGHT -> "avg(value)"
             else -> "value"
         }
-        // HRV is measured at night: what comes after 18:00 belongs to the next day.
-        val shift = if (metric == Metric.HRV) 6 * HOUR / 1000 else 0
+        // Measured at night: what comes after 18:00 belongs to the next day.
+        val shift = if (metric in AT_NIGHT) 6 * HOUR / 1000 else 0
         return readableDatabase.rows(
             "SELECT (start / 1000 + offset_s + $shift) / 86400 AS day, name, $value, max(start) " +
                 "FROM sample $FROM_SOURCE WHERE type = ? AND start >= ? GROUP BY day, source",
             metric.id, since,
         ) { DayValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getDouble(2)) }
     }
+
+    /** The average during each night without the time between two sessions, per source. For what is measured all day, but only tells something at rest. */
+    fun asleep(metric: Metric, nights: Collection<Night>): List<DayValue> {
+        if (nights.isEmpty()) return emptyList()
+        val times = nights.flatMap { night -> night.sessions.map { "(${night.day.toEpochDay()}, ${it.start}, ${it.end})" } }.joinToString()
+        // CROSS JOIN keeps SQLite to this order: one look into the index per session.
+        // DISTINCT, because sessions can overlap.
+        return readableDatabase.rows(
+            "WITH night (day, first, last) AS (VALUES $times) SELECT day, name, avg(value) FROM " +
+                "(SELECT DISTINCT day, start, source, value FROM night CROSS JOIN sample ON type = ? AND start BETWEEN first AND last) $FROM_SOURCE GROUP BY day, source",
+            metric.id,
+        ) { DayValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getDouble(2)) }
+    }
+
+    /** Newest first. Only whole readings: one half says nothing. */
+    fun bloodPressure(since: Long): List<BloodPressure> = readableDatabase.rows(
+        "SELECT name, upper.start, upper.offset_s, upper.value, lower.value FROM sample AS upper JOIN sample AS lower " +
+            "ON lower.type = ? AND lower.start = upper.start AND lower.source = upper.source " +
+            "JOIN source ON source.id = upper.source WHERE upper.type = ? AND upper.start >= ? ORDER BY upper.start DESC",
+        Metric.DIASTOLIC.id, Metric.SYSTOLIC.id, since,
+    ) { BloodPressure(getString(0), getLong(1), getInt(2), getDouble(3), getDouble(4)) }
+
+    /** Only from the [source] of the activity: another device may have counted something else. */
+    fun workout(source: String, session: Session): Workout = Workout(
+        session,
+        readableDatabase.rows(
+            "SELECT type, start, end, offset_s, value FROM sample $FROM_SOURCE " +
+                "WHERE type IN (${IN_WORKOUTS.ids()}) AND start >= ? AND start <= ? AND end <= ? AND name = ? ORDER BY start",
+            session.start, session.end, session.end, source,
+        ) { Metric.entries.first { it.id == getInt(0) }.let { it to Sample(it, getLong(1), getLong(2), getInt(3), getDouble(4)) } }
+            .groupBy({ it.first }, { it.second }),
+    )
 
     /** Heart rate in a stretch of time, from one source. */
     fun heartRate(from: Long, to: Long): List<Sample> = readableDatabase.rows(
@@ -303,13 +348,13 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
 
     /**
      * Other records in this [state] from the same source and of the same type
-     * that share some time with [record]. Only for sessions and steps: other
+     * that share some time with [record]. Only for sessions and [STRETCHES]: other
      * values have one moment, and the same moment is stored once anyway.
      */
     private fun SQLiteDatabase.overlapping(record: Long, state: Int): List<Long> = listOf(
         "session" to "",
         // Without the lower limit, each record would be compared with all older ones. A calendar day can have 25 hours.
-        "sample" to "AND mine.type = ${Metric.STEPS.id} AND other.start > mine.start - ${48 * HOUR}",
+        "sample" to "AND mine.type IN (${STRETCHES.ids()}) AND other.start > mine.start - ${48 * HOUR}",
     ).flatMap { (table, limit) ->
         rows(
             "SELECT DISTINCT other.record FROM $table mine JOIN $table other ON other.type = mine.type AND other.source = mine.source " +
@@ -356,7 +401,17 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         const val ASIDE = "#"
         const val SHOWN = "name NOT LIKE '%$ASIDE%'"
         const val FROM_SOURCE = "JOIN source ON source.id = source AND $SHOWN"
-        val BODY = listOf(Metric.WEIGHT, Metric.BODY_FAT, Metric.MUSCLE).joinToString { "${it.id}" }
+        val BODY = listOf(Metric.WEIGHT, Metric.BODY_FAT, Metric.MUSCLE)
+        val AT_NIGHT = setOf(Metric.HRV, Metric.HRV_SDNN)
+
+        /** Measured over a stretch of time, not at one moment. */
+        val STRETCHES = listOf(Metric.STEPS, Metric.DISTANCE, Metric.ELEVATION_GAINED, Metric.ACTIVE_CALORIES, Metric.TOTAL_CALORIES)
+        val IN_WORKOUTS = listOf(
+            Metric.SPORT, Metric.DISTANCE, Metric.SPEED, Metric.POWER, Metric.CYCLING_CADENCE, Metric.STEP_CADENCE,
+            Metric.ELEVATION_GAINED, Metric.ACTIVE_CALORIES, Metric.TOTAL_CALORIES,
+        )
+
+        fun List<Metric>.ids() = joinToString { "${it.id}" }
 
         const val DAY = 24 * HOUR
         val TABLES = listOf("sample" to 0, "session" to 1)

@@ -1,8 +1,9 @@
 # Health
 
-Sleep, heart rate, HRV, steps, weight and activities from your own devices on
-one phone, for Android without Google services. No account. The data stays on the
-phone, unless you turn on an encrypted copy to a server of your own.
+Sleep, heart rate, HRV, breathing, blood oxygen, steps, weight, blood pressure
+and activities from your own devices on one phone, for Android without Google
+services. No account. The data stays on the phone, unless you turn on an encrypted
+copy to a server of your own.
 
 ![Today, a night, an activity, and the trends in dark mode](docs/screenshots.png)
 
@@ -17,12 +18,21 @@ The pictures show invented data.
 | Today | Heart rate since the evening before, and each value next to your usual range: the middle 70 percent of the last 60 days. |
 | Trends | 4 weeks, 3 months or a year, compared with the time before. |
 | Sleep | One night with its stages and heart rate, and the last 14 nights. |
-| Body | Weight, body fat and muscle. |
-| Activity | Time, heart rate and heart rate zones. |
+| Body | Weight, body fat, muscle and blood pressure. |
+| Activity | Time, heart rate and heart rate zones, and what the source measured of distance, pace or speed, power, cadence, elevation and calories. |
 | Sources | What the app may read, what has arrived from which app, the encrypted copy, and your highest heart rate for the zones. |
 
 Hold a finger on a chart to see single values. A missing value is shown as
 missing, never as 0. There are no scores and no advice.
+
+These appear once their first value has arrived: breathing rate, blood oxygen
+and skin temperature during sleep, VO₂ max, mindfulness and blood pressure.
+Skin temperature is shown as the difference from your usual one, which takes a
+week of nights.
+
+HRV is calculated in two ways, RMSSD and SDNN. Their numbers can't be compared,
+so the app keeps them apart. Health Connect only knows RMSSD; nothing delivers
+SDNN yet ([#3](https://github.com/meldgrove/health/issues/3)).
 
 In English, with light and dark mode, large text and screen readers.
 
@@ -30,9 +40,9 @@ In English, with light and dark mode, large text and screen readers.
 
 | Data | Path |
 | --- | --- |
-| Sleep, heart rate, HRV, resting heart rate, steps | Your watch or band > [Gadgetbridge](https://gadgetbridge.org) > Health Connect |
+| Sleep, heart rate, HRV, resting heart rate, breathing rate, blood oxygen, skin temperature, VO₂ max, steps | Your watch or band > [Gadgetbridge](https://gadgetbridge.org) > Health Connect |
 | Weight, body fat, muscle | Bluetooth scale > [openScale](https://github.com/oliexdev/openScale) |
-| Activities | Any app that writes them to Health Connect |
+| Activities, blood pressure, mindfulness | Any app that writes them to Health Connect |
 
 Health Connect is part of Android and passes health data between apps. Other
 apps that write to it work too. If two apps deliver the same value, one is
@@ -119,17 +129,18 @@ changes while it is read.
   mailbox, and then only to that address. Everything is encrypted before it leaves
   the phone. The mailbox sees when the phone sends, from which address, and about
   how much. On GrapheneOS you can also take away the network permission.
-- **Permissions:** reading eight types from Health Connect, and data older than
-  30 days. For the encrypted copy: internet, seeing whether there is a connection,
-  starting after a restart, and reading in the background, which Android asks you
-  about. openScale offers only one permission for reading and writing; this app
-  only reads. [`scripts/check-apk.sh`](scripts/check-apk.sh) checks each build.
+- **Permissions:** reading 20 types from Health Connect, and data older than
+  30 days. The route of an activity is not one of them. For the encrypted copy:
+  internet, seeing whether there is a connection, starting after a restart, and
+  reading in the background, which Android asks you about. openScale offers only
+  one permission for reading and writing; this app only reads.
+  [`scripts/check-apk.sh`](scripts/check-apk.sh) checks each build.
 - **Stored on the phone:** a copy of what it reads, in the app's private
   storage. It is left out of backups and deleted with the app. There is no
   export yet.
 - **Kept until you delete it:** values stay when Gadgetbridge, openScale or
-  Health Connect deletes them. You can delete a night, an activity or a
-  measurement in this app.
+  Health Connect deletes them. You can delete a night, an activity, a
+  measurement or a blood pressure reading in this app.
 - No analytics, no crash reports. The code from others is Kotlin, its
   coroutines and JSON library, and AndroidX with Compose, all under Apache 2.0.
 

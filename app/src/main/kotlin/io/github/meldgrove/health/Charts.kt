@@ -121,11 +121,12 @@ class Scale(private val low: Double, private val high: Double, private val heigh
     fun y(value: Double): Float = air + (height - 2 * air) * (1 - (value - low) / (high - low)).toFloat()
 }
 
+/** Several [trends] of the same period share one scale. */
 @Composable
-fun TrendChart(trend: Trend, period: Period, bars: Boolean, color: Color, height: Dp, description: String, onTouch: (Trend.Point?) -> Unit) {
-    val points = trend.points
+fun TrendChart(trends: List<Trend>, period: Period, bars: Boolean, color: Color, height: Dp, description: String, onTouch: (Trend.Point?) -> Unit) {
+    val points = trends.first().points
     Chart(description, height, { at -> onTouch(at?.let { points[(it * points.lastIndex + .5f).toInt()] }) }) {
-        val values = points.mapNotNull { it.value }
+        val values = trends.flatMap { it.points }.mapNotNull { it.value }
         if (bars) {
             val slot = wide / points.size
             val width = minOf(24.dp.toPx(), slot - 2.dp.toPx())
@@ -136,17 +137,20 @@ fun TrendChart(trend: Trend, period: Period, bars: Boolean, color: Color, height
             val pad = ((values.max() - values.min()) * .1).takeIf { it > 0 } ?: 1.0
             val scale = Scale(values.min() - pad, values.max() + pad, plot, 6.dp.toPx())
             fun x(i: Int) = edge + (wide - 2 * edge) * i / points.lastIndex
-            trend.average?.let { grid(scale.y(it)) }
-            var run = mutableListOf<Offset>()
-            points.forEachIndexed { i, it ->
-                val value = it.value
-                if (value != null) run += Offset(x(i), scale.y(value))
-                if ((value == null || i == points.lastIndex) && run.isNotEmpty()) { line(run, color); run = mutableListOf() }
+            for (trend in trends) {
+                trend.average?.let { grid(scale.y(it)) }
+                var run = mutableListOf<Offset>()
+                trend.points.forEachIndexed { i, it ->
+                    val value = it.value
+                    if (value != null) run += Offset(x(i), scale.y(value))
+                    if ((value == null || i == points.lastIndex) && run.isNotEmpty()) { line(run, color); run = mutableListOf() }
+                }
+                val last = trend.points.indexOfLast { it.value != null }
+                if (last < 0) continue
+                val end = Offset(x(last), scale.y(trend.points[last].value!!))
+                drawCircle(colors.card, 6.dp.toPx(), end)
+                drawCircle(color, 4.dp.toPx(), end)
             }
-            val last = points.indexOfLast { it.value != null }
-            val end = Offset(x(last), scale.y(points[last].value!!))
-            drawCircle(colors.card, 6.dp.toPx(), end)
-            drawCircle(color, 4.dp.toPx(), end)
         }
         axis(listOf(0f to points.first().from, wide / 2 to points[points.size / 2].from, wide to points.last().to).map { (x, day) -> x to label(day, period) })
     }

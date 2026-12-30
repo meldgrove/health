@@ -132,4 +132,31 @@ class DaysTest {
         assertEquals("1:30", Measure.SLEEP.range(Usual(90.0 * MINUTE, 90.0 * MINUTE, 0.0, 1.0)))
         assertEquals("46 to 53", Measure.HRV.range(Usual(46.0, 53.0, 40.0, 60.0)))
     }
+
+    @Test
+    fun `skin temperature is compared with the days before, per source`() {
+        val watch = (1L..7).map { DayValue(today.minusDays(it), "watch", if (it == 7L) 40.0 else 34.0) } + DayValue(today, "watch", 34.5)
+        val ring = DayValue(today, "ring", 31.0)
+        assertEquals("a week before today, and the odd day does not count much", listOf(DayValue(today, "watch", .5)), againstUsual(watch + ring))
+        assertEquals("one night too few", emptyList<DayValue>(), againstUsual(watch.drop(1)))
+        assertEquals(listOf("+0.5 °C", "−0.3 °C", "0.0 °C"), listOf(.5, -.3, -.04).map(Measure.SKIN::text))
+        assertEquals("−0.2 to +0.3", Measure.SKIN.range(Usual(-.2, .3, -1.0, 1.0)))
+    }
+
+    @Test
+    fun `mindfulness adds up a day, but not two sources`() {
+        fun session(hour: Int, minutes: Int) = Session(SessionType.MINDFULNESS, at(10, hour), at(10, hour, minutes), 0)
+        val days = pickSource(timePerDay(listOf("a" to session(7, 10), "a" to session(20, 5), "b" to session(7, 12))))
+        assertEquals(15.0 * MINUTE, days.values.single().value, 0.0)
+        assertEquals("15 min", Measure.MINDFULNESS.text(days.values.single().value))
+    }
+
+    @Test
+    fun `blood pressure keeps every reading of one source per day`() {
+        fun reading(source: String, day: Int, hour: Int, upper: Double) = BloodPressure(source, at(day, hour), 0, upper, 80.0)
+        val picked = BloodPressure.pick(listOf(reading("b", 10, 8, 150.0), reading("a", 10, 8, 120.0), reading("a", 10, 20, 124.0), reading("b", 11, 8, 130.0)))
+        assertEquals(listOf(120.0, 124.0, 130.0), picked.map { it.upper })
+        assertEquals(mapOf(LocalDate.of(2026, 1, 10) to 122.0, LocalDate.of(2026, 1, 11) to 130.0), BloodPressure.average(picked) { it.upper })
+        assertEquals("122/80 mmHg", BloodPressure.text(122.0, 80.0))
+    }
 }

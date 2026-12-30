@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.OPEN_SCALE
-import io.github.meldgrove.health.core.SessionType
 import io.github.meldgrove.health.core.records
 import java.time.Instant
 import java.time.LocalDate
@@ -65,7 +64,7 @@ fun SourcesScreen(
         when {
             !app.healthConnect.available -> Label("This phone has no Health Connect.", 16)
             missing.size == types.size -> Label("Gadgetbridge and other apps pass on their data through Health Connect, which is part of Android. Allow the types this app may read.", 16)
-            missing.isNotEmpty() -> Label("Not allowed: ${missing.joinToString { it.title.replaceFirstChar(Char::lowercase).replace("hRV", "HRV") }}.", 16)
+            missing.isNotEmpty() -> Label("Not allowed: ${names(missing)}.", 16)
             !history -> Label("Only the last 30 days are allowed.", 16)
             else -> Label("Everything is allowed, past data too.", 16)
         }
@@ -100,7 +99,7 @@ fun SourcesScreen(
 
     Heading("What has arrived")
     val lines by produceState(emptyList<Line>(), change) { value = withContext(Dispatchers.IO) { lines(app) } }
-    Card {
+    if (lines.isEmpty()) Card { Label(NOTHING, 16, color = palette.soft) } else Card {
         lines.forEachIndexed { i, line ->
             if (i > 0) Hairline()
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp)) {
@@ -110,7 +109,7 @@ fun SourcesScreen(
                         Label(sourceName(it.source), 15)
                         Soft("${records(it.count)}, newest ${moment(it.newest)}", size = 13)
                     }
-                    if (line.state != null) Label(line.state, 14, color = if (line.delivered.isEmpty() && line.state == NOTHING) palette.soft else palette.warn)
+                    if (line.state != null) Label(line.state, 14, color = if (line.title == NOTHING) palette.soft else palette.warn)
                 }
             }
         }
@@ -162,19 +161,24 @@ fun SourcesScreen(
 
 private const val NOTHING = "Nothing yet"
 
-private fun lines(app: HealthApp): List<Line> = HealthConnect.Type.entries.map { type ->
-    val delivered = when (type) {
-        HealthConnect.Type.SLEEP -> app.store.delivered(SessionType.SLEEP)
-        HealthConnect.Type.ACTIVITY -> app.store.delivered(SessionType.ACTIVITY)
-        HealthConnect.Type.HRV -> app.store.delivered(Metric.HRV)
-        HealthConnect.Type.RESTING -> app.store.delivered(Metric.RESTING_HEART_RATE)
-        HealthConnect.Type.STEPS -> app.store.delivered(Metric.STEPS)
-        HealthConnect.Type.WEIGHT -> app.store.delivered(Metric.WEIGHT)
-        HealthConnect.Type.BODY_FAT -> app.store.delivered(Metric.BODY_FAT)
-        HealthConnect.Type.HEART_RATE -> app.store.delivered(Metric.HEART_RATE)
+/** What may be read but has not arrived shares one line at the end. */
+private fun lines(app: HealthApp): List<Line> {
+    val lines = HealthConnect.Type.entries.map { type ->
+        val delivered = type.metric?.let(app.store::delivered) ?: type.session?.let(app.store::delivered).orEmpty()
+        type to Line(type.title, delivered, app.store.progress(type.name)?.error)
     }
-    Line(type.title, delivered, app.store.progress(type.name)?.error ?: NOTHING.takeIf { delivered.isEmpty() })
-} + app.store.delivered(Metric.MUSCLE).let { Line("Muscle", it, app.store.progress(OPEN_SCALE)?.error ?: NOTHING.takeIf { _ -> it.isEmpty() }) }
+    val muscle = Line("Muscle", app.store.delivered(Metric.MUSCLE), app.store.progress(OPEN_SCALE)?.error)
+    val (some, none) = lines.partition { (_, line) -> line.delivered.isNotEmpty() || line.state != null }
+    val waiting = none.map { it.first }.filter { app.healthConnect.allowed(it.permission) }
+    return some.map { it.second } + listOfNotNull(
+        muscle.takeIf { it.delivered.isNotEmpty() || it.state != null },
+        waiting.takeIf { it.isNotEmpty() }?.let { Line(NOTHING, emptyList(), names(it).replaceFirstChar(Char::uppercase)) },
+    )
+}
+
+/** "sleep, HRV, breathing rate" */
+private fun names(types: List<HealthConnect.Type>) =
+    types.joinToString { type -> type.title.let { if (it[1].isUpperCase()) it else it.replaceFirstChar(Char::lowercase) } }
 
 @Composable
 private fun Heading(text: String) = Label(text, 18, Modifier.padding(start = 4.dp, top = 8.dp).semantics { heading() }, FontWeight.SemiBold)

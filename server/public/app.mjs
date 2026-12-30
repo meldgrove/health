@@ -13,7 +13,7 @@ const shortTime = (millis) => {
 const plain = (unit, digits) => ({ text: (v) => number(v, digits) + unit, short: (v) => number(v, digits), change: (v) => number(v, digits) })
 const MEASURES = {
   sleep: { title: "Sleep", color: "--sleep", text: time, short: shortTime, change: time },
-  hrv: { title: "HRV", color: "--heart", ...plain(" ms", 0) },
+  hrv: { title: "HRV (RMSSD)", color: "--heart", ...plain(" ms", 0) },
   resting_heart_rate: { title: "Resting heart rate", color: "--heart", ...plain(" bpm", 0) },
   steps: { title: "Steps", color: "--steps", running: true, ...plain("", 0), short: (v) => (v >= 1000 ? `${number(v / 1000, 1)}k` : number(v)) },
   weight: { title: "Weight", color: "--body", ...plain(" kg", 1) },

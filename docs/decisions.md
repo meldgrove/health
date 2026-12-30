@@ -34,6 +34,24 @@
 - **A night belongs to the day it ends.** Sessions less than 90 minutes apart are
   one night, because some devices end a session when somebody gets up. The longest
   one per day counts; time awake does not.
+- **RMSSD and SDNN are two metrics.** Both are called HRV and counted in
+  milliseconds, but their numbers can't be compared. Each has its own type in the
+  database, its own usual range and its own trend.
+- **Breathing rate, blood oxygen and skin temperature count only during the
+  night.** Some devices measure all day, and movement and warm rooms change the
+  values.
+- **Skin temperature is a difference:** the night's average minus the median of
+  the 60 nights before, from 7 nights on. The temperature itself depends on the
+  device and how it is worn. Sources that send only differences without the
+  temperature they start from are left out.
+- **Blood pressure is always two numbers,** and every reading of the source
+  shown is listed. A day with several readings is averaged in the trend only.
+- **New metrics stay hidden until their first value,** so nobody looks at rows for
+  devices they don't have.
+- **Workout details come only from the app that wrote the activity.** Another
+  device may have counted other steps or meters. A total and its parts are not
+  added up. Average power counts breaks as 0; average cadence leaves them out,
+  as sports devices do.
 - **Heart rate zones** start at 60, 70, 80 and 90 percent of the highest heart
   rate, which is 190 until it is changed.
 - **The app needs a privacy page for Health Connect** (`VIEW_PERMISSION_USAGE` in

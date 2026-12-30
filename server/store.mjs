@@ -3,8 +3,13 @@ import { renameSync, rmSync, statSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import { bestSource, decodeStages, HOUR, nights } from "./public/numbers.mjs"
 
-export const SAMPLES = ["steps", "heart_rate", "resting_heart_rate", "hrv", "weight", "body_fat", "muscle"]
-export const SESSIONS = ["sleep", "activity"]
+// Every type the phone sends: vectors/types.json. A package with any other is refused as a whole.
+export const SAMPLES = [
+  "steps", "heart_rate", "resting_heart_rate", "hrv", "weight", "body_fat", "muscle", "hrv_sdnn", "respiratory_rate", "skin_temperature",
+  "oxygen_saturation", "vo2_max", "systolic", "diastolic", "distance", "speed", "power", "cycling_cadence", "step_cadence",
+  "elevation_gained", "active_calories", "total_calories", "sport"
+]
+export const SESSIONS = ["sleep", "activity", "mindfulness"]
 
 const isNumber = Number.isFinite
 const isTime = Number.isSafeInteger
