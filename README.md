@@ -133,7 +133,8 @@ changes while it is read.
   30 days. The route of an activity is not one of them. For the encrypted copy:
   internet, seeing whether there is a connection, starting after a restart, and
   reading in the background, which Android asks you about. openScale offers only
-  one permission for reading and writing; this app only reads. [`scripts/check-apk.sh`](scripts/check-apk.sh) checks each build.
+  one permission for reading and writing; this app only reads.
+  [`scripts/check-apk.sh`](scripts/check-apk.sh) checks each build.
 - **Stored on the phone:** a copy of what it reads, in the app's private
   storage. It is left out of backups and deleted with the app. There is no
   export yet.
