@@ -221,9 +221,10 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         if (nights.isEmpty()) return emptyList()
         val times = nights.flatMap { night -> night.sessions.map { "(${night.day.toEpochDay()}, ${it.start}, ${it.end})" } }.joinToString()
         // CROSS JOIN keeps SQLite to this order: one look into the index per session.
+        // DISTINCT, because sessions can overlap.
         return readableDatabase.rows(
-            "WITH night (day, first, last) AS (VALUES $times) SELECT day, name, avg(value) FROM night " +
-                "CROSS JOIN sample ON type = ? AND start BETWEEN first AND last $FROM_SOURCE GROUP BY day, source",
+            "WITH night (day, first, last) AS (VALUES $times) SELECT day, name, avg(value) FROM " +
+                "(SELECT DISTINCT day, start, source, value FROM night CROSS JOIN sample ON type = ? AND start BETWEEN first AND last) $FROM_SOURCE GROUP BY day, source",
             metric.id,
         ) { DayValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getDouble(2)) }
     }
