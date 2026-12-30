@@ -1,0 +1,379 @@
+import { chart, el, scale } from "./charts.mjs"
+import { DAY, HOUR, MINUTE, PERIODS, bestSource, dayOf, runs, total, trend, usual } from "./numbers.mjs"
+
+const number = (value, digits = 0) => value.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits })
+const time = (millis) => {
+  const minutes = Math.round(millis / MINUTE)
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+const shortTime = (millis) => {
+  const minutes = Math.round(millis / MINUTE)
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`
+}
+const plain = (unit, digits) => ({ text: (v) => number(v, digits) + unit, short: (v) => number(v, digits), change: (v) => number(v, digits) })
+const MEASURES = {
+  sleep: { title: "Sleep", color: "--sleep", text: time, short: shortTime, change: time },
+  hrv: { title: "HRV", color: "--heart", ...plain(" ms", 0) },
+  resting_heart_rate: { title: "Resting heart rate", color: "--heart", ...plain(" bpm", 0) },
+  steps: { title: "Steps", color: "--steps", running: true, ...plain("", 0), short: (v) => (v >= 1000 ? `${number(v / 1000, 1)}k` : number(v)) },
+  weight: { title: "Weight", color: "--body", ...plain(" kg", 1) },
+  body_fat: { title: "Body fat", color: "--body", ...plain(" %", 1) },
+  muscle: { title: "Muscle", color: "--body", ...plain(" %", 1) }
+}
+const STAGES = { A: ["Awake", "--awake"], R: ["REM", "--rem"], L: ["Light", "--light"], D: ["Deep", "--deep"], S: ["Asleep", "--sleep"] }
+const LANES = ["A", "R", "L", "D"]
+const SOURCES = { "nodomain.freeyourgadget.gadgetbridge": "Gadgetbridge", "com.health.openscale": "openScale" }
+
+const color = (name) => `var(${name})`
+const sourceName = (source) => SOURCES[source] || source
+const utc = (options) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options })
+const formats = { day: utc({ day: "numeric", month: "short" }), long: utc({ weekday: "long", day: "numeric", month: "long" }), week: utc({ weekday: "short", day: "numeric", month: "short" }), month: utc({ month: "short", year: "2-digit" }), clock: utc({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) }
+const day = (d, kind = "day") => formats[kind].format(d * DAY)
+/** The clock at a time where the phone was. */
+const clock = (t, offset) => formats.clock.format(t + offset * 1000)
+const here = (t) => -new Date(t).getTimezoneOffset() * 60
+const local = (t) => clock(t, here(t))
+const moment = (t) => `${dayOf(t, here(t)) === today() ? "today" : day(dayOf(t, here(t)))}, ${local(t)}`
+const today = () => dayOf(Date.now(), here(Date.now()))
+const range = (measure, u) => [...new Set([measure.short(u.low), measure.short(u.high)])].join(" to ")
+
+let data
+let period = "month"
+let shownNight = null
+let shownActivity = 0
+
+// ---- parts -------------------------------------------------------------------
+
+const card = (...children) => el("section", { class: "card" }, ...children)
+const dot = (name, square) => el("i", { class: square ? "dot square" : "dot", style: `--c:var(${name})` })
+
+/** "7 h 12 min" with large digits. */
+function value(text, { after = "", big = false } = {}) {
+  const parts = text.split(/([\d.,]+)/).filter(Boolean).map((part) => (/^[\d.,]+$/.test(part) ? el("b", {}, part) : part))
+  return el("p", { class: big ? "value big" : "value" }, ...parts, after)
+}
+
+/** A title with a text beside it that a chart can change. */
+function head(title, text = "", level = "h3") {
+  const right = el("span", { class: "soft" }, text)
+  return { node: el("div", { class: "head" }, el(level, {}, title), right), show: (now) => { right.textContent = now ?? text } }
+}
+
+function closest(split, t) {
+  const run = split.find((r) => t >= r[0][0] - 5 * MINUTE && t <= r.at(-1)[0] + 5 * MINUTE)
+  return run?.reduce((a, b) => (Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a))
+}
+const bpm = (split, t) => { const found = closest(split, t); return found ? `${number(found[1])} bpm` : "no value" }
+
+function meter(measure, v, u) {
+  const x = (n) => 6 + 88 * Math.min(Math.max((n - u.min) / (u.max - u.min || 1), 0), 1)
+  const svg = el("svg", { viewBox: "0 0 100 16", height: 20, "aria-hidden": "true" },
+    el("rect", { x: 0, y: 6.5, width: 100, height: 3, rx: 1.5, fill: "var(--hair)" }),
+    el("rect", { x: x(u.low) - 2, y: 5, width: x(u.high) - x(u.low) + 4, height: 6, rx: 3, fill: "var(--soft)", opacity: 0.45 }),
+    el("circle", { cx: x(v), cy: 8, r: 6, fill: "var(--card)" }), el("circle", { cx: x(v), cy: 8, r: 4.5, fill: color(measure.color) }))
+  return svg
+}
+
+// ---- today -------------------------------------------------------------------
+
+function tile(name) {
+  const measure = MEASURES[name], values = data.values[name], now = values.get(today()), u = usual(values, today())
+  const last = Math.max(...values.keys())
+  return el("section", { class: "card tile" },
+    el("div", {}, el("h3", { class: "soft" }, dot(measure.color), measure.title),
+      now === undefined ? el("p", { class: "none" }, "No value today") : value(measure.text(now), { after: measure.running ? " so far" : "" })),
+    el("div", { class: "soft" }, now === undefined
+      ? values.size ? [day(last), el("br"), measure.text(values.get(last))] : "none so far"
+      : u ? [meter(measure, now, u), range(measure, u)] : "Usual range after a week"))
+}
+
+function heartToday() {
+  const night = data.nights.get(today())
+  const midnight = today() * DAY - here(Date.now()) * 1000
+  const from = Math.min(midnight - 2 * HOUR, night?.start ?? Infinity), until = midnight + DAY
+  const title = head("Heart rate", `since ${local(from)}, bpm`)
+  const box = card(title.node)
+  fetchJson(`api/heart?from=${from}&to=${until}`).then((readings) => {
+    const split = runs(readings), now = Date.now()
+    box.append(chart({
+      label: readings.length ? `Heart rate since ${local(from)}, last value ${readings.at(-1)[1]} at ${local(readings.at(-1)[0])}` : "No heart rate yet",
+      height: 190, axis: 44,
+      onPoint: (at) => title.show(at === null ? null : ((t) => `${local(t)} · ${t > now ? "later today" : bpm(split, t)}`)(from + at * (until - from))),
+      draw({ wide, height, grid, line, text, bar, add }) {
+        const x = (t) => (t - from) / (until - from) * wide
+        const y = scale(Math.min(40, ...readings.map((r) => r[1] - 5)), Math.max(160, ...readings.map((r) => r[1] + 5)), height)
+        for (const v of [50, 100, 150]) grid(y(v), String(v))
+        for (const run of split) line(run.map(([t, v]) => [x(t), y(v)]), "var(--heart)")
+        if (!split.length) text("No heart rate yet", wide / 2, (y(100) + y(150)) / 2)
+        if (night) {
+          if (!night.stages.length) add("rect", { x: x(night.start), y: height + 6, width: x(night.end) - x(night.start), height: 12, fill: "var(--sleep)" })
+          for (const s of night.stages) add("rect", { x: x(s.start), y: height + 6, width: x(s.end) - x(s.start), height: 12, fill: color(STAGES[s.kind][1]) })
+          text(`Asleep ${clock(night.start, night.offset)} to ${clock(night.end, night.offset)}`, x((night.start + night.end) / 2), height + 34)
+        }
+        for (const a of data.activities.filter((a) => a.end > from)) {
+          bar(x(a.start), height + 6, Math.max(4, x(a.end) - x(a.start)), 12, "var(--heart)", 2)
+          text(a.title, x((a.start + a.end) / 2), height + 34)
+        }
+        add("line", { x1: x(now), x2: x(now), y1: 0, y2: height + 18, stroke: "var(--hair)", "stroke-width": 1.5 })
+      }
+    }))
+  }).catch(failed)
+  return box
+}
+
+// ---- trends ------------------------------------------------------------------
+
+function trendCard(name) {
+  const measure = MEASURES[name], p = PERIODS[period], t = trend(data.values[name], p, today(), measure.running)
+  const amount = t.change === null ? null : measure.change(Math.abs(t.change))
+  const change = amount === null ? "" : amount === measure.change(0) ? `same as ${p.before}` : `${t.change > 0 ? "+" : "−"}${amount} vs. ${p.before}`
+  const title = head(measure.title, change)
+  if (t.average === null) return card(title.node, el("p", { class: "none" }, "No values in this period"))
+  const label = p.step > 1 ? "month" : "day"
+  return card(title.node, value(measure.text(t.average), { after: " average" }), chart({
+    label: `${measure.title}, ${p.title}: average ${measure.text(t.average)}. ${change}`, height: 80,
+    onPoint(at) {
+      const point = at === null ? null : t.points[Math.min(Math.floor(at * t.points.length), t.points.length - 1)]
+      title.show(point && `${point.from === point.to ? "" : "week to "}${day(point.to)} · ${point.value === null ? "no value" : measure.text(point.value)}`)
+    },
+    draw({ wide, height, grid, line, bar, add, axis }) {
+      const values = t.points.map((q) => q.value).filter((v) => v !== null), slot = wide / t.points.length
+      const x = (i) => (i + 0.5) * slot
+      if (measure.running) {
+        grid(height)
+        const w = Math.min(24, slot - Math.min(2, slot / 3))
+        t.points.forEach((q, i) => { if (q.value !== null) { const h = q.value / Math.max(...values) * (height - 4); bar(x(i) - w / 2, height - h, w, h, color(measure.color)) } })
+      } else {
+        const pad = (Math.max(...values) - Math.min(...values)) * 0.1 || 1
+        const y = scale(Math.min(...values) - pad, Math.max(...values) + pad, height, 6)
+        grid(y(t.average))
+        let run = []
+        t.points.forEach((q, i) => {
+          if (q.value !== null) run.push([x(i), y(q.value)])
+          if ((q.value === null || i === t.points.length - 1) && run.length) { line(run, color(measure.color)); run = [] }
+        })
+        const last = t.points.findLastIndex((q) => q.value !== null)
+        add("circle", { cx: x(last), cy: y(t.points[last].value), r: 5, fill: color(measure.color), stroke: "var(--card)", "stroke-width": 2 })
+      }
+      axis([[0, day(t.points[0].from, label)], [wide / 2, day(t.points[t.points.length >> 1].from, label)], [wide, day(t.points.at(-1).to, label)]])
+    }
+  }))
+}
+
+function trends() {
+  const choose = el("div", { class: "switch", role: "group", "aria-label": "Period" }, Object.entries(PERIODS).map(([key, p]) =>
+    el("button", { "aria-pressed": String(key === period), onclick: () => { period = key; replace("trends", trends()); document.querySelector("#trends [aria-pressed=true]").focus() } }, p.title)))
+  return el("div", { id: "trends" }, el("div", { class: "bar" }, el("h2", {}, "Trends"), choose), el("div", { class: "grid" }, Object.keys(MEASURES).map(trendCard)))
+}
+
+// ---- sleep -------------------------------------------------------------------
+
+function hours(night, wide) {
+  const length = night.end - night.start, step = length > 5 * HOUR ? 2 * HOUR : HOUR, shift = night.offset * 1000
+  const ticks = [night.start]
+  for (let t = Math.ceil((night.start + shift) / step) * step - shift; t < night.end; t += step) if (t - night.start > length / 8 && night.end - t > length / 8) ticks.push(t)
+  return [...ticks, night.end].map((t) => [(t - night.start) / length * wide, clock(t, night.offset)])
+}
+
+function nightCard(night) {
+  const u = usual(data.values.sleep, night.day), whole = `${clock(night.start, night.offset)} to ${clock(night.end, night.offset)}`
+  const at = (place) => night.start + place * (night.end - night.start)
+  const parts = [value(time(night.asleep), { big: true }), u && el("p", { class: "soft" }, `Usually ${time(u.low)} to ${time(u.high)}`)]
+  if (!night.stages.some((s) => LANES.includes(s.kind))) return card(...parts, el("p", {}, `${whole}, without sleep stages`))
+  const title = head("Stages", whole), lane = 28
+  const withStages = [...data.nights].filter(([, n]) => n.stages.length)
+  return card(...parts, el("br"), title.node, chart({
+    label: `Sleep stages from ${whole}`, height: lane * 4,
+    onPoint: (place) => title.show(place === null ? null : `${clock(at(place), night.offset)} · ${STAGES[night.stages.find((s) => at(place) >= s.start && at(place) < s.end)?.kind]?.[0] ?? "no value"}`),
+    draw({ wide, grid, bar, axis }) {
+      LANES.forEach((_, i) => grid((i + 1) * lane))
+      for (const s of night.stages.filter((s) => LANES.includes(s.kind))) {
+        const w = Math.max(2, (s.end - s.start) / (night.end - night.start) * wide - 2)
+        bar(Math.min((s.start - night.start) / (night.end - night.start) * wide + 1, wide - w), LANES.indexOf(s.kind) * lane + 4, w, lane - 8, color(STAGES[s.kind][1]))
+      }
+      axis(hours(night, wide))
+    }
+  }), el("table", { class: "stages" }, el("tbody", {}, LANES.map((kind) => {
+    const u = usual(new Map(withStages.map(([d, n]) => [d, total(n, kind)])), night.day)
+    return el("tr", {}, el("td", {}, dot(STAGES[kind][1], true), STAGES[kind][0]), el("td", {}, time(total(night, kind))), el("td", {}, u ? range(MEASURES.sleep, u) : ""))
+  }))))
+}
+
+function heartAsleep(night) {
+  const title = head("Heart rate asleep"), box = card(title.node)
+  fetchJson(`api/heart?from=${night.start}&to=${night.end}`).then((readings) => {
+    if (!readings.length) return box.append(el("p", { class: "none" }, "No values for this night"))
+    const low = Math.min(...readings.map((r) => r[1])), high = Math.max(...readings.map((r) => r[1])), split = runs(readings), length = night.end - night.start
+    const lowest = `lowest ${number(low)} bpm`
+    title.show(lowest)
+    box.append(chart({
+      label: `Heart rate during the night, ${lowest}`, height: 90,
+      onPoint: (at) => title.show(at === null ? lowest : `${clock(night.start + at * length, night.offset)} · ${bpm(split, night.start + at * length)}`),
+      draw({ wide, height, line, axis }) {
+        const y = scale(low - 1, high + 1, height, 2)
+        for (const run of split) line(run.map(([t, v]) => [(t - night.start) / length * wide, y(v)]), "var(--heart)")
+        axis(hours(night, wide))
+      }
+    }))
+  }).catch(failed)
+  return box
+}
+
+function lastNights() {
+  const COUNT = 30, days = Array.from({ length: COUNT }, (_, i) => today() - COUNT + 1 + i)
+  const title = head(`Last ${COUNT} nights`, "falling asleep to waking")
+  const hour = (t, n) => (t / 1000 + n.offset - n.day * 86_400) / 3600
+  const shown = days.map((d) => data.nights.get(d)).filter(Boolean)
+  const top = Math.min(-1, ...shown.map((n) => hour(n.start, n))), bottom = Math.max(8, ...shown.map((n) => hour(n.end, n)))
+  const svg = chart({
+    label: `Sleep times of the last ${COUNT} nights`, height: 170, right: 44,
+    onPoint(at) {
+      const d = at === null ? null : days[Math.min(Math.floor(at * COUNT), COUNT - 1)], n = data.nights.get(d)
+      title.show(d && `${day(d)} · ${n ? `${clock(n.start, n.offset)} to ${clock(n.end, n.offset)}` : "no value"}`)
+    },
+    draw({ wide, height, grid, bar, text, axis }) {
+      const y = (h) => (h - top) / (bottom - top) * height, slot = wide / COUNT, w = Math.min(14, slot * 0.6)
+      for (let h = -8; h <= 16; h += 4) if (h >= top && h <= bottom) grid(y(h), `${String((h + 24) % 24).padStart(2, "0")}:00`)
+      days.forEach((d, i) => {
+        const n = data.nights.get(d), x = (i + 0.5) * slot
+        if (!n) return text("–", x, y(3))
+        bar(x - w / 2, y(hour(n.start, n)), w, y(hour(n.end, n)) - y(hour(n.start, n)), "var(--sleep)", 4).setAttribute("opacity", d === shownNight ? 1 : 0.55)
+      })
+      axis([[0, day(days[0])], [wide, "today"]])
+    }
+  })
+  svg.style.cursor = "pointer"
+  svg.addEventListener("click", (event) => {
+    const box = svg.getBoundingClientRect(), at = (event.clientX - box.left) / (box.width - 44)
+    showNight(days[Math.min(Math.max(Math.floor(at * COUNT), 0), COUNT - 1)])
+  })
+  return card(title.node, svg)
+}
+
+function showNight(d, focus) {
+  shownNight = d
+  replace("sleep", sleep())
+  if (focus) document.querySelector(`#sleep [aria-label="${focus}"]`).focus()
+}
+
+function sleep() {
+  shownNight ??= today()
+  const night = data.nights.get(shownNight), first = Math.min(...data.nights.keys())
+  const step = (sign, label, by, enabled) => el("button", { class: "round", "aria-label": label, disabled: !enabled, onclick: () => showNight(shownNight + by, label) }, sign)
+  return el("div", { id: "sleep" },
+    el("div", { class: "bar" }, el("div", {}, el("h2", {}, "Sleep"), el("p", { class: "soft" }, `Night to ${day(shownNight, "long")}${night ? `, from ${sourceName(night.source)}` : ""}`)),
+      el("div", {}, step("‹", "Night before", -1, shownNight > first), " ", step("›", "Next night", 1, shownNight < today()))),
+    el("div", { class: "two" }, night ? nightCard(night) : card(el("p", { class: "none" }, "No sleep recorded for this night")),
+      el("div", { class: "stack" }, night && heartAsleep(night), lastNights())))
+}
+
+// ---- activities --------------------------------------------------------------
+
+const zoneBar = (zones) => el("div", { class: "zones", role: "img", "aria-label": zones.map((z, i) => z && `zone ${i + 1}: ${time(z)}`).filter(Boolean).join(", ") },
+  zones.map((z, i) => z > 0 && el("i", { style: `flex:${z};background:var(--zone${i + 1})` })))
+const average = (a) => number(a.heart.reduce((sum, r) => sum + r[1], 0) / a.heart.length)
+const when = (a) => { const d = dayOf(a.start, a.offset); return `${d === today() ? "Today" : day(d, "week")}, ${clock(a.start, a.offset)}` }
+
+function detail(a) {
+  const parts = [head(a.title || "Activity", when(a)).node, el("div", { class: "facts" },
+    el("div", {}, value(time(a.end - a.start)), el("p", { class: "soft" }, "Time")),
+    el("div", {}, value(a.heart.length ? `${average(a)} bpm` : "none"), el("p", { class: "soft" }, "Average heart rate")))]
+  if (!a.heart.length) return card(...parts, el("p", { class: "soft" }, "No heart rate for this activity."))
+  const low = Math.min(...a.heart.map((r) => r[1])), high = Math.max(...a.heart.map((r) => r[1])), length = a.end - a.start, split = runs(a.heart)
+  const title = head("Heart rate", `highest ${number(high)} bpm`)
+  return card(...parts, title.node, chart({
+    label: `Heart rate during the activity, highest ${number(high)} bpm`, height: 150, right: 34,
+    onPoint: (at) => title.show(at === null ? null : `${time(at * length)} · ${bpm(split, a.start + at * length)}`),
+    draw({ wide, height, grid, line, axis }) {
+      const y = scale(low - 5, high + 5, height)
+      for (let v = 40; v <= 220; v += high - low > 60 ? 30 : 20) if (v > low && v < high) grid(y(v), String(v))
+      for (const run of split) line(run.map(([t, v]) => [(t - a.start) / length * wide, y(v)]), "var(--heart)")
+      axis([[0, "0 min"], [wide / 2, time(length / 2)], [wide, time(length)]])
+    }
+  }), zoneBar(a.zones), el("div", { class: "keys soft" }, a.zones.map((z, i) => z > 0 && el("span", {}, dot(`--zone${i + 1}`, true), `Zone ${i + 1}: ${time(z)}`))),
+  el("p", { class: "soft" }, `From ${sourceName(a.source)}. Zones for a highest heart rate of ${data.highest}.`))
+}
+
+function activities() {
+  const all = data.activities
+  if (!all.length) return el("div", { id: "activities" }, el("div", { class: "bar" }, el("h2", {}, "Activities")), card(el("p", { class: "none" }, "No activities yet")))
+  shownActivity = Math.min(shownActivity, all.length - 1)
+  const LIST = 8, start = Math.max(0, Math.min(shownActivity - 3, all.length - LIST))
+  const show = (i) => { shownActivity = i; replace("activities", activities()); document.querySelector("#activities [aria-pressed=true]")?.focus() }
+  return el("div", { id: "activities" },
+    el("div", { class: "bar" }, el("h2", {}, "Activities"), el("span", { class: "soft" }, `${data.moreActivities ? "the newest " : ""}${all.length}`)),
+    el("div", { class: "two" }, detail(all[shownActivity]), card(all.slice(start, start + LIST).map((a, i) =>
+      el("button", { class: "item", "aria-pressed": String(start + i === shownActivity), onclick: () => show(start + i) },
+        head(a.title || "Activity", when(a)).node,
+        el("div", { class: "head" }, el("span", { class: "soft" }, time(a.end - a.start)), el("span", {}, a.heart.length ? `${average(a)} bpm` : "No heart rate")),
+        a.zones && zoneBar(a.zones))))))
+}
+
+// ---- all values ----------------------------------------------------------------
+
+function table() {
+  const days = Array.from({ length: 60 }, (_, i) => today() - i)
+  const sources = [...new Set(Object.values(data.days).flat().map(([, , s]) => s))].sort((a, b) => (bestSource([a, b]) === a ? -1 : 1)).map(sourceName)
+  return el("details", { class: "card", style: "margin-top:2.25rem" }, el("summary", {}, "The last 60 days as a table"), el("div", { class: "scroll" }, el("table", {},
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Day"), Object.values(MEASURES).map((m) => el("th", { scope: "col" }, m.title)))),
+    el("tbody", {}, days.map((d) => el("tr", {}, el("td", {}, day(d, "week")), Object.keys(MEASURES).map((name) => {
+      const v = data.values[name].get(d)
+      return v === undefined ? el("td", { class: "soft" }, "none") : el("td", {}, MEASURES[name].text(v))
+    })))))), sources.length > 0 && el("p", { class: "soft" }, `From ${sources.join(", ")}.`))
+}
+
+// ---- page ----------------------------------------------------------------------
+
+async function fetchJson(path, options) {
+  const response = await fetch(path, options)
+  if (!response.ok) throw new Error(await response.text())
+  return response.json()
+}
+
+const replace = (id, node) => document.getElementById(id).replaceWith(node)
+
+function showStatus({ error, arrivedAt, unreadableAt }) {
+  const state = document.getElementById("state")
+  const old = arrivedAt && Date.now() - arrivedAt > 26 * HOUR
+  state.textContent = [
+    error, arrivedAt ? `Newest data from the phone: ${moment(arrivedAt)}.` : "Nothing from the phone yet.", old && "The phone has not sent anything for more than a day.",
+    unreadableAt && `Some data could not be read (${moment(unreadableAt)}). An update of the server may help.`
+  ].filter(Boolean).join(" ")
+  state.classList.toggle("warn", Boolean(error || old || unreadableAt))
+}
+
+function failed(error) {
+  const state = document.getElementById("state")
+  state.textContent = `The data could not be shown: ${error.message}`
+  state.classList.add("warn")
+}
+
+let version = null
+async function load() {
+  const next = await fetchJson("api/summary")
+  showStatus(next.status)
+  document.getElementById("date").textContent = day(today(), "long")
+  // Only when something is new, so nobody is interrupted while reading.
+  const now = `${next.status.arrivedAt} ${today()}`
+  if (now === version) return
+  if (version && !version.endsWith(` ${today()}`)) shownNight = null
+  version = now
+  const values = Object.fromEntries(Object.entries(next.days).map(([name, all]) => [name, new Map(all.map(([d, v]) => [d, v]))]))
+  values.sleep = new Map(next.nights.map((n) => [n.day, n.asleep]))
+  data = { ...next, values, nights: new Map(next.nights.map((n) => [n.day, n])) }
+  const main = document.getElementById("main")
+  if (!next.nights.length && !next.activities.length && Object.values(next.days).every((all) => !all.length)) {
+    return main.replaceChildren(card(el("p", {}, "No data yet. Connect the phone with the link from ", el("code", {}, "node health.mjs link"), ".")))
+  }
+  main.replaceChildren(heartToday(), el("div", { class: "grid", style: "margin-top:.9rem" }, Object.keys(MEASURES).map(tile)),
+    el("p", { class: "soft", style: "margin:.75rem .25rem 0" }, "Dot: today. Darker bar: your usual range over the last 60 days."), trends(), sleep(), activities(), table())
+}
+
+const button = document.getElementById("fetch")
+button.addEventListener("click", async () => {
+  button.disabled = true
+  try { showStatus(await fetchJson("api/fetch", { method: "POST" })); await load() } catch (e) { failed(e) } finally { button.disabled = false }
+})
+load().catch(failed)
+setInterval(() => { if (!document.hidden) load().catch(failed) }, 60_000)
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load().catch(failed) })

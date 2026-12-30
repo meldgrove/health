@@ -1,0 +1,46 @@
+// The key and what follows from it. ../docs/sync.md, "Encryption"
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto"
+import { gunzipSync, gzipSync } from "node:zlib"
+
+const LABEL = Buffer.from("meldgrove-health package 1")
+const BLOCK = 4096
+const MAX_TEXT = 50_000_000
+
+const derive = (key, purpose) => Buffer.from(hkdfSync("sha256", bytes(key), Buffer.alloc(0), `meldgrove-health ${purpose}`, 32))
+
+function bytes(key) {
+  const raw = Buffer.from(key, "base64url")
+  if (raw.length !== 32) throw new Error("This is not a key.")
+  return raw
+}
+
+export const newKey = () => randomBytes(32).toString("base64url")
+export const writeToken = (key) => derive(key, "write").toString("base64url")
+export const readToken = (key) => derive(key, "read").toString("base64url")
+
+/** What the mailbox knows instead of the tokens. */
+export const hash = (token) => createHash("sha256").update(token).digest("hex")
+
+/** The text of a package, or null if it was not made with this key. */
+export function open(key, sealed) {
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", derive(key, "packages"), sealed.subarray(0, 12), { authTagLength: 16 })
+    decipher.setAAD(LABEL)
+    decipher.setAuthTag(sealed.subarray(-16))
+    const plain = Buffer.concat([decipher.update(sealed.subarray(12, -16)), decipher.final()])
+    return gunzipSync(plain.subarray(4, 4 + plain.readUInt32BE(0)), { maxOutputLength: MAX_TEXT }).toString()
+  } catch {
+    return null
+  }
+}
+
+/** As the phone does it; here for tests. */
+export function seal(key, text, nonce = randomBytes(12)) {
+  const zipped = gzipSync(text)
+  const plain = Buffer.alloc(Math.ceil((4 + zipped.length) / BLOCK) * BLOCK)
+  plain.writeUInt32BE(zipped.length)
+  zipped.copy(plain, 4)
+  const cipher = createCipheriv("aes-256-gcm", derive(key, "packages"), nonce)
+  cipher.setAAD(LABEL)
+  return Buffer.concat([nonce, cipher.update(plain), cipher.final(), cipher.getAuthTag()])
+}

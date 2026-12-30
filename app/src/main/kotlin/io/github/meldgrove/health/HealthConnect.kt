@@ -85,8 +85,8 @@ class HealthConnect(private val context: Context, private val store: Store) {
                 if (e.errorCode == HealthConnectException.ERROR_INVALID_ARGUMENT) return readAll(manager, type)
                 throw e
             }
-            store.put(changes.upsertedRecords.mapNotNull(::convert))
-            for (lost in store.delete(changes.deletedLogs.map { it.deletedRecordId })) readRecords(manager, type, lost)
+            val lost = store.change(changes.deletedLogs.map { it.deletedRecordId }, changes.upsertedRecords.mapNotNull(::convert))
+            for (time in lost) readRecords(manager, type, time)
             token = changes.nextChangesToken
         } while (changes.hasMorePages())
         return token
@@ -140,6 +140,7 @@ class HealthConnect(private val context: Context, private val store: Store) {
     companion object {
         private const val NO_PAGE = -1L
         const val HISTORY = HealthPermissions.READ_HEALTH_DATA_HISTORY
+        const val BACKGROUND = HealthPermissions.READ_HEALTH_DATA_IN_BACKGROUND
 
         fun convert(record: PlatformRecord): Record? {
             val source = record.metadata.dataOrigin.packageName ?: return null

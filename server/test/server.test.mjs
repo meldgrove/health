@@ -1,0 +1,142 @@
+// Run in server/: npm test
+import { after, test } from "node:test"
+import assert from "node:assert/strict"
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { hash, newKey, open, readToken, seal, writeToken } from "../crypto.mjs"
+import { Store } from "../store.mjs"
+import { createWeb } from "../web.mjs"
+import * as Numbers from "../public/numbers.mjs"
+import { packages } from "./sample.mjs"
+
+const vectors = (name) => JSON.parse(readFileSync(new URL(`../../vectors/${name}`, import.meta.url), "utf8"))
+const work = mkdtempSync(join(tmpdir(), "health-server-"))
+after(() => rmSync(work, { recursive: true, force: true }))
+let count = 0
+const newStore = () => new Store(join(work, `${++count}.db`))
+const send = (store, number, ...sheets) => store.apply(JSON.stringify({ version: 1, number, highestHeartRate: 185, sheets }))
+const weight = (...rows) => ({ type: "weight", source: "scale", day: 0, rows })
+
+test("opens what the phone sealed, and nothing else", () => {
+  const { key, writeToken: write, text, fromPhone } = vectors("sealed.json")
+  assert.equal(writeToken(key), write)
+  assert.notEqual(readToken(key), write)
+  const sealed = Buffer.from(fromPhone, "base64")
+  assert.equal(open(key, sealed), text)
+  assert.equal(sealed.length, 28 + 4096)
+  assert.equal(open(newKey(), sealed), null)
+  sealed[20] ^= 1
+  assert.equal(open(key, sealed), null)
+  assert.equal(open(key, Buffer.alloc(3)), null)
+  assert.match(hash(write), /^[0-9a-f]{64}$/)
+})
+
+test("counts like the app", () => {
+  const { nights, usual, trends, zones, sources } = vectors("numbers.json")
+  assert.deepEqual([...sources.given].sort((a, b) => (Numbers.rank(a) < Numbers.rank(b) ? -1 : 1)), sources.sorted)
+  const found = Numbers.nights(nights.sessions.map((s) => ({ ...s, stages: Numbers.decodeStages(s.stages, s.start) })))
+  assert.deepEqual([...found.values()].map((n) => ({
+    day: n.day, source: n.source, start: n.start, end: n.end, asleep: n.asleep, deep: Numbers.total(n, "D"), awake: Numbers.total(n, "A")
+  })).sort((a, b) => a.day - b.day), nights.expected)
+  const values = new Map(usual.values)
+  assert.deepEqual(Numbers.usual(values, usual.today), usual.expected)
+  assert.equal(Numbers.usual(new Map([...values].slice(-6)), usual.today), null)
+  for (const { period, running, average, change, points } of trends) {
+    const t = Numbers.trend(values, Numbers.PERIODS[period], usual.today, running)
+    assert.deepEqual([t.average, t.change, t.points.map((p) => p.value)].flat().map((v) => v && Number(v.toFixed(6))), [average, change, ...points])
+  }
+  for (const { readings, end, highest, expected } of zones) assert.deepEqual(Numbers.zoneTimes(readings, end, highest), expected)
+})
+
+test("a sheet replaces the one before, also when it is empty", () => {
+  const store = newStore()
+  send(store, 1, weight([1000, 1000, 0, 75], [2000, 2000, 0, 76]))
+  assert.deepEqual(store.days("weight"), [[0, 76, "scale"]])
+  send(store, 2, weight([1000, 1000, 0, 75]))
+  assert.deepEqual(store.days("weight"), [[0, 75, "scale"]])
+  send(store, 3, weight())
+  assert.deepEqual(store.days("weight"), [])
+  assert.equal(store.meta("highest"), 185)
+})
+
+test("an old package that comes late or twice changes nothing", () => {
+  const store = newStore()
+  send(store, 5, weight([1000, 1000, 0, 75]))
+  send(store, 4, weight([1000, 1000, 0, 99]))
+  send(store, 5, weight([1000, 1000, 0, 99]))
+  assert.deepEqual(store.days("weight"), [[0, 75, "scale"]])
+  assert.equal(store.meta("number"), 5)
+})
+
+test("a package counts as a whole or not at all", () => {
+  const store = newStore()
+  for (const bad of [{ type: "mood", source: "a", day: 0, rows: [] }, { type: "steps", source: "a", day: 0, rows: [[1, 2, 0, "many"]] }]) {
+    assert.throws(() => send(store, 1, weight([1000, 1000, 0, 75]), bad), /unknown/)
+  }
+  assert.throws(() => store.apply('{"version":2}'), /newer version/)
+  assert.deepEqual(store.days("weight"), [])
+})
+
+test("sources stay side by side, and the better one is shown", () => {
+  const store = newStore()
+  const steps = (source, value) => ({ type: "steps", source, day: 0, rows: [[1000, 2000, 0, value], [3000, 4000, 0, value]] })
+  send(store, 1, steps("other.app", 500), steps("nodomain.freeyourgadget.gadgetbridge", 100))
+  assert.deepEqual(store.days("steps"), [[0, 200, "nodomain.freeyourgadget.gadgetbridge"]])
+})
+
+test("HRV after 18:00 belongs to the next day, on the clock of the phone", () => {
+  const store = newStore()
+  const H = 3_600_000
+  send(store, 1, { type: "hrv", source: "a", day: 0, rows: [[16 * H, 16 * H, 0, 30], [17 * H, 17 * H, 3600, 40], [23 * H, 23 * H, 3600, 60]] })
+  assert.deepEqual(store.days("hrv"), [[0, 30, "a"], [1, 50, "a"]])
+})
+
+test("the copy for the backup is complete, and renewed when it is old", () => {
+  const store = newStore(), path = join(work, "backup.db"), HOUR = 3_600_000
+  send(store, 1, weight([1000, 1000, 0, 75]))
+  writeFileSync(`${path}.new`, "left from a crash")
+  assert.equal(store.copyTo(path, HOUR), true)
+  send(store, 2, weight([1000, 1000, 0, 80]))
+  const days = () => { const copy = new Store(path); try { return copy.days("weight") } finally { copy.close() } }
+  assert.deepEqual(days(), [[0, 75, "scale"]])
+  assert.equal(store.copyTo(path, HOUR), false)
+  utimesSync(path, new Date(), new Date(Date.now() - 2 * HOUR))
+  assert.equal(store.copyTo(path, HOUR), true)
+  assert.deepEqual(days(), [[0, 80, "scale"]])
+  assert.equal(existsSync(`${path}.new`), false)
+  store.db.close()
+  utimesSync(path, new Date(0), new Date(0))
+  assert.throws(() => store.copyTo(path, HOUR))
+  assert.equal(statSync(path).size > 0, true)
+})
+
+test("the dashboard answers its owner only", async () => {
+  const store = newStore()
+  for (const text of packages(70)) store.apply(text)
+  let fetched = 0
+  const web = createWeb({ store, status: () => ({ error: null }), fetchNow: async () => { fetched++ }, owner: "me@example" })
+  await new Promise((done) => web.listen(0, "127.0.0.1", done))
+  const get = (path, headers = {}, method = "GET") => fetch(`http://127.0.0.1:${web.address().port}${path}`, { method, headers: { "tailscale-user-login": "me@example", ...headers } })
+  try {
+    assert.equal((await get("/", { "tailscale-user-login": "you@example" })).status, 403)
+    assert.equal((await get("/api/summary", { "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors" })).status, 403)
+    const page = await get("/")
+    assert.match(page.headers.get("content-security-policy"), /default-src 'none'/)
+    const summary = await (await get("/api/summary")).json()
+    assert.equal(summary.nights.length, 69)
+    assert.equal(summary.days.weight.length > 60, true)
+    assert.equal(summary.days.heart_rate, undefined)
+    const [{ start, end, heart, zones }] = summary.activities
+    assert.equal(heart.length, 32)
+    assert.equal(zones.reduce((a, b) => a + b), end - start)
+    assert.equal((await (await get(`/api/heart?from=${start}&to=${end}`)).json()).length, 32)
+    assert.equal((await get("/api/heart?from=0&to=99999999999")).status, 400)
+    assert.equal((await get("/api/fetch", {}, "POST")).status, 200)
+    assert.equal(fetched, 1)
+    for (const path of ["/config.json", "/../crypto.mjs", "/api/fetch"]) assert.equal((await get(path)).status, 404)
+  } finally {
+    web.close()
+    web.closeAllConnections()
+  }
+})

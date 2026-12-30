@@ -7,12 +7,21 @@
 - **Weight, body fat and muscle come straight from openScale.** Health Connect has
   no field for muscle in percent. openScale gives its values as JSON in the
   column `values_json`; its older columns come back empty.
-- **No internet permission.** `scripts/check-apk.sh` checks each build.
+- **An encrypted copy, off until it is turned on.** The app sends to a mailbox that
+  cannot read anything, and the person's own server fetches from there. So the
+  server needs no open port and may be off for a while.
+  [How it works](sync.md).
+- **One direction only.** The phone has the original, the server a copy. That needs
+  no rules for conflicts.
+- **The link has its own scheme** (`meldgrove-health:`), so no website ever sees the
+  key in it. Any website or app can offer such a link, so the app asks first.
+- **Android's own parts for sending:** `HttpURLConnection` and `JobScheduler`. Libraries
+  would add code and permissions for little.
 - **A copy on the phone.** Health Connect can be set to delete old data and lets apps read
   only 30 days without a second permission. The copy also makes the screens fast.
   [How it is kept](storage.md).
-- **The app reads when it is opened,** not in the background. That saves a
-  permission, and nothing is lost: Health Connect lists the changes since the last
+- **The app reads when it is opened,** and in the background only for the encrypted
+  copy. Nothing is lost in between: Health Connect lists the changes since the last
   time.
 - **No scores.** The screens compare a value with the person's own usual range:
   the 15th to 85th percentile of the last 60 days without today, from 7 values

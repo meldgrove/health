@@ -58,6 +58,15 @@ class StoreTest {
     }
 
     @Test
+    fun `a record deleted and written again under its id stays`() {
+        store.put(listOf(beats("a", 0..9)))
+        assertEquals(listOf(0L..9 * MINUTE), store.change(listOf("a"), listOf(beats("a", 0..4))))
+        assertEquals(5, count(Metric.HEART_RATE))
+        store.change(listOf("a"), emptyList())
+        assertEquals(0, count(Metric.HEART_RATE))
+    }
+
+    @Test
     fun `sources stay side by side and are not mixed`() {
         store.put(listOf(beats("a", 0..9), beats("a", 0..9, "other.app")))
         assertEquals(20, count(Metric.HEART_RATE))
@@ -113,5 +122,92 @@ class StoreTest {
         store.save("STEPS", progress.copy(token = null, error = "x"))
         store.save("STEPS", progress)
         assertEquals(progress, store.progress("STEPS"))
+    }
+
+    private fun weight(id: String, hour: Int, value: Double = 75.0) = Record("scale", id, listOf(one(Metric.WEIGHT, hour * HOUR, value)))
+
+    /** Sends all that waits and returns it as "type day rows". */
+    private fun send(store: Store = this.store): List<String> = store.waiting(1_000_000).also(store::sent).map { "${it.sheet.type} ${it.sheet.day} ${it.sheet.rows.size}" }
+
+    @Test
+    fun `changed days wait until they are sent, the newest first`() {
+        store.put(listOf(weight("a", 1), weight("b", 30), weight("c", 31), beats("d", 0..9)))
+        assertEquals(listOf("weight 1 2", "heart_rate 0 10", "weight 0 1"), send())
+        assertEquals(emptyList<String>(), send())
+        store.put(listOf(weight("c", 31, 74.0)))
+        assertEquals(listOf("weight 1 2"), send())
+    }
+
+    @Test
+    fun `the same values stored again are not sent again`() {
+        store.put(listOf(weight("a", 1), beats("b", 0..9)))
+        send()
+        store.put(listOf(weight("a", 1), beats("b", 0..9)))
+        store.replace("scale", listOf(weight("a", 1)))
+        assertEquals(emptyList<String>(), send())
+    }
+
+    @Test
+    fun `a day without values is sent empty, and a moved value on both days`() {
+        store.put(listOf(weight("a", 1), weight("b", 30)))
+        send()
+        store.delete(listOf("a"))
+        assertEquals(listOf("weight 0 0"), send())
+        store.put(listOf(weight("b", 50)))
+        assertEquals(listOf("weight 2 1", "weight 1 0"), send())
+    }
+
+    @Test
+    fun `what changes while it is being sent stays on the list`() {
+        store.put(listOf(weight("a", 1)))
+        val sending = store.waiting(1_000_000)
+        store.put(listOf(weight("a", 1, 74.0)))
+        store.sent(sending)
+        assertEquals(listOf("weight 0 1"), send())
+    }
+
+    @Test
+    fun `packages stay small, and together hold everything`() {
+        store.put((0..199).map { weight("$it", it * 24) })
+        var packages = 0
+        val days = mutableSetOf<Long>()
+        while (true) {
+            val sheets = store.waiting(1000).ifEmpty { break }
+            packages++
+            days += sheets.map { it.sheet.day }
+            store.sent(sheets)
+        }
+        assertEquals((0L..199L).toSet(), days)
+        assertEquals(true, packages in 10..50)
+    }
+
+    @Test
+    fun `a new mailbox gets everything`() {
+        store.put(listOf(weight("a", 1), Record(GADGETBRIDGE, "n", sessions = listOf(Session(SessionType.SLEEP, 0, HOUR, 0)))))
+        send()
+        store.sendAll()
+        assertEquals(setOf("weight 0 1", "sleep 0 1"), send().toSet())
+    }
+
+    @Test
+    fun `a database of the first version keeps its values`() {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        Store(context, "old.db").use {
+            it.put(listOf(weight("a", 1)))
+            it.save("WEIGHT", Progress("token", 5, true, null))
+            it.writableDatabase.run {
+                for (table in listOf("sample", "session")) for (event in listOf("INSERT", "DELETE")) execSQL("DROP TRIGGER ${table}_$event")
+                for (table in listOf("waiting", "sent")) execSQL("DROP TABLE $table")
+                version = 1
+            }
+        }
+        Store(context, "old.db").use {
+            assertEquals(1, it.delivered(Metric.WEIGHT).single().count)
+            assertNull("everything is read again", it.progress("WEIGHT"))
+            assertEquals(emptyList<String>(), send(it))
+            it.put(listOf(weight("b", 30)))
+            it.sendAll()
+            assertEquals(listOf("weight 1 1", "weight 0 1"), send(it))
+        }
     }
 }

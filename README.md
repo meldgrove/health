@@ -1,8 +1,8 @@
 # Health
 
 Sleep, heart rate, HRV, steps, weight and activities from your own devices on
-one phone, for Android without Google services. No account, no server, no
-internet permission.
+one phone, for Android without Google services. No account. The data stays on the
+phone, unless you turn on an encrypted copy to a server of your own.
 
 ![Today, a night, an activity, and the trends in dark mode](docs/screenshots.png)
 
@@ -19,7 +19,7 @@ The pictures show invented data.
 | Sleep | One night with its stages and heart rate, and the last 14 nights. |
 | Body | Weight, body fat and muscle. |
 | Activity | Time, heart rate and heart rate zones. |
-| Sources | What the app may read, what has arrived from which app, and your highest heart rate for the zones. |
+| Sources | What the app may read, what has arrived from which app, the encrypted copy, and your highest heart rate for the zones. |
 
 Hold a finger on a chart to see single values. A missing value is shown as
 missing, never as 0. There are no scores and no advice.
@@ -60,21 +60,75 @@ A1:10:14:1C:1E:02:BC:1E:FC:FA:C1:AD:9B:11:67:6B:0B:75:E6:B1:F6:4E:F2:15:16:2A:24
    past data; without it, only the last 30 days arrive.
 3. If you use openScale, allow access to it on the same page.
 
-The app reads new data whenever it is opened.
+The app reads new data whenever it is opened, and with the encrypted copy about
+every hour.
+
+## Copy to your own server
+
+Optional. The phone encrypts its data and puts it into a mailbox at Cloudflare.
+Your server fetches it from there, decrypts it and shows a dashboard. The mailbox
+holds only what is not fetched yet and cannot read it. The server needs no open
+port. How it works: [docs/sync.md](docs/sync.md).
+
+![The dashboard with today, trends and sleep](docs/dashboard.png)
+
+You need a Cloudflare account (the free plan is enough), and a computer that is
+always on, with Linux and Node.js 22.13 or newer.
+
+1. On the server:
+
+   ```bash
+   git clone https://github.com/meldgrove/health ~/.local/share/health-app
+   cd ~/.local/share/health-app/server && npm ci
+   node health.mjs secrets ~/mailbox-secrets.json
+   cd ../mailbox && npm ci
+   npx wrangler login
+   npx wrangler deploy --secrets-file ~/mailbox-secrets.json
+   rm ~/mailbox-secrets.json
+   ```
+
+2. Wrangler prints the address of the mailbox. Connect the server and start it:
+
+   ```bash
+   cd ../server
+   node health.mjs mailbox https://health-mailbox.NAME.workers.dev
+   mkdir -p ~/.config/systemd/user && cp health.service ~/.config/systemd/user/
+   systemctl --user enable --now health
+   loginctl enable-linger
+   ```
+
+3. `node health.mjs link` shows a code. Scan it with the phone's camera, or copy
+   the link and use Sources > Encrypted copy > Paste link. **Whoever has the code
+   can read your health data.**
+4. On the phone, tap "Allow in the background", so that new data is sent while the
+   app is closed.
+
+The dashboard is at `http://127.0.0.1:47240`, on the server only. To open it from
+your other devices, put something in front that checks who is asking, such as
+`tailscale serve --bg --https=8444 http://127.0.0.1:47240`, and name yourself in
+`~/.config/health/env`: `HEALTH_OWNER=you@example.com` (your Tailscale login).
+
+The server keeps everything in `~/.local/share/health`: the key in `config.json`,
+and the data **not encrypted** in `health.db`. A backup program should take
+`backup.db`, a complete copy that is at most six hours old, not `health.db`, which
+changes while it is read.
 
 ## Privacy
 
-- **No internet:** the app does not ask for Android's `INTERNET` permission, so
-  Android blocks every connection. App info > Permissions shows this, and
-  [`scripts/check-apk.sh`](scripts/check-apk.sh) checks each build.
+- **Internet:** the app connects to nothing until you accept the link of your own
+  mailbox, and then only to that address. Everything is encrypted before it leaves
+  the phone. The mailbox sees when the phone sends, from which address, and about
+  how much. On GrapheneOS you can also take away the network permission.
 - **Permissions:** reading eight types from Health Connect, and data older than
-  30 days. openScale offers only one permission for reading and writing; this
-  app only reads.
+  30 days. For the encrypted copy: internet, seeing whether there is a connection,
+  starting after a restart, and reading in the background, which Android asks you
+  about. openScale offers only one permission for reading and writing; this app
+  only reads. [`scripts/check-apk.sh`](scripts/check-apk.sh) checks each build.
 - **Stored on the phone:** a copy of what it reads, in the app's private
   storage. It is left out of backups and deleted with the app. There is no
   export yet.
 - No analytics, no crash reports. The code from others is Kotlin, its
-  coroutines, and AndroidX with Compose, all under Apache 2.0.
+  coroutines and JSON library, and AndroidX with Compose, all under Apache 2.0.
 
 This is not a medical device.
 
@@ -85,16 +139,22 @@ Needs JDK 21 and the Android SDK (`ANDROID_HOME`).
 ```bash
 ./gradlew :app:assembleDebug                # app/build/outputs/apk/debug
 ./gradlew :core:test :app:testDebugUnitTest :app:lintRelease
+(cd server && npm ci && npm test)
+(cd mailbox && npm ci && npm test)          # also the way from phone to server
 ```
 
 The debug build installs beside a release as `io.github.meldgrove.health.debug`.
 
 - `core`: what the numbers mean, plain Kotlin
 - `app`: reading, storage and screens
+- `mailbox`: the Cloudflare Worker that holds encrypted packages
+- `server`: fetches and stores them, and shows the dashboard
+- `vectors`: examples that app and server must read the same way
 - `samples`: writes 60 days of invented data to Health Connect, for an emulator
 
 Why the app is built this way: [docs/decisions.md](docs/decisions.md). How the
-data is kept: [docs/storage.md](docs/storage.md).
+data is kept: [docs/storage.md](docs/storage.md). The encrypted copy:
+[docs/sync.md](docs/sync.md).
 
 ## Releases
 

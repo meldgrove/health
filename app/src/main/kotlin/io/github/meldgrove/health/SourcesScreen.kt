@@ -11,6 +11,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -19,6 +20,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.OPEN_SCALE
 import io.github.meldgrove.health.core.SessionType
@@ -41,9 +43,19 @@ private class Line(val title: String, val delivered: List<Delivered>, val state:
 
 /** Where the data comes from, what is allowed, and what went wrong. */
 @Composable
-fun SourcesScreen(app: HealthApp, sourceName: (String) -> String, onAllowHealthConnect: () -> Unit, onAllowOpenScale: () -> Unit, onBack: () -> Unit) = Screen {
+fun SourcesScreen(
+    app: HealthApp, sourceName: (String) -> String, onAllowHealthConnect: () -> Unit, onAllowOpenScale: () -> Unit, onAllowBackground: () -> Unit,
+    offered: Mailbox?, onPaste: () -> Unit, onAnswer: (Boolean) -> Unit, onBack: () -> Unit,
+) = Screen(offered) {
     val change by app.changes.collectAsState()
     Title("Sources") { TextButton("Done", onBack) }
+    if (offered != null) Card {
+        Label("Send your health data to ${offered.host}?", 18, weight = FontWeight.SemiBold)
+        Label("Everything stored in this app and everything new goes there, encrypted. Whoever made the link can read it.", 16, Modifier.padding(top = 6.dp))
+        Label("Only agree if you made the link yourself on your own server.", 16, Modifier.padding(top = 6.dp), FontWeight.SemiBold)
+        Button("Send my data there", Modifier.padding(top = 12.dp)) { onAnswer(true) }
+        QuietButton("Cancel", Modifier.padding(top = 8.dp)) { onAnswer(false) }
+    }
 
     Heading("Health Connect")
     val types = HealthConnect.Type.entries
@@ -105,6 +117,33 @@ fun SourcesScreen(app: HealthApp, sourceName: (String) -> String, onAllowHealthC
     }
     Button(if (app.reading) "Reading …" else "Read again", enabled = !app.reading, onClick = app::read)
 
+    Heading("Encrypted copy")
+    val sync = remember(change) { app.sync.state }
+    Card {
+        if (sync == null) {
+            Label("Off. The data exists only on this phone.", 16)
+            Soft("With a server of your own, the app can keep a copy there. Scan the code your server shows with the camera, or copy its link and paste it here.", Modifier.padding(top = 4.dp))
+            QuietButton("Paste link", Modifier.padding(top = 12.dp), onPaste)
+        } else {
+            Label("On, through ${sync.host}", 16)
+            sync.error?.let { Label(it, 14, Modifier.padding(top = 4.dp), color = palette.warn) }
+            Soft(
+                when {
+                    sync.sentAt == null -> "Not everything is sent yet."
+                    sync.error != null -> "Everything up to ${moment(sync.sentAt)} was sent."
+                    else -> "Everything sent, last checked ${moment(sync.sentAt)}."
+                },
+                Modifier.padding(top = 4.dp),
+            )
+            Soft(if (sync.fetchedAt == null) "Your server has not fetched anything yet." else "Your server last looked ${moment(sync.fetchedAt)}.")
+            if (!app.healthConnect.allowed(HealthConnect.BACKGROUND)) {
+                Soft("The app reads Health Connect only while it is open. Allow the background to send new data every hour.", Modifier.padding(top = 8.dp))
+                Button("Allow in the background", Modifier.padding(top = 12.dp), onClick = onAllowBackground)
+            }
+            QuietButton("Turn off", Modifier.padding(top = 12.dp), app::turnSyncOff)
+        }
+    }
+
     Heading("Heart rate zones")
     Card {
         key(app.zones) {
@@ -118,7 +157,7 @@ fun SourcesScreen(app: HealthApp, sourceName: (String) -> String, onAllowHealthC
         Soft("Zones 2 to 5 start at 60, 70, 80 and 90 percent of it.", Modifier.padding(top = 4.dp))
     }
 
-    Note("Health ${BuildConfig.VERSION_NAME}. The data stays on this phone: the app has no internet permission.")
+    Note("Health ${BuildConfig.VERSION_NAME}. " + if (sync == null) "The data stays on this phone. The app connects to nothing." else "The app connects only to ${sync.host}.")
 }
 
 private const val NOTHING = "Nothing yet"

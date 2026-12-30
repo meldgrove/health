@@ -16,3 +16,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     testImplementation("junit:junit:4.13.2")
 }
+
+// What app and server have to agree on.
+tasks.withType<Test>().configureEach {
+    val vectors = rootDir.resolve("vectors")
+    inputs.dir(vectors)
+    systemProperty("vectors", vectors.path)
+}

@@ -1,0 +1,116 @@
+// What the numbers mean: the same rules as core/ has for the app, checked
+// against the same ../../vectors/numbers.json. Days are counted since 1970.
+export const MINUTE = 60_000
+export const HOUR = 60 * MINUTE
+export const DAY = 24 * HOUR
+
+const OPEN_SCALE = "com.health.openscale"
+const GADGETBRIDGE = "nodomain.freeyourgadget.gadgetbridge"
+
+export const rank = (source) => source.startsWith(OPEN_SCALE) ? "0" : source === GADGETBRIDGE ? "1" : `2${source}`
+const byRank = (a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0)
+export const bestSource = (sources) => [...sources].sort(byRank)[0]
+
+export const dayOf = (time, offset) => Math.floor((time / 1000 + offset) / 86_400)
+
+/** "L0-1800,D1800-3600", in seconds from the start. */
+export function decodeStages(text, start) {
+  return text.split(",").filter(Boolean).map((part) => {
+    const [from, to] = part.slice(1).split("-").map(Number)
+    return { kind: part[0], start: start + from * 1000, end: start + to * 1000 }
+  }).filter((stage) => "ARLDS".includes(stage.kind))
+}
+
+export const total = (night, kind) => night.stages.reduce((sum, s) => sum + (s.kind === kind ? s.end - s.start : 0), 0)
+
+const GAP = 90 * MINUTE
+
+/** One night per day: the longest one of the best source. sessions: { source, start, end, offset, stages }. */
+export function nights(sessions) {
+  const bySource = Map.groupBy(sessions, (s) => s.source)
+  const all = []
+  for (const [source, own] of bySource) {
+    let last = null
+    for (const s of own.toSorted((a, b) => a.start - b.start)) {
+      if (last && s.start - last.end < GAP) {
+        if (s.end > last.end) Object.assign(last, { end: s.end, offset: s.offset })
+        last.stages.push(...s.stages)
+        last.asleep += s.end - s.start
+      } else {
+        last = { source, start: s.start, end: s.end, offset: s.offset, stages: [...s.stages], asleep: s.end - s.start }
+        all.push(last)
+      }
+    }
+  }
+  for (const night of all) {
+    night.asleep -= total(night, "A")
+    night.day = dayOf(night.end, night.offset)
+  }
+  const result = new Map()
+  for (const [day, same] of Map.groupBy(all, (n) => n.day)) {
+    const best = bestSource(same.map((n) => n.source))
+    result.set(day, same.filter((n) => n.source === best).reduce((a, b) => (b.asleep > a.asleep ? b : a)))
+  }
+  return result
+}
+
+/** The range of most days: 15th to 85th percentile of the 60 days before. values: Map of day to number. */
+export function usual(values, today) {
+  const sorted = [...values].filter(([day]) => day < today && day >= today - 60).map(([, v]) => v).sort((a, b) => a - b)
+  if (sorted.length < 7) return null
+  const at = (share) => sorted[Math.trunc((sorted.length - 1) * share)]
+  return { low: at(0.15), high: at(0.85), min: sorted[0], max: sorted.at(-1) }
+}
+
+export const PERIODS = {
+  month: { title: "4 weeks", days: 28, step: 1, before: "4 weeks before" },
+  quarter: { title: "3 months", days: 91, step: 1, before: "3 months before" },
+  year: { title: "1 year", days: 364, step: 7, before: "year before" }
+}
+
+/** running: a sum that still grows, such as steps. Today is then shown but not averaged. */
+export function trend(values, period, today, running = false) {
+  const whole = running ? new Map([...values].filter(([day]) => day !== today)) : values
+  const average = (from, to, of = whole) => {
+    let sum = 0, count = 0
+    for (let day = from; day <= to; day++) if (of.has(day)) { sum += of.get(day); count++ }
+    return count ? sum / count : null
+  }
+  const points = []
+  for (let i = period.days / period.step - 1; i >= 0; i--) {
+    const to = today - i * period.step
+    const from = to - period.step + 1
+    points.push({ from, to, value: average(from, to, from === to ? values : whole) })
+  }
+  const start = points[0].from
+  const now = average(start, today)
+  const old = start - period.days
+  const before = [...values.keys()].filter((day) => day >= old && day < start).length >= Math.trunc(period.days / 4) ? average(old, start - 1) : null
+  return { points, average: now, change: now !== null && before !== null ? now - before : null }
+}
+
+/** The median time between two readings. readings: [time, value]. */
+function usualDistance(readings) {
+  const distances = readings.slice(1).map((r, i) => r[0] - readings[i][0]).sort((a, b) => a - b)
+  return distances[Math.trunc((distances.length - 1) / 2)] ?? 0
+}
+
+/** Time in zones 1 to 5. A reading counts until the next one, unless there is a gap. */
+export function zoneTimes(readings, end, highest) {
+  const times = [0, 0, 0, 0, 0]
+  const longest = Math.min(Math.max(2 * usualDistance(readings), 2 * MINUTE), 10 * MINUTE)
+  readings.forEach(([time, value], i) => {
+    const zone = [0.6, 0.7, 0.8, 0.9].filter((share) => value >= highest * share).length
+    times[zone] += Math.min(Math.max((readings[i + 1]?.[0] ?? end) - time, 0), longest)
+  })
+  return times
+}
+
+/** Splits readings where values are missing. */
+export function runs(readings) {
+  if (!readings.length) return []
+  const gap = Math.max(20 * MINUTE, 3 * usualDistance(readings))
+  const result = [[readings[0]]]
+  readings.slice(1).forEach((r, i) => { if (r[0] - readings[i][0] > gap) result.push([r]); else result.at(-1).push(r) })
+  return result
+}

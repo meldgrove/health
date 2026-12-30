@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,11 +116,13 @@ private fun units(text: String, small: Float): AnnotatedString = buildAnnotatedS
 @Composable
 fun Dot(color: Color, square: Boolean = false) = Box(Modifier.size(if (square) 12.dp else 9.dp).clip(if (square) RoundedCornerShape(3.dp) else CircleShape).background(color))
 
+/** [question]: something at the top that needs an answer. When it comes, the screen scrolls there. */
 @Composable
-fun Screen(content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
-)
+fun Screen(question: Any? = null, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(question) { if (question != null) scroll.scrollTo(0) }
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+}
 
 @Composable
 fun Title(title: String, below: String? = null, end: @Composable () -> Unit = {}) = Row(
@@ -156,6 +159,13 @@ fun Button(text: String, modifier: Modifier = Modifier, enabled: Boolean = true,
         .clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
     Alignment.Center,
 ) { Label(text, 16, weight = FontWeight.Medium, color = if (enabled) palette.ground else palette.soft) }
+
+@Composable
+fun QuietButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
+    modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(palette.band)
+        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+    Alignment.Center,
+) { Label(text, 16, weight = FontWeight.Medium) }
 
 @Composable
 fun TextButton(text: String, onClick: () -> Unit) = Box(

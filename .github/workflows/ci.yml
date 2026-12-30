@@ -30,7 +30,28 @@ jobs:
       - name: Unit tests, lint and release build
         run: ./gradlew --console=plain :core:test :app:testDebugUnitTest :app:lintRelease :app:assembleRelease :samples:assembleDebug
 
-      - name: No internet permission
+      - name: Permissions
         run: |
           shellcheck scripts/*.sh
           scripts/check-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk
+
+  copy:
+    name: Mailbox and server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Server
+        working-directory: server
+        run: npm ci && npm test
+
+      - name: Mailbox, and the way through it
+        working-directory: mailbox
+        run: npm ci && npm test && npx wrangler deploy --dry-run

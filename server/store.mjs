@@ -1,0 +1,120 @@
+// The copy on the server: every sheet as the phone last sent it.
+import { renameSync, rmSync, statSync } from "node:fs"
+import { DatabaseSync } from "node:sqlite"
+import { bestSource, decodeStages, HOUR, nights } from "./public/numbers.mjs"
+
+export const SAMPLES = ["steps", "heart_rate", "resting_heart_rate", "hrv", "weight", "body_fat", "muscle"]
+export const SESSIONS = ["sleep", "activity"]
+
+const isNumber = Number.isFinite
+const isTime = Number.isSafeInteger
+
+export class Store {
+  constructor(path) {
+    this.db = new DatabaseSync(path)
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS sheet (type TEXT NOT NULL, source TEXT NOT NULL, day INTEGER NOT NULL, number INTEGER NOT NULL, PRIMARY KEY (type, source, day)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS sample (
+        type TEXT NOT NULL, source TEXT NOT NULL, day INTEGER NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, offset_s INTEGER NOT NULL, value REAL NOT NULL,
+        PRIMARY KEY (type, source, day, start)
+      ) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS sample_time ON sample (type, start);
+      CREATE TABLE IF NOT EXISTS session (
+        type TEXT NOT NULL, source TEXT NOT NULL, day INTEGER NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, offset_s INTEGER NOT NULL, title TEXT NOT NULL, stages TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS session_day ON session (type, source, day);
+      CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value) WITHOUT ROWID;
+    `)
+  }
+
+  close() { this.db.close() }
+
+  /**
+   * Writes a copy to path for a backup program, unless the one there is
+   * younger than maxAge. The database itself changes while it is being read;
+   * the copy is complete, and only takes its place after a check.
+   */
+  copyTo(path, maxAge) {
+    const age = Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0)
+    if (age >= 0 && age < maxAge) return false
+    const draft = `${path}.new`
+    rmSync(draft, { force: true })
+    this.db.prepare("VACUUM INTO ?").run(draft)
+    const copy = new DatabaseSync(draft, { readOnly: true })
+    try {
+      const [result] = Object.values(copy.prepare("PRAGMA quick_check(1)").get())
+      if (result !== "ok") throw new Error(`the copy is damaged (${result})`)
+    } finally { copy.close() }
+    renameSync(draft, path)
+    return true
+  }
+
+  meta(name) { return this.db.prepare("SELECT value FROM meta WHERE name = ?").get(name)?.value ?? null }
+  setMeta(name, value) { this.db.prepare("INSERT OR REPLACE INTO meta VALUES (?, ?)").run(name, value) }
+
+  /**
+   * Stores the text of a package, all of it or nothing. A sheet replaces the
+   * one before, unless that came with a higher number. Throws on what it does
+   * not understand.
+   */
+  apply(text) {
+    const { version, number, highestHeartRate, sheets } = JSON.parse(text)
+    if (version !== 1 || !isTime(number) || !Array.isArray(sheets)) throw new Error("This package is from a newer version of the app.")
+    const newer = this.db.prepare("SELECT 1 FROM sheet WHERE type = ? AND source = ? AND day = ? AND number >= ?")
+    const mark = this.db.prepare("INSERT OR REPLACE INTO sheet VALUES (?, ?, ?, ?)")
+    const sample = this.db.prepare("INSERT INTO sample VALUES (?, ?, ?, ?, ?, ?, ?)")
+    const session = this.db.prepare("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    this.db.exec("BEGIN IMMEDIATE")
+    try {
+      for (const { type, source, day, rows } of sheets) {
+        const table = SAMPLES.includes(type) ? "sample" : SESSIONS.includes(type) ? "session" : null
+        if (!table || typeof source !== "string" || !isTime(day) || !Array.isArray(rows)) throw new Error("This package holds something unknown.")
+        if (newer.get(type, source, day, number)) continue
+        this.db.prepare(`DELETE FROM ${table} WHERE type = ? AND source = ? AND day = ?`).run(type, source, day)
+        for (const [start, end, offset, value, stages] of rows) {
+          const valid = isTime(start) && isTime(end) && isTime(offset) && (table === "sample" ? isNumber(value) : typeof value === "string" && typeof stages === "string")
+          if (!valid) throw new Error("This package holds something unknown.")
+          if (table === "sample") sample.run(type, source, day, start, end, offset, value)
+          else session.run(type, source, day, start, end, offset, value, stages)
+        }
+        mark.run(type, source, day, number)
+      }
+      if (number > (this.meta("number") ?? 0)) {
+        this.setMeta("number", number)
+        if (isTime(highestHeartRate)) this.setMeta("highest", highestHeartRate)
+      }
+      this.db.exec("COMMIT")
+    } catch (e) {
+      this.db.exec("ROLLBACK")
+      throw e
+    }
+  }
+
+  /** One value per day, from the best source: [day, value, source]. Steps added up, HRV averaged, otherwise the last value. */
+  days(type) {
+    const value = type === "steps" ? "sum(value)" : type === "hrv" ? "avg(value)" : "value"
+    // HRV is measured at night: what comes after 18:00 belongs to the next day.
+    const shift = type === "hrv" ? 6 * HOUR / 1000 : 0
+    const rows = this.db.prepare(`SELECT (start / 1000 + offset_s + ${shift}) / 86400 AS on_day, source, ${value} AS value, max(start) FROM sample WHERE type = ? GROUP BY on_day, source`).all(type)
+    return [...Map.groupBy(rows, (r) => r.on_day)].map(([day, same]) => {
+      const best = bestSource(same.map((r) => r.source))
+      return [day, same.find((r) => r.source === best).value, best]
+    }).sort((a, b) => a[0] - b[0])
+  }
+
+  sessions(type) {
+    return this.db.prepare("SELECT source, start, end, offset_s AS offset, title, stages FROM session WHERE type = ? ORDER BY start").all(type)
+      .map((s) => ({ ...s, stages: decodeStages(s.stages, s.start) }))
+  }
+
+  nights() { return nights(this.sessions("sleep")) }
+
+  /** Heart rate in a stretch of time, from the best source: [time, value]. */
+  heart(from, to) {
+    const rows = this.db.prepare("SELECT source, start, value FROM sample WHERE type = 'heart_rate' AND start >= ? AND start < ? ORDER BY start")
+      .all(from, to)
+    const best = bestSource(new Set(rows.map((r) => r.source)))
+    return rows.filter((r) => r.source === best).map((r) => [r.start, r.value])
+  }
+}

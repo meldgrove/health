@@ -1,10 +1,12 @@
 package io.github.meldgrove.health
 
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -39,6 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Period
 
 private enum class Tab(val title: String) { TODAY("Today"), TRENDS("Trends"), SLEEP("Sleep"), BODY("Body"), ACTIVITY("Activity") }
@@ -67,8 +70,31 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         window.isNavigationBarContrastEnforced = false
+        if (savedInstanceState == null) open(intent)
         setContent { Theme { Content() } }
     }
+
+    /** The link of a mailbox. Anyone can make such a link, so nothing happens before the person agrees. */
+    private var offered by mutableStateOf<Mailbox?>(null)
+    private var sources by mutableStateOf(false)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        open(intent)
+    }
+
+    private fun open(intent: Intent) {
+        offer(intent.dataString ?: return)
+        sources = true
+    }
+
+    private fun offer(link: String) {
+        offered = Mailbox.parse(link)
+        if (offered == null) Toast.makeText(this, "This is not a link for the encrypted copy.", Toast.LENGTH_LONG).show()
+    }
+
+    /** Android itself shows that the app reads the clipboard. */
+    private fun paste() = offer(getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty())
 
     /** Also runs after a permission dialog. */
     override fun onResume() {
@@ -80,7 +106,6 @@ class MainActivity : ComponentActivity() {
     private fun Content() = Column(Modifier.fillMaxSize().background(palette.ground).statusBarsPadding()) {
         var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
         var period by rememberSaveable { mutableStateOf(Period.MONTH) }
-        var sources by rememberSaveable { mutableStateOf(false) }
         BackHandler(sources || tab != Tab.TODAY) { if (sources) sources = false else tab = Tab.TODAY }
         Box(Modifier.weight(1f)) {
             val data = app.snapshot
@@ -88,6 +113,8 @@ class MainActivity : ComponentActivity() {
                 app, ::sourceName,
                 onAllowHealthConnect = { ask(HealthConnect.Type.entries.map { it.permission } + HealthConnect.HISTORY) },
                 onAllowOpenScale = { ask(listOf(OpenScale.PERMISSION)) },
+                onAllowBackground = { ask(listOf(HealthConnect.BACKGROUND)) },
+                offered = offered, onPaste = ::paste, onAnswer = { yes -> offered?.takeIf { yes }?.let(app::turnSyncOn); offered = null },
                 onBack = { sources = false },
             ) else if (data != null) key(tab) {
                 when (tab) {
@@ -112,7 +139,7 @@ class MainActivity : ComponentActivity() {
             data.empty && allowed == 0 -> "Health shows sleep, heart rate, steps, weight and activities from your other apps in one place. Choose what it may read."
             data.empty -> "No data yet. The apps that measure have to write to Health Connect first."
             HealthConnect.Type.entries.any { app.healthConnect.allowed(it.permission) && app.store.progress(it.name)?.error != null } -> "Some data could not be read."
-            else -> null
+            else -> app.sync.state?.error
         }
     }
 
