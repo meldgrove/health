@@ -1,0 +1,135 @@
+package io.github.meldgrove.health.core
+
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class DaysTest {
+    private val today = LocalDate.of(2026, 1, 31)
+    private fun at(day: Int, hour: Int, minute: Int = 0) = LocalDateTime.of(2026, 1, day, hour, minute).toInstant(ZoneOffset.UTC).toEpochMilli()
+    private fun sleep(start: Long, end: Long, vararg stages: Stage) = Session(SessionType.SLEEP, start, end, 0, stages = stages.toList())
+
+    @Test
+    fun `a time belongs to the day on the clock there`() {
+        assertEquals(LocalDate.of(2026, 1, 11), dayOf(at(10, 23, 30), 3600))
+        assertEquals(LocalDate.of(2026, 1, 10), dayOf(at(10, 23, 30), 0))
+        assertEquals(LocalDate.of(1969, 12, 31), dayOf(-1000, 0))
+    }
+
+    @Test
+    fun `sources are not mixed within a day`() {
+        val picked = pickSource(
+            listOf(
+                DayValue(today, "some.watch", 9000.0), DayValue(today, GADGETBRIDGE, 8000.0),
+                DayValue(today.minusDays(1), "some.watch", 7000.0),
+            ),
+        )
+        assertEquals(8000.0, picked.getValue(today).value, 0.0)
+        assertEquals(7000.0, picked.getValue(today.minusDays(1)).value, 0.0)
+    }
+
+    @Test
+    fun `a night belongs to the day it ends, and time awake is not sleep`() {
+        val night = Night.of(listOf("a" to sleep(at(9, 23), at(10, 7), Stage(StageKind.LIGHT, at(9, 23), at(10, 3)), Stage(StageKind.AWAKE, at(10, 3), at(10, 4)))))
+            .getValue(LocalDate.of(2026, 1, 10))
+        assertEquals(7 * HOUR, night.asleep)
+        assertEquals(4 * HOUR, night.total(StageKind.LIGHT))
+        assertEquals(0, night.total(StageKind.REM))
+    }
+
+    @Test
+    fun `getting up for a while does not split the night, and a nap is not the night`() {
+        val nights = Night.of(listOf("a" to sleep(at(9, 23), at(10, 3)), "a" to sleep(at(10, 4), at(10, 7)), "a" to sleep(at(10, 14), at(10, 15))))
+        val night = nights.values.single()
+        assertEquals(at(9, 23) to at(10, 7), night.start to night.end)
+        assertEquals("the hour up is not sleep", 7 * HOUR, night.asleep)
+    }
+
+    @Test
+    fun `the same night from two sources is shown once`() {
+        val nights = Night.of(listOf("some.watch" to sleep(at(9, 22), at(10, 8)), GADGETBRIDGE to sleep(at(9, 23), at(10, 7))))
+        assertEquals(GADGETBRIDGE, nights.values.single().source)
+    }
+
+    @Test
+    fun `usual needs a week of values and leaves today out`() {
+        val values = (1L..6L).associate { today.minusDays(it) to 50.0 }
+        assertNull(Usual.of(values + (today to 90.0), today))
+        assertEquals(Usual(50.0, 50.0, 50.0, 50.0), Usual.of(values + (today.minusDays(7) to 50.0) + (today to 90.0), today))
+        assertNull("too long ago", Usual.of(values.mapKeys { it.key.minusDays(100) } + values, today))
+    }
+
+    @Test
+    fun `a trend leaves gaps and averages only what is there`() {
+        val trend = Trend.of(mapOf(today to 60.0, today.minusDays(2) to 50.0), Period.MONTH, today)
+        assertEquals(28, trend.points.size)
+        assertEquals(listOf(50.0, null, 60.0), trend.points.takeLast(3).map { it.value })
+        assertEquals(55.0, trend.average!!, 0.0)
+        assertNull("nothing to compare with", trend.change)
+    }
+
+    @Test
+    fun `a trend compares with the period before`() {
+        val values = (0L..55L).associate { today.minusDays(it) to if (it < 28) 52.0 else 50.0 }
+        assertEquals(2.0, Trend.of(values, Period.MONTH, today).change!!, 1e-9)
+        assertEquals(52, Trend.of(values, Period.YEAR, today).points.size)
+    }
+
+    @Test
+    fun `no values give no average instead of zero`() {
+        val trend = Trend.of(emptyMap(), Period.MONTH, today)
+        assertNull(trend.average)
+        assertEquals(28, trend.points.count { it.value == null })
+    }
+
+    @Test
+    fun `zones count time and leave gaps out`() {
+        val zones = Zones(200)
+        assertEquals(listOf(0, 0, 1, 4), listOf(90.0, 119.0, 120.0, 180.0).map(zones::of))
+        val readings = listOf(0 to 100.0, 1 to 150.0, 20 to 185.0).map { (m, v) -> Sample(Metric.HEART_RATE, m * MINUTE, m * MINUTE, 0, v) }
+        assertEquals(listOf(MINUTE, 0, 2 * MINUTE, 0, MINUTE), zones.times(readings, 21 * MINUTE))
+    }
+
+    @Test
+    fun `stages survive the database`() {
+        val stages = listOf(Stage(StageKind.LIGHT, 1000, 61_000), Stage(StageKind.REM, 61_000, 90_000))
+        assertEquals(stages, decodeStages(stages.encode(1000), 1000))
+        assertEquals(emptyList<Stage>(), decodeStages("", 0))
+    }
+
+    @Test
+    fun texts() {
+        assertEquals("59 min", time(59 * MINUTE))
+        assertEquals("7 h 0 min", time(7 * HOUR))
+        assertEquals("7:05", Measure.SLEEP.short(7.0 * HOUR + 5 * MINUTE))
+        assertEquals("6,240", Measure.STEPS.text(6240.0))
+        assertEquals("7.6k", Measure.STEPS.short(7600.0))
+        assertEquals("75.4 kg", Measure.WEIGHT.text(75.4))
+        assertEquals("−0.4 vs. year before", Measure.WEIGHT.change(-.4, "year before"))
+        assertEquals("same as year before", Measure.HRV.change(-.4, "year before"))
+    }
+
+    @Test
+    fun `a device that measures every five minutes loses no zone time`() {
+        val readings = (0L until 6).map { Sample(Metric.HEART_RATE, it * 5 * MINUTE, it * 5 * MINUTE, 0, 130.0) }
+        assertEquals(listOf(0, 30 * MINUTE, 0, 0, 0), Zones(200).times(readings, 30 * MINUTE))
+    }
+
+    @Test
+    fun `steps of a day that is not over do not lower the average`() {
+        val today = LocalDate.of(2026, 3, 1)
+        val values = (1L..5).associate { today.minusDays(it) to 8000.0 } + (today to 500.0)
+        val trend = Trend.of(values, Period.MONTH, today, running = true)
+        assertEquals(8000.0, trend.average)
+        assertEquals(500.0, trend.points.last().value)
+    }
+
+    @Test
+    fun `a range with two equal ends is one value`() {
+        assertEquals("1:30", Measure.SLEEP.range(Usual(90.0 * MINUTE, 90.0 * MINUTE, 0.0, 1.0)))
+        assertEquals("46 to 53", Measure.HRV.range(Usual(46.0, 53.0, 40.0, 60.0)))
+    }
+}
