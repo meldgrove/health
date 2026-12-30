@@ -35,7 +35,7 @@ import kotlinx.coroutines.withContext
 private val LANES = listOf(StageKind.AWAKE, StageKind.REM, StageKind.LIGHT, StageKind.DEEP)
 
 @Composable
-fun SleepScreen(data: Snapshot, store: Store, sourceName: (String) -> String) = Screen {
+fun SleepScreen(data: Snapshot, store: Store, sourceName: (String) -> String, onDelete: (Night) -> Unit) = Screen {
     var day by remember(data.today) { mutableStateOf(data.today) }
     val first = data.nights.keys.minOrNull()
     Title("Sleep", "Night to ${day.format(LONG_DAY)}") {
@@ -55,7 +55,10 @@ fun SleepScreen(data: Snapshot, store: Store, sourceName: (String) -> String) = 
         PulseCard(night, store)
     }
     if (data.nights.isNotEmpty()) NightsCard(data)
-    if (night != null) Note("From ${sourceName(night.source)}.")
+    if (night != null) {
+        Note("From ${sourceName(night.source)}.")
+        DeleteButton("this night", "Night to ${day.format(LONG_DAY)}, ${clock(night.start, night.offset)} to ${clock(night.end, night.offset)}. The heart rate stays.", Modifier.padding(horizontal = 4.dp)) { onDelete(night) }
+    }
 }
 
 @Composable

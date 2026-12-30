@@ -5,12 +5,14 @@ import io.github.meldgrove.health.core.GADGETBRIDGE
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Metric
+import io.github.meldgrove.health.core.OPEN_SCALE
 import io.github.meldgrove.health.core.Record
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
 import io.github.meldgrove.health.core.Stage
 import io.github.meldgrove.health.core.StageKind
+import java.time.LocalDate
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -48,22 +50,125 @@ class StoreTest {
         assertEquals((0..14).map { it * MINUTE }, store.heartRate(0, HOUR).map { it.start })
     }
 
+    private fun session(type: SessionType, id: String, start: Long, end: Long) = Record(GADGETBRIDGE, id, sessions = listOf(Session(type, start, end, 0)))
+
+    private fun steps(id: String, start: Long, end: Long, value: Double) = Record("a", id, listOf(Sample(Metric.STEPS, start, end, 0, value)))
+
+    private fun ends() = store.sessions(SessionType.SLEEP, 0).map { it.second.end }
+
     @Test
-    fun `a deleted heart rate record names the time to read again`() {
-        store.put(listOf(beats("a", 0..9)))
-        store.put(listOf(beats("b", 5..14)))
-        assertEquals(listOf(5 * MINUTE..14 * MINUTE), store.delete(listOf("b", "unknown")))
-        store.put(listOf(beats("a", 0..9)))
+    fun `what the source deletes stays`() {
+        store.put(listOf(beats("a", 0..9), session(SessionType.SLEEP, "n", 0, HOUR), Record("b", "w", listOf(one(Metric.WEIGHT, HOUR, 75.0))), steps("s", 0, HOUR, 100.0)))
+        store.gone(listOf("a", "n", "w", "s", "unknown"))
         assertEquals(10, count(Metric.HEART_RATE))
+        assertEquals(listOf(HOUR), ends())
+        assertEquals(1, count(Metric.WEIGHT))
+        assertEquals(listOf(100.0), store.days(Metric.STEPS, 0).map { it.value })
     }
 
     @Test
-    fun `a record deleted and written again under its id stays`() {
-        store.put(listOf(beats("a", 0..9)))
-        assertEquals(listOf(0L..9 * MINUTE), store.change(listOf("a"), listOf(beats("a", 0..4))))
-        assertEquals(5, count(Metric.HEART_RATE))
-        store.change(listOf("a"), emptyList())
-        assertEquals(0, count(Metric.HEART_RATE))
+    fun `a correction under a new id replaces the old record, whatever comes first`() {
+        store.put(listOf(session(SessionType.SLEEP, "old", 0, 7 * HOUR), steps("old steps", 0, HOUR, 100.0)))
+        store.put(listOf(session(SessionType.SLEEP, "new", HOUR, 8 * HOUR), steps("new steps", 0, 2 * HOUR, 150.0)))
+        store.gone(listOf("old", "old steps"))
+        assertEquals(listOf(8 * HOUR), ends())
+        assertEquals(listOf(150.0), store.days(Metric.STEPS, 0).map { it.value })
+
+        store.gone(listOf("new", "new steps"))
+        store.put(listOf(session(SessionType.SLEEP, "newest", 0, 9 * HOUR), steps("newest steps", MINUTE, HOUR, 120.0)))
+        assertEquals(listOf(9 * HOUR), ends())
+        assertEquals(listOf(120.0), store.days(Metric.STEPS, 0).map { it.value })
+    }
+
+    @Test
+    fun `other times, types and sources replace nothing`() {
+        store.put(listOf(session(SessionType.SLEEP, "n", 0, HOUR), steps("s", 0, HOUR, 100.0)))
+        store.gone(listOf("n", "s"))
+        store.put(
+            listOf(
+                session(SessionType.SLEEP, "later", HOUR, 2 * HOUR), session(SessionType.ACTIVITY, "activity", 0, HOUR), steps("later steps", HOUR, 2 * HOUR, 10.0),
+                Record("other", "n", listOf(Sample(Metric.STEPS, 0, HOUR, 0, 5.0)), listOf(Session(SessionType.SLEEP, 0, HOUR, 0))),
+            ),
+        )
+        assertEquals(3, ends().size)
+        assertEquals(mapOf("a" to 110.0, "other" to 5.0), store.days(Metric.STEPS, 0).associate { it.source to it.value })
+    }
+
+    @Test
+    fun `records deleted together all stay, even if they overlap`() {
+        store.put(listOf(session(SessionType.SLEEP, "a", 0, 2 * HOUR), session(SessionType.SLEEP, "b", HOUR, 3 * HOUR)))
+        store.gone(listOf("a", "b"))
+        assertEquals(2, ends().size)
+    }
+
+    @Test
+    fun `what was deleted here does not come back`() {
+        val night = session(SessionType.SLEEP, "n", 0, HOUR)
+        val weights = listOf(7, 8).map { Record("scale", "$it", listOf(one(Metric.WEIGHT, it * HOUR, 70.0 + it), one(Metric.BODY_FAT, it * HOUR, 18.0))) }
+        store.put(weights + night + session(SessionType.SLEEP, "next", 30 * HOUR, 31 * HOUR))
+        store.delete(GADGETBRIDGE, night.sessions)
+        store.delete(store.measurements(LocalDate.ofEpochDay(0)).first())
+        repeat(2) {
+            assertEquals(listOf(31 * HOUR), ends())
+            assertEquals(listOf(Measurement("scale", 8 * HOUR, 0, mapOf(Metric.WEIGHT to 78.0, Metric.BODY_FAT to 18.0))), store.measurements(LocalDate.ofEpochDay(0)))
+            // Even a longer version of the night, and even after the source has deleted it.
+            store.gone(listOf("n"))
+            store.put(weights + session(SessionType.SLEEP, "n", 0, 2 * HOUR))
+        }
+    }
+
+    @Test
+    fun `another person's measurements are put aside and come back`() {
+        fun weigh(time: Int, value: Double) = store.put(listOf(Record(OPEN_SCALE, "$time", listOf(one(Metric.WEIGHT, time * HOUR, value)))))
+        fun shown() = store.days(Metric.WEIGHT, 0).map { it.value }
+        val ada = Person(1, "Ada B")
+        val ben = Person(2, "Ben")
+        assertNull(store.person())
+        store.setPerson(ada, listOf(ada, ben))
+        assertEquals(ada, store.person())
+        weigh(1, 60.0)
+        store.setPerson(ben, listOf(ada, ben))
+        assertEquals(emptyList<Double>(), shown())
+        assertEquals(emptyList<Delivered>(), store.delivered(Metric.WEIGHT))
+        weigh(1, 80.0)
+        store.setPerson(ada, listOf(ada, ben))
+        assertEquals(listOf(60.0), shown())
+
+        // openScale was reset, and the two were created again the other way round.
+        val now = listOf(Person(1, "Ben"), Person(2, "Ada B"))
+        store.setPerson(now[1], now)
+        assertEquals(listOf(60.0), shown())
+        store.setPerson(now[0], now)
+        assertEquals(listOf(80.0), shown())
+        store.setPerson(Person(1, "Benjamin"), listOf(Person(1, "Benjamin"), now[1]))
+        assertEquals(listOf(80.0), shown())
+
+        // Reset again, and only the other one was created, under the number of the one shown.
+        val alone = Person(1, "Ada B")
+        store.setPerson(alone, listOf(alone))
+        assertEquals(listOf(60.0), shown())
+    }
+
+    @Test
+    fun `an update keeps everything and finds openScale's measurements again`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val old = context.openOrCreateDatabase("old.db", 0, null)
+        for (it in VERSION_1.split(";")) old.execSQL(it)
+        old.version = 1
+        old.close()
+        Store(context, "old.db").use { store ->
+            assertEquals(emptyList<String>(), send(store))
+            store.sendAll()
+            assertEquals(2, send(store).size)
+            assertEquals("everything is read once more, after the changes", Progress("token", 5, false, null), store.progress("WEIGHT"))
+            store.put(listOf(Record(OPEN_SCALE, "$HOUR", listOf(one(Metric.WEIGHT, HOUR, 76.0)))))
+            store.gone(listOf("uuid"))
+            assertEquals(mapOf(OPEN_SCALE to 76.0, "other" to 80.0), store.days(Metric.WEIGHT, 0).associate { it.source to it.value })
+            // Under the old number, so the deletion holds.
+            store.delete(Measurement(OPEN_SCALE, HOUR, 0, emptyMap()))
+            store.put(listOf(Record(OPEN_SCALE, "$HOUR", listOf(one(Metric.WEIGHT, HOUR, 75.0)))))
+            assertEquals(listOf("other"), store.delivered(Metric.WEIGHT).map { it.source })
+        }
     }
 
     @Test
@@ -88,16 +193,6 @@ class StoreTest {
         store.put(listOf(Record("scale", "7", listOf(one(Metric.WEIGHT, HOUR, 75.0)))))
         store.put(listOf(Record("scale", "7", listOf(one(Metric.WEIGHT, 2 * HOUR, 75.0)))))
         assertEquals(1, count(Metric.WEIGHT))
-    }
-
-    @Test
-    fun `replacing drops what is gone, but an empty answer drops nothing`() {
-        fun weight(id: Int) = Record("scale", "$id", listOf(one(Metric.WEIGHT, id * HOUR, 75.0)))
-        store.put(listOf(Record("other", "1", listOf(one(Metric.WEIGHT, 0, 80.0)))))
-        store.replace("scale", listOf(weight(1), weight(2)))
-        store.replace("scale", listOf(weight(2), weight(3)))
-        store.replace("scale", emptyList())
-        assertEquals(mapOf("scale" to 2, "other" to 1), store.delivered(Metric.WEIGHT).associate { it.source to it.count })
     }
 
     @Test
@@ -143,7 +238,7 @@ class StoreTest {
         store.put(listOf(weight("a", 1), beats("b", 0..9)))
         send()
         store.put(listOf(weight("a", 1), beats("b", 0..9)))
-        store.replace("scale", listOf(weight("a", 1)))
+        store.gone(listOf("a"))
         assertEquals(emptyList<String>(), send())
     }
 
@@ -151,7 +246,7 @@ class StoreTest {
     fun `a day without values is sent empty, and a moved value on both days`() {
         store.put(listOf(weight("a", 1), weight("b", 30)))
         send()
-        store.delete(listOf("a"))
+        store.delete(store.measurements(LocalDate.ofEpochDay(0)).single())
         assertEquals(listOf("weight 0 0"), send())
         store.put(listOf(weight("b", 50)))
         assertEquals(listOf("weight 2 1", "weight 1 0"), send())
@@ -190,24 +285,45 @@ class StoreTest {
     }
 
     @Test
-    fun `a database of the first version keeps its values`() {
-        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
-        Store(context, "old.db").use {
-            it.put(listOf(weight("a", 1)))
-            it.save("WEIGHT", Progress("token", 5, true, null))
-            it.writableDatabase.run {
-                for (table in listOf("sample", "session")) for (event in listOf("INSERT", "DELETE")) execSQL("DROP TRIGGER ${table}_$event")
-                for (table in listOf("waiting", "sent")) execSQL("DROP TABLE $table")
-                version = 1
-            }
-        }
-        Store(context, "old.db").use {
-            assertEquals(1, it.delivered(Metric.WEIGHT).single().count)
-            assertNull("everything is read again", it.progress("WEIGHT"))
-            assertEquals(emptyList<String>(), send(it))
-            it.put(listOf(weight("b", 30)))
-            it.sendAll()
-            assertEquals(listOf("weight 1 1", "weight 0 1"), send(it))
-        }
+    fun `another person's days replace the ones before, and those put aside are not sent`() {
+        fun weigh(hour: Int) = store.put(listOf(Record(OPEN_SCALE, "$hour", listOf(one(Metric.WEIGHT, hour * HOUR, 70.0)))))
+        val people = listOf(Person(1, "Ada"), Person(2, "Ben"))
+        store.setPerson(people[0], people)
+        weigh(1)
+        weigh(25)
+        send()
+        store.setPerson(people[1], people)
+        weigh(26)
+        assertEquals(listOf("weight 1 1", "weight 0 0"), send())
+        store.sendAll()
+        assertEquals(listOf("weight 1 1"), send())
+        store.setPerson(people[0], people)
+        assertEquals(listOf("weight 1 1", "weight 0 1"), send())
+    }
+
+    private companion object {
+        /** The tables of the first release, with a weight from openScale under its own number 7. */
+        const val VERSION_1 = """
+            CREATE TABLE source (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+            CREATE TABLE record (id INTEGER PRIMARY KEY, record_id TEXT NOT NULL, source INTEGER NOT NULL, UNIQUE (record_id, source));
+            CREATE TABLE sample (
+              type INTEGER NOT NULL, start INTEGER NOT NULL, source INTEGER NOT NULL, end INTEGER NOT NULL,
+              offset_s INTEGER NOT NULL, value REAL NOT NULL, record INTEGER NOT NULL,
+              PRIMARY KEY (type, start, source)
+            ) WITHOUT ROWID;
+            CREATE INDEX sample_record ON sample (record);
+            CREATE TABLE session (
+              record INTEGER PRIMARY KEY, type INTEGER NOT NULL, source INTEGER NOT NULL, start INTEGER NOT NULL,
+              end INTEGER NOT NULL, offset_s INTEGER NOT NULL, title TEXT NOT NULL, stages TEXT NOT NULL
+            );
+            CREATE INDEX session_time ON session (type, end);
+            CREATE TABLE progress (
+              path TEXT PRIMARY KEY, token TEXT, read_at INTEGER NOT NULL, history INTEGER NOT NULL, error TEXT
+            ) WITHOUT ROWID;
+            INSERT INTO source VALUES (1, 'com.health.openscale'), (2, 'other');
+            INSERT INTO record VALUES (1, '7', 1), (2, 'uuid', 2);
+            INSERT INTO sample VALUES (5, 3600000, 1, 3600000, 0, 75.0, 1), (5, 7200000, 2, 7200000, 0, 80.0, 2);
+            INSERT INTO progress VALUES ('WEIGHT', 'token', 5, 1, NULL)
+        """
     }
 }

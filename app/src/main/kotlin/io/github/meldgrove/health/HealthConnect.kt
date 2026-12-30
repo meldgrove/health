@@ -7,7 +7,6 @@ import android.health.connect.HealthConnectManager
 import android.health.connect.HealthPermissions
 import android.health.connect.ReadRecordsRequestUsingFilters
 import android.health.connect.ReadRecordsResponse
-import android.health.connect.TimeInstantRangeFilter
 import android.health.connect.changelog.ChangeLogTokenRequest
 import android.health.connect.changelog.ChangeLogTokenResponse
 import android.health.connect.changelog.ChangeLogsRequest
@@ -54,8 +53,10 @@ class HealthConnect(private val context: Context, private val store: Store) {
             val before = store.progress(type.name)
             val history = allowed(HISTORY)
             try {
-                val token = before?.token
-                val next = if (token == null || (history && !before.history)) readAll(manager, type) else readChanges(manager, type, token)
+                val next = if (before?.token == null) readAll(manager, type) else readChanges(manager, type, before.token).also {
+                    // After the changes, because only they tell what was deleted.
+                    if (history && !before.history) readRecords(manager, type)
+                }
                 store.save(type.name, Progress(next, System.currentTimeMillis(), history, null))
             } catch (e: HealthConnectException) {
                 store.save(type.name, Progress(before?.token, System.currentTimeMillis(), before?.history ?: false, reason(e)))
@@ -70,7 +71,7 @@ class HealthConnect(private val context: Context, private val store: Store) {
     private suspend fun readAll(manager: HealthConnectManager, type: Type): String {
         val request = ChangeLogTokenRequest.Builder().addRecordType(type.record).build()
         val token = await<ChangeLogTokenResponse> { manager.getChangeLogToken(request, executor, it) }.token
-        readRecords(manager, type, null)
+        readRecords(manager, type)
         return token
     }
 
@@ -85,21 +86,19 @@ class HealthConnect(private val context: Context, private val store: Store) {
                 if (e.errorCode == HealthConnectException.ERROR_INVALID_ARGUMENT) return readAll(manager, type)
                 throw e
             }
-            val lost = store.change(changes.deletedLogs.map { it.deletedRecordId }, changes.upsertedRecords.mapNotNull(::convert))
-            for (time in lost) readRecords(manager, type, time)
+            // Deletions first: a record deleted and written again under its id is in both lists.
+            store.gone(changes.deletedLogs.map { it.deletedRecordId })
+            store.put(changes.upsertedRecords.mapNotNull(::convert))
             token = changes.nextChangesToken
         } while (changes.hasMorePages())
         return token
     }
 
-    private suspend fun readRecords(manager: HealthConnectManager, type: Type, time: LongRange?) {
+    private suspend fun readRecords(manager: HealthConnectManager, type: Type) {
         var page = NO_PAGE
         do {
             val request = ReadRecordsRequestUsingFilters.Builder(type.record).setPageSize(type.pageSize)
             if (page != NO_PAGE) request.setPageToken(page)
-            if (time != null) request.setTimeRangeFilter(
-                TimeInstantRangeFilter.Builder().setStartTime(Instant.ofEpochMilli(time.first)).setEndTime(Instant.ofEpochMilli(time.last + 1)).build(),
-            )
             val response = await<ReadRecordsResponse<out PlatformRecord>> { answer ->
                 @Suppress("UNCHECKED_CAST")
                 manager.readRecords(request.build() as ReadRecordsRequestUsingFilters<PlatformRecord>, executor, answer as OutcomeReceiver<ReadRecordsResponse<PlatformRecord>, HealthConnectException>)

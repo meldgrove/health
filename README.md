@@ -127,6 +127,9 @@ changes while it is read.
 - **Stored on the phone:** a copy of what it reads, in the app's private
   storage. It is left out of backups and deleted with the app. There is no
   export yet.
+- **Kept until you delete it:** values stay when Gadgetbridge, openScale or
+  Health Connect deletes them. You can delete a night, an activity or a
+  measurement in this app.
 - No analytics, no crash reports. The code from others is Kotlin, its
   coroutines and JSON library, and AndroidX with Compose, all under Apache 2.0.
 

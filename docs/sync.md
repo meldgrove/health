@@ -30,6 +30,11 @@ A **sheet** holds all values of one type from one source that start on one day (
 It replaces the earlier sheet of that day; an empty one means that the values were
 deleted. So nothing has to arrive in order or only once.
 
+The server gets what the screens of the app can show. What its source has deleted but
+the app keeps is sent; what is deleted in the app also goes from the server. If
+another person is chosen in openScale, their values replace the ones before, and those
+put aside stay on the phone only.
+
 A **package** holds many sheets as JSON:
 
 ```json

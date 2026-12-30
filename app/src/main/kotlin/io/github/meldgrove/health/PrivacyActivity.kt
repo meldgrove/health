@@ -19,7 +19,7 @@ class PrivacyActivity : ComponentActivity() {
                 Box(Modifier.background(palette.ground).safeDrawingPadding()) {
                     Screen {
                         Title("Privacy")
-                        Label("Health reads the types you allow and keeps a copy on this phone, so that old values stay when another app deletes them after a while.", 16)
+                        Label("Health reads the types you allow and keeps a copy on this phone, so that old values stay when another app deletes them.", 16)
                         Label("It connects to nothing unless you turn on the encrypted copy. Then it sends the data, encrypted, only to the address in the link you accepted. Only your own server can read it. There is no account, no analytics and no crash report.", 16)
                         Label("Uninstalling the app deletes its copy. The data in Health Connect and openScale stays.", 16)
                     }

@@ -24,6 +24,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.StageKind
@@ -172,6 +177,39 @@ fun TextButton(text: String, onClick: () -> Unit) = Box(
     Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(palette.card).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp),
     Alignment.Center,
 ) { Label(text, 15, weight = FontWeight.Medium) }
+
+/** A quiet button that asks before it deletes. [what] stands in the question, as in "Delete this night?" */
+@Composable
+fun DeleteButton(what: String, details: String, modifier: Modifier = Modifier, onDelete: () -> Unit) {
+    var asking by remember(details) { mutableStateOf(false) }
+    Box(
+        modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { asking = true },
+        Alignment.CenterStart,
+    ) { Label("Delete $what", 15, weight = FontWeight.Medium, color = palette.warn) }
+    if (asking) Question("Delete $what?", { asking = false }) {
+        Label(details, 16)
+        Soft(STAYS_AWAY)
+        Button("Delete") { asking = false; onDelete() }
+    }
+}
+
+const val STAYS_AWAY = "This can't be undone. Only Health deletes it, and does not read it again."
+
+/** A small window over the screen, with "Cancel" at the end. */
+@Composable
+fun Question(title: String, onCancel: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Dialog(onCancel) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.card).verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Label(title, 20, Modifier.semantics { heading() }, FontWeight.SemiBold)
+        content()
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(palette.band).clickable(role = Role.Button, onClick = onCancel).padding(horizontal = 16.dp, vertical = 12.dp),
+            Alignment.Center,
+        ) { Label("Cancel", 16, weight = FontWeight.Medium) }
+    }
+}
 
 /** A round button with a sign, read out as [description]. */
 @Composable

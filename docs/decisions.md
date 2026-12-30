@@ -20,6 +20,9 @@
 - **A copy on the phone.** Health Connect can be set to delete old data and lets apps read
   only 30 days without a second permission. The copy also makes the screens fast.
   [How it is kept](storage.md).
+- **The copy keeps what a source deletes.** The app can't tell cleaning up from
+  correcting a mistake, and lost history can't be brought back. So wrong values are
+  deleted in this app: a night, an activity or a measurement on the scale.
 - **The app reads when it is opened,** and in the background only for the encrypted
   copy. Nothing is lost in between: Health Connect lists the changes since the last
   time.
