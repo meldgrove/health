@@ -199,7 +199,8 @@ class HealthApp : Application() {
         return Snapshot(
             today, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone),
             sessions.take(ACTIVITIES).map { (source, it) -> Activity(source, it, store.heartRate(it.start, it.end)) }, sessions.size > ACTIVITIES,
-            from, store.heartRate(from, System.currentTimeMillis()),
+            // One source per day, so an app that has stopped does not hide today's values of another.
+            from, store.heartRate(from, daysAgo(0)) + store.heartRate(daysAgo(0), System.currentTimeMillis()),
         )
     }
 
@@ -210,7 +211,7 @@ class HealthApp : Application() {
             .groupBy { (_, it) -> dayOf(it.start, it.offset) }
             .mapValues { (day, all) -> all.filter { it.first == days[day]?.source }.map { it.second } }
         val until = minOf(store.until(source, midnight) ?: midnight, System.currentTimeMillis())
-        return StepTimes(samples, today, ((until - midnight) / MINUTE).toInt().coerceIn(0, 24 * 60))
+        return StepTimes(samples, today, minuteOfDay(until, zone))
     }
 
     private companion object {

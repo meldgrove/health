@@ -161,6 +161,15 @@ private fun Parts(parts: List<Measure>, check: DayCheck, onOpen: (Measure) -> Un
             }
         }
     }
+    val early = parts.filter { check.value(it) != null && check.usual(it) == null }
+    if (early.isNotEmpty()) Card {
+        Heading("Times and stages")
+        Soft("What is usual shows after ${Usual.ENOUGH} days")
+        for (measure in early) {
+            Hairline(Modifier.padding(top = 10.dp))
+            Part(measure, check, onOpen)
+        }
+    }
     if (same.isEmpty()) return
     var open by rememberSaveable { mutableStateOf(false) }
     Card {
@@ -173,16 +182,24 @@ private fun Parts(parts: List<Measure>, check: DayCheck, onOpen: (Measure) -> Un
         }
         if (open) for (measure in same) {
             Hairline(Modifier.padding(top = 10.dp))
-            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(measure) }.heightIn(min = 48.dp).padding(top = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Soft(measure.title)
-                    Value(measure.text(check.value(measure)!!), size = 19)
-                }
-                Column(Modifier.width(120.dp)) {
-                    Meter(measure, check.value(measure)!!, check.usual(measure)!!)
-                    Soft(measure.range(check.usual(measure)!!), Modifier.fillMaxWidth(), 13, TextAlign.Center)
-                }
-            }
+            Part(measure, check, onOpen)
+        }
+    }
+}
+
+@Composable
+private fun Part(measure: Measure, check: DayCheck, onOpen: (Measure) -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(measure) }.heightIn(min = 48.dp).padding(top = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    val value = check.value(measure)!!
+    Column(Modifier.weight(1f)) {
+        Soft(measure.title)
+        Value(measure.text(value), size = 19)
+    }
+    check.usual(measure)?.let {
+        Column(Modifier.width(120.dp)) {
+            Meter(measure, value, it)
+            Soft(measure.range(it), Modifier.fillMaxWidth(), 13, TextAlign.Center)
         }
     }
 }

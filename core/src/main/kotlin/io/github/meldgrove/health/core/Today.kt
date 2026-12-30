@@ -60,28 +60,22 @@ class StepTimes(days: Map<LocalDate, List<Sample>>, private val today: LocalDate
     private val sums = days.mapValues { (_, samples) -> sums(samples) }
 
     /** The steps of a [day] up to a [minute] of it. Null for a day without steps. */
-    fun at(day: LocalDate, minute: Int): Double? = sums[day]?.let { sums ->
-        val slot = minute / SLOT
-        if (slot >= sums.lastIndex) sums.last() else sums[slot] + (sums[slot + 1] - sums[slot]) * (minute % SLOT) / SLOT
-    }
+    fun at(day: LocalDate, minute: Int): Double? = sums[day]?.let { it[minute.coerceAtMost(it.lastIndex)] }
 
     /** What is usual up to a [minute] of the day. */
     fun usual(minute: Int): Usual? = Usual.of(sums.keys.associateWith { at(it, minute)!! }, today)
 
     companion object {
-        /** Minutes. */
-        const val SLOT = 10
-
-        /** A record can cover hours, so its steps are spread over its time. */
+        /** The steps up to each minute of the day. A record can cover hours, so its steps are spread over its time. */
         private fun sums(samples: List<Sample>): DoubleArray {
-            val slots = DoubleArray(24 * 60 / SLOT + 1)
+            val sums = DoubleArray(24 * 60 + 1)
             for (it in samples) {
                 val from = Math.floorMod(it.start / MINUTE + it.offset / 60, 24 * 60L).toInt()
                 val length = ((it.end - it.start) / MINUTE).toInt().coerceAtLeast(1)
-                for (minute in from until from + length) slots[(minute / SLOT + 1).coerceAtMost(slots.lastIndex)] += it.value / length
+                for (minute in from until from + length) sums[(minute + 1).coerceAtMost(sums.lastIndex)] += it.value / length
             }
-            for (i in 1..slots.lastIndex) slots[i] += slots[i - 1]
-            return slots
+            for (i in 1..sums.lastIndex) sums[i] += sums[i - 1]
+            return sums
         }
     }
 }

@@ -19,12 +19,16 @@ import io.github.meldgrove.health.core.Usual
 import io.github.meldgrove.health.core.closest
 import io.github.meldgrove.health.core.number
 import io.github.meldgrove.health.core.runs
+import java.time.Instant
 import java.time.ZoneId
+
+/** What the clock shows, in minutes and rounded up. Not the time since midnight: a day can have 23 or 25 hours. */
+fun minuteOfDay(time: Long, zone: ZoneId = ZoneId.systemDefault()): Int = (Instant.ofEpochMilli(time).atZone(zone).toLocalTime().toSecondOfDay() + 59) / 60
 
 /** "by now", or "by 14:00" if nothing newer has arrived for an hour. */
 private fun Snapshot.by(): String {
     val until = steps?.until ?: return ""
-    val now = (System.currentTimeMillis() - midnight) / MINUTE
+    val now = minuteOfDay(System.currentTimeMillis())
     return if (now - until <= 60) " by now" else " by %02d:%02d".format(until / 60 % 24, until % 60)
 }
 

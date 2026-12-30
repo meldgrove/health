@@ -20,6 +20,8 @@ class TodayTest {
         assertEquals(State.USUAL, usual.state(Measure.BODY_FAT, 18.96))
         assertEquals(State.BELOW, usual.state(Measure.BODY_FAT, 18.9))
         assertEquals(State.ABOVE, usual.state(Measure.BODY_FAT, 19.5))
+        assertEquals("71.1 is more than 71.0", State.ABOVE, Usual(70.0, 71.0, 0.0, 1.0).state(Measure.WEIGHT, 71.05))
+        assertEquals("501 to 520", Measure.STEPS.range(Usual(501.0, 520.0, 0.0, 1.0)))
         assertEquals("both are 6.7k", State.USUAL, Usual(6740.0, 9000.0, 0.0, 1.0).state(Measure.STEPS, 6660.0))
     }
 
@@ -72,6 +74,14 @@ class TodayTest {
         assertEquals(State.BELOW, DayCheck(totals, today).state(Measure.STEPS))
         assertEquals(State.USUAL, DayCheck(totals, today, StepTimes(samples, today, 12 * 60)).state(Measure.STEPS))
         assertEquals(State.BELOW, DayCheck(totals, today, StepTimes(samples, today, 20 * 60)).state(Measure.STEPS))
+    }
+
+    @Test
+    fun `the same steps at the same minute are as usual`() {
+        val samples = (0L..8).associate { today.minusDays(it) to listOf(steps(9, 500.0, 5)) }
+        val check = DayCheck(mapOf(Measure.STEPS to samples.mapValues { 500.0 }), today, StepTimes(samples, today, 9 * 60 + 5))
+        assertEquals(Usual(500.0, 500.0, 500.0, 500.0), check.usual(Measure.STEPS))
+        assertEquals(State.USUAL, check.state(Measure.STEPS))
     }
 
     @Test
@@ -141,10 +151,18 @@ class TodayTest {
         val (sleep, hrv, resting) = connections
         assertEquals(listOf(hours(9.0)), sleep.first.values)
         assertFalse(sleep.enough)
-        assertEquals("Asleep from 23:45 on", hrv.first.name)
+        assertEquals("Asleep from 23:46 on", hrv.first.name)
         assertEquals(45.0 to 55.0, hrv.first.middle to hrv.second.middle)
         assertTrue(hrv.enough && !hrv.few)
         assertNull(resting.first.middle)
+    }
+
+    @Test
+    fun `nights that differ little still make two groups, and none make no numbers`() {
+        val nights = (0L until 20).associate { today.minusDays(it) to if (it % 2 == 0L) hours(7.0) else hours(7.0) + 10 * MINUTE }
+        val resting = Connection.of(mapOf(Measure.SLEEP to nights, Measure.RESTING to nights.mapValues { 50.0 }), today).last()
+        assertEquals(listOf("Nights under 7 h 5 min" to 10, "Longer nights" to 10), listOf(resting.first, resting.second).map { it.name to it.values.size })
+        assertEquals(listOf("Nights after an activity", "Asleep later", "Shorter nights"), Connection.of(emptyMap(), today).map { it.first.name })
     }
 
     @Test
@@ -159,14 +177,15 @@ class TodayTest {
                 night("a", 0, StageKind.AWAKE to -40L..-30L, StageKind.LIGHT to -30L..300L, StageKind.AWAKE to 300L..310L),
                 night("a", 1, StageKind.LIGHT to 0L..200L, StageKind.DEEP to 200L..260L),
                 night("b", 2, StageKind.ASLEEP to 0L..200L),
+                night("c", 3, StageKind.ASLEEP to 0L..100L, StageKind.AWAKE to 100L..130L, StageKind.ASLEEP to 130L..200L),
             ),
         )
         fun text(measure: Measure) = values.getValue(measure).toSortedMap().values.map { measure.text(it.value) }
-        assertEquals(listOf("00:00", "00:00", "23:30"), text(Measure.FELL_ASLEEP))
-        assertEquals(listOf("03:20", "04:20", "05:00"), text(Measure.WOKE_UP))
+        assertEquals(listOf("00:00", "00:00", "00:00", "23:30"), text(Measure.FELL_ASLEEP))
+        assertEquals(listOf("03:20", "03:20", "04:20", "05:00"), text(Measure.WOKE_UP))
         assertEquals("measured, and there was none", listOf("1 h 0 min", "0 min"), text(Measure.DEEP))
         assertEquals("the device does not know REM", emptyList<String>(), text(Measure.REM))
-        assertEquals(listOf("0 min", "20 min"), text(Measure.AWAKE))
+        assertEquals(listOf("30 min", "0 min", "20 min"), text(Measure.AWAKE))
     }
 
     @Test

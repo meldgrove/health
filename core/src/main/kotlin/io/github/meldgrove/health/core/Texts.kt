@@ -1,5 +1,7 @@
 package io.github.meldgrove.health.core
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -10,7 +12,10 @@ fun time(millis: Long): String {
     return if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
 }
 
-fun number(value: Double, digits: Int = 0): String = "%,.${digits}f".format(Locale.ENGLISH, value)
+/** Rounded as it is shown. */
+private fun decimal(value: Double, digits: Int): BigDecimal = BigDecimal.valueOf(value).setScale(digits, RoundingMode.HALF_UP)
+
+fun number(value: Double, digits: Int = 0): String = "%,.${digits}f".format(Locale.ENGLISH, decimal(value, digits))
 
 /** "+0.3", "−0.3" or "0.0". */
 private fun signed(value: Double, digits: Int): String {
@@ -49,7 +54,7 @@ enum class Measure(
     OXYGEN("Blood oxygen", Group.SLEEP, Metric.OXYGEN_SATURATION, Kind.NUMBER, " %", 1, "Lower", "Higher", optional = true),
 
     /** The difference from [againstUsual], not a temperature. */
-    SKIN("Skin temperature", Group.SLEEP, Metric.SKIN_TEMPERATURE, Kind.NUMBER, " °C", 1, "Lower", "Higher", optional = true),
+    SKIN("Skin temperature vs. usual", Group.SLEEP, Metric.SKIN_TEMPERATURE, Kind.NUMBER, " °C", 1, "Lower", "Higher", optional = true),
     HEART_RATE("Heart rate", Group.HEART, Metric.HEART_RATE, Kind.NUMBER, " bpm", 0, "Lower", "Higher"),
     RESTING("Resting heart rate", Group.HEART, Metric.RESTING_HEART_RATE, Kind.NUMBER, " bpm", 0, "Lower", "Higher", true),
     HRV("HRV (RMSSD)", Group.HEART, Metric.HRV, Kind.NUMBER, " ms", 0, "Lower", "Higher", true),
@@ -90,22 +95,28 @@ enum class Measure(
     fun short(value: Double): String = when {
         kind == Kind.TIME -> (value / MINUTE).roundToLong().let { "%d:%02d".format(Locale.ENGLISH, it / 60, it % 60) }
         kind == Kind.CLOCK -> onClock(value)
-        this == STEPS && rounded(value) >= 1000 -> number(value / 1000, 1) + "k"
+        inThousands(value) -> number(value / 1000, 1) + "k"
         else -> short(value, digits)
     }
 
     private fun short(value: Double, digits: Int) = if (this == SKIN) signed(value, digits) else number(value, digits)
 
+    private fun inThousands(value: Double) = this == STEPS && decimal(value, 0).toInt() >= 1000
+
     /** The smallest difference that can be seen in [short]. */
     internal fun unit(value: Double): Double = when {
         kind != Kind.NUMBER -> MINUTE.toDouble()
-        this == STEPS && value >= 1000 -> 100.0
+        inThousands(value) -> 100.0
         digits == 1 -> .1
         else -> 1.0
     }
 
     /** As it is shown, so that a value never differs from a range that looks the same. */
-    internal fun rounded(value: Double): Long = unit(value).let { (value / it).roundToLong() * (it * 10).roundToLong() }
+    internal fun rounded(value: Double): Double = when {
+        kind != Kind.NUMBER -> (value / MINUTE).roundToLong().toDouble()
+        inThousands(value) -> decimal(value / 1000, 1).toDouble() * 1000
+        else -> decimal(value, digits).toDouble()
+    }
 
     /** "6:51 to 7:42", or one value if both ends look the same. */
     fun range(usual: Usual): String = listOf(short(usual.low), short(usual.high)).distinct().joinToString(" to ")

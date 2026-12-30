@@ -83,7 +83,7 @@ fun Comparison(connection: Connection) = Column {
     val measure = connection.measure
     val sides = listOf(connection.first, connection.second)
     if (!connection.enough) {
-        Soft("Needs ${Connection.ENOUGH} days of each kind. So far: " + sides.joinToString { "${it.name.replaceFirstChar(Char::lowercase)} ${it.values.size}" } + ".")
+        Soft("Needs ${Connection.ENOUGH} days of each kind. So far: " + sides.joinToString { "${it.name.replaceFirstChar(Char::lowercase)} (${it.values.size})" } + ".")
         return@Column
     }
     val all = sides.flatMap { it.values }

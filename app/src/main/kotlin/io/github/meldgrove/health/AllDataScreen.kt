@@ -119,7 +119,7 @@ private fun Line(data: Snapshot, measure: Measure, period: Period?, onOpen: () -
         }
         else -> {
             value = measure.text(data.check.value(measure)!!)
-            below = if (measure == Measure.ACTIVITIES) data.activities.firstOrNull()?.session?.let { "${it.title} at ${clock(it.start, it.offset)}" } ?: "" else data.word(measure) ?: ""
+            below = if (measure == Measure.ACTIVITIES) data.activities.find { it.source == data.days.getValue(measure)[data.today]?.source }?.session?.let { "${it.title} at ${clock(it.start, it.offset)}" } ?: "" else data.word(measure) ?: ""
         }
     }
     val differs = period == null && data.differs(measure)

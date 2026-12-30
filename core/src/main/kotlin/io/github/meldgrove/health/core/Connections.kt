@@ -30,7 +30,7 @@ data class Connection(val measure: Measure, val first: Side, val second: Side) {
                 val sides = days.mapNotNull { day -> kind(day)?.let { side -> values[measure]?.get(day)?.let { side to it } } }.groupBy({ it.first }, { it.second })
                 return Connection(measure, Side(first, sides[true].orEmpty()), Side(second, sides[false].orEmpty()))
             }
-            fun middle(measure: Measure): Double? = median(days.mapNotNull { values[measure]?.get(it) })?.let { (it / QUARTER).roundToLong() * QUARTER }
+            fun middle(measure: Measure): Double? = median(days.mapNotNull { values[measure]?.get(it) })?.let { (it / MINUTE).roundToLong() * MINUTE.toDouble() }
 
             val asleep = middle(Measure.FELL_ASLEEP)
             val length = middle(Measure.SLEEP)
@@ -38,16 +38,14 @@ data class Connection(val measure: Measure, val first: Side, val second: Side) {
                 split(Measure.SLEEP, { values[Measure.ACTIVITIES].orEmpty().containsKey(it.minusDays(1)) }, "Nights after an activity", "Other nights"),
                 split(
                     Measure.HRV, { day -> asleep?.let { limit -> values[Measure.FELL_ASLEEP]?.get(day)?.let { it >= limit } } },
-                    "Asleep from ${Measure.FELL_ASLEEP.text(asleep ?: 0.0)} on", "Asleep earlier",
+                    asleep?.let { "Asleep from ${Measure.FELL_ASLEEP.text(it)} on" } ?: "Asleep later", "Asleep earlier",
                 ),
                 split(
                     Measure.RESTING, { day -> length?.let { limit -> values[Measure.SLEEP]?.get(day)?.let { it < limit } } },
-                    "Nights under ${Measure.SLEEP.text(length ?: 0.0)}", "Longer nights",
+                    length?.let { "Nights under ${Measure.SLEEP.text(it)}" } ?: "Shorter nights", "Longer nights",
                 ),
             )
         }
-
-        private const val QUARTER = 15.0 * MINUTE
     }
 }
 

@@ -101,13 +101,13 @@ data class Night(val source: String, val start: Long, val end: Long, val offset:
 /**
  * The values of each night: sleep, its times and its stages. A stage counts only
  * if the source has ever reported it: a device that does not know REM did not
- * measure 0 minutes of it.
+ * measure 0 minutes of it. What it did report always counts.
  */
 fun nightValues(nights: Map<LocalDate, Night>): Map<Measure, Map<LocalDate, DayValue>> {
     val known = nights.values.groupBy { it.source }.mapValues { (_, own) -> own.flatMapTo(mutableSetOf()) { night -> night.stages.map { it.kind } } }
     fun of(value: (Night) -> Long?) = nights.entries.mapNotNull { (day, night) -> value(night)?.let { day to DayValue(day, night.source, it.toDouble()) } }.toMap()
     fun Night.clock(time: Long) = time + offset * 1000L - day.toEpochDay() * 24 * HOUR
-    fun stage(kind: StageKind) = of { night -> if (night.staged && kind in known.getValue(night.source)) night.total(kind) else null }
+    fun stage(kind: StageKind) = of { night -> if (night.stages.any { it.kind == kind } || night.staged && kind in known.getValue(night.source)) night.total(kind) else null }
     return mapOf(
         Measure.SLEEP to of { it.asleep },
         Measure.FELL_ASLEEP to of { it.clock(it.fellAsleep) },
