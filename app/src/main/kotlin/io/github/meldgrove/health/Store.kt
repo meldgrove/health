@@ -200,7 +200,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         arrayOf<Any?>(path, progress.token, progress.readAt, if (progress.history) 1 else 0, progress.error),
     )
 
-    /** One value per day and source: steps added up, HRV and breathing averaged, otherwise the last value of the day. */
+    /** One value per day and source: steps added up, HRV averaged, otherwise the last value of the day. */
     fun days(metric: Metric, since: Long): List<DayValue> {
         val value = when (metric) {
             Metric.STEPS -> "sum(value)"
@@ -216,11 +216,11 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         ) { DayValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getDouble(2)) }
     }
 
-    /** The average during each night, per source. For what is measured all day, but only tells something at rest. */
+    /** The average during each night without the time between two sessions, per source. For what is measured all day, but only tells something at rest. */
     fun asleep(metric: Metric, nights: Collection<Night>): List<DayValue> {
         if (nights.isEmpty()) return emptyList()
-        val times = nights.joinToString { "(${it.day.toEpochDay()}, ${it.start}, ${it.end})" }
-        // CROSS JOIN keeps SQLite to this order: one look into the index per night.
+        val times = nights.flatMap { night -> night.sessions.map { "(${night.day.toEpochDay()}, ${it.start}, ${it.end})" } }.joinToString()
+        // CROSS JOIN keeps SQLite to this order: one look into the index per session.
         return readableDatabase.rows(
             "WITH night (day, first, last) AS (VALUES $times) SELECT day, name, avg(value) FROM night " +
                 "CROSS JOIN sample ON type = ? AND start BETWEEN first AND last $FROM_SOURCE GROUP BY day, source",
@@ -401,7 +401,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         const val SHOWN = "name NOT LIKE '%$ASIDE%'"
         const val FROM_SOURCE = "JOIN source ON source.id = source AND $SHOWN"
         val BODY = listOf(Metric.WEIGHT, Metric.BODY_FAT, Metric.MUSCLE)
-        val AT_NIGHT = setOf(Metric.HRV, Metric.HRV_SDNN, Metric.RESPIRATORY_RATE)
+        val AT_NIGHT = setOf(Metric.HRV, Metric.HRV_SDNN)
 
         /** Measured over a stretch of time, not at one moment. */
         val STRETCHES = listOf(Metric.STEPS, Metric.DISTANCE, Metric.ELEVATION_GAINED, Metric.ACTIVE_CALORIES, Metric.TOTAL_CALORIES)

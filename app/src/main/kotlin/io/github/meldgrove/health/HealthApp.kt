@@ -143,6 +143,7 @@ class HealthApp : Application() {
             when (measure) {
                 Measure.SLEEP -> nights.mapValues { (day, night) -> DayValue(day, night.source, night.asleep.toDouble()) }
                 Measure.MINDFULNESS -> pickSource(timePerDay(store.sessions(SessionType.MINDFULNESS, since)))
+                Measure.BREATHING -> pickSource(store.asleep(Metric.RESPIRATORY_RATE, nights.values))
                 Measure.OXYGEN -> pickSource(store.asleep(Metric.OXYGEN_SATURATION, nights.values))
                 Measure.SKIN -> pickSource(againstUsual(store.asleep(Metric.SKIN_TEMPERATURE, nights.values)))
                 else -> pickSource(store.days(measure.metric!!, since))

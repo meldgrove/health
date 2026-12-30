@@ -221,9 +221,9 @@ class StoreTest {
     }
 
     @Test
-    fun `only readings during the night count as asleep`() {
-        val night = Night.of(listOf("a" to Session(SessionType.SLEEP, 23 * HOUR, 31 * HOUR, 0)))
-        store.put(listOf(Record("a", "1", listOf(one(Metric.SKIN_TEMPERATURE, 22 * HOUR, 30.0), one(Metric.SKIN_TEMPERATURE, 24 * HOUR, 34.0), one(Metric.SKIN_TEMPERATURE, 31 * HOUR, 35.0)))))
+    fun `only readings during sleep count, not those while up between two sessions`() {
+        val night = Night.of(listOf("a" to Session(SessionType.SLEEP, 23 * HOUR, 27 * HOUR, 0), "a" to Session(SessionType.SLEEP, 28 * HOUR, 31 * HOUR, 0)))
+        store.put(listOf(Record("a", "1", listOf(one(Metric.SKIN_TEMPERATURE, 22 * HOUR, 30.0), one(Metric.SKIN_TEMPERATURE, 24 * HOUR, 34.0), one(Metric.SKIN_TEMPERATURE, 27 * HOUR + MINUTE, 20.0), one(Metric.SKIN_TEMPERATURE, 31 * HOUR, 35.0)))))
         assertEquals(listOf(1L to 34.5), store.asleep(Metric.SKIN_TEMPERATURE, night.values).map { it.day.toEpochDay() to it.value })
         assertEquals(emptyList<Any>(), store.asleep(Metric.OXYGEN_SATURATION, night.values))
     }

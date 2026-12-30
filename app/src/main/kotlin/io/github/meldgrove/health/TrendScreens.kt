@@ -124,7 +124,7 @@ private fun moment(point: Trend.Point) = (if (point.from == point.to) "" else "w
 /** What the name alone does not tell. */
 private fun explanation(measure: Measure): String? = when (measure) {
     Measure.HRV_SDNN -> "Calculated in another way than RMSSD. The two can't be compared."
-    Measure.OXYGEN -> "The average during sleep."
+    Measure.BREATHING, Measure.OXYGEN -> "The average during sleep."
     Measure.SKIN -> "Calculated: the average during sleep minus your usual one."
     Measure.VO2_MAX -> "Most devices estimate it from pulse and pace."
     else -> null

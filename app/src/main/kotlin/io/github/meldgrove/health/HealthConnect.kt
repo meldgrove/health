@@ -225,7 +225,10 @@ class HealthConnect(private val context: Context, private val store: Store) {
             return Record(source, record.metadata.id, samples.filter { it.value > 0 || it.metric in ZERO_COUNTS }, listOfNotNull(session))
         }
 
-        /** Standing still is a value. For everything else, zero means "not measured". */
+        /**
+         * Standing still is a value. For everything else, zero means "not measured", and
+         * for cadence a break, which its average leaves out as sports devices do.
+         */
         private val ZERO_COUNTS = setOf(Metric.SPEED, Metric.POWER, Metric.SPORT)
 
         private fun IntervalRecord.whole(metric: Metric, value: Double) =
