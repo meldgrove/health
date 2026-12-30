@@ -53,8 +53,9 @@ class HealthConnect(private val context: Context, private val store: Store) {
             val before = store.progress(type.name)
             val history = allowed(HISTORY)
             try {
-                val token = before?.token
-                val next = if (token == null || (history && !before.history)) readAll(manager, type) else readChanges(manager, type, token)
+                // Changes first, even if everything is read again: only they tell what was deleted.
+                var next = before?.token?.let { readChanges(manager, type, it) }
+                if (next == null || (history && before?.history != true)) next = readAll(manager, type)
                 store.save(type.name, Progress(next, System.currentTimeMillis(), history, null))
             } catch (e: HealthConnectException) {
                 store.save(type.name, Progress(before?.token, System.currentTimeMillis(), before?.history ?: false, reason(e)))

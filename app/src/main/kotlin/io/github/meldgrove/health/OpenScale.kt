@@ -40,13 +40,12 @@ class OpenScale(private val context: Context, private val store: Store) {
         val error = try {
             people = query("users") { Person(getLong(column("_ID")), getString(column("username"))) }
             val before = store.person()
-            // Who that is now: after openScale was reset, the numbers start again, and the name says more.
-            val same = people.find { it == before } ?: people.find { it.name == before?.name } ?: people.find { it.id == before?.id }
+            val same = before?.among(people)
             val chosen = same.takeIf { person == before?.id } ?: people.find { it.id == person } ?: same ?: people.firstOrNull()
             if (chosen != null) {
                 val measurements = query("measurements/${chosen.id}") { measurement() }
                 person = chosen.id
-                store.setPerson(chosen, same = before == null || chosen == same)
+                store.setPerson(chosen, people)
                 store.put(measurements)
             }
             null

@@ -121,20 +121,26 @@ class StoreTest {
     fun `another person's measurements are put aside and come back`() {
         fun weigh(time: Int, value: Double) = store.put(listOf(Record(OPEN_SCALE, "$time", listOf(one(Metric.WEIGHT, time * HOUR, value)))))
         fun shown() = store.days(Metric.WEIGHT, 0).map { it.value }
+        val ada = Person(1, "Ada B")
+        val ben = Person(2, "Ben")
         assertNull(store.person())
-        store.setPerson(Person(1, "Ada B"), same = true)
-        assertEquals(Person(1, "Ada B"), store.person())
+        store.setPerson(ada, listOf(ada, ben))
+        assertEquals(ada, store.person())
         weigh(1, 60.0)
-        store.setPerson(Person(2, "Ben"), same = false)
+        store.setPerson(ben, listOf(ada, ben))
         assertEquals(emptyList<Double>(), shown())
         assertEquals(emptyList<Delivered>(), store.delivered(Metric.WEIGHT))
         weigh(1, 80.0)
-        store.setPerson(Person(1, "Ada B"), same = false)
+        store.setPerson(ada, listOf(ada, ben))
         assertEquals(listOf(60.0), shown())
-        // Created again after openScale was reset.
-        store.setPerson(Person(5, "Ada B"), same = true)
+
+        // openScale was reset, and the two were created again the other way round.
+        val now = listOf(Person(1, "Ben"), Person(2, "Ada B"))
+        store.setPerson(now[1], now)
         assertEquals(listOf(60.0), shown())
-        store.setPerson(Person(2, "Ben"), same = false)
+        store.setPerson(now[0], now)
+        assertEquals(listOf(80.0), shown())
+        store.setPerson(Person(1, "Benjamin"), listOf(Person(1, "Benjamin"), now[1]))
         assertEquals(listOf(80.0), shown())
     }
 
@@ -146,7 +152,7 @@ class StoreTest {
         old.version = 1
         old.close()
         Store(context, "old.db").use { store ->
-            assertNull("everything is read once more", store.progress("WEIGHT"))
+            assertEquals("everything is read once more, after the changes", Progress("token", 5, false, null), store.progress("WEIGHT"))
             store.put(listOf(Record(OPEN_SCALE, "$HOUR", listOf(one(Metric.WEIGHT, HOUR, 76.0)))))
             store.gone(listOf("uuid"))
             assertEquals(mapOf(OPEN_SCALE to 76.0, "other" to 80.0), store.days(Metric.WEIGHT, 0).associate { it.source to it.value })

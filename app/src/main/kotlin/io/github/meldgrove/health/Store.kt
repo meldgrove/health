@@ -27,7 +27,10 @@ data class Delivered(val source: String, val count: Int, val newest: Long)
 data class Measurement(val source: String, val time: Long, val offset: Int, val values: Map<Metric, Double>)
 
 /** A person in openScale. */
-data class Person(val id: Long, val name: String)
+data class Person(val id: Long, val name: String) {
+    /** Who this is in openScale now. After a reset the numbers start again, so the name says more. */
+    fun among(people: List<Person>): Person? = people.find { it == this } ?: people.find { it.name == name } ?: people.find { it.id == id }
+}
 
 /** The database. How and why: docs/storage.md. A null [name] keeps it in memory, for tests. */
 class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(context, name, null, 2) {
@@ -46,8 +49,9 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
                 "WHERE source = (SELECT id FROM source WHERE name = ?)",
             arrayOf(OPEN_SCALE),
         )
-        // Version 1 lost records that were deleted and written again. Everything is read once more.
-        db.execSQL("DELETE FROM progress")
+        // Version 1 lost records that were deleted and written again. As if access to
+        // past data were new, everything is read once more.
+        db.execSQL("UPDATE progress SET history = 0")
     }
 
     /**
@@ -91,8 +95,8 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     fun delete(source: String, sessions: List<Session>) = inTransaction { db ->
         for (it in sessions) db.forget(
             db.rows(
-                "SELECT record FROM session JOIN source ON source.id = source WHERE name = ? AND type = ? AND start = ? AND end = ?",
-                source, it.type.id, it.start, it.end,
+                "SELECT record FROM session JOIN source ON source.id = source WHERE name = ? AND type = ? AND start = ? AND end = ? AND title = ?",
+                source, it.type.id, it.start, it.end, it.title,
             ) { getLong(0) },
         )
     }
@@ -115,24 +119,30 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         .groupBy({ it.first }, { it.second }).map { (key, values) -> Measurement(key.first, key.second, key.third, values.toMap()) }
 
     /** Whose measurements openScale's are. Null before the first reading. */
-    fun person(): Person? = readableDatabase.rows("SELECT person FROM source WHERE name = ? AND person IS NOT NULL", OPEN_SCALE) { getString(0) }
-        .firstOrNull()?.let { Person(it.substringBefore(' ').toLong(), it.substringAfter(' ')) }
+    fun person(): Person? = people("name = '$OPEN_SCALE'").firstOrNull()
+
+    private fun people(where: String): List<Person> = readableDatabase.rows("SELECT person FROM source WHERE person IS NOT NULL AND $where") {
+        Person(getString(0).substringBefore(' ').toLong(), getString(0).substringAfter(' '))
+    }
 
     /**
-     * From now on openScale's measurements are those of [person]. If [same],
-     * this is who it was before, renamed or created again. Otherwise the
-     * measurements until now are put aside under another source name, which no
-     * screen shows, until that person is chosen again.
+     * From now on openScale's measurements are those of [person], one of the
+     * [people] there. If it was somebody else before, the measurements until now
+     * are put aside under another source name, which no screen shows, until that
+     * person is chosen again.
      */
-    fun setPerson(person: Person, same: Boolean) = inTransaction { db ->
-        val key = "${person.id} ${person.name}"
-        if (!same) {
-            db.execSQL("UPDATE source SET name = name || '$ASIDE' || person WHERE name = ?", arrayOf(OPEN_SCALE))
-            db.execSQL("UPDATE source SET name = ? WHERE name = ?", arrayOf(OPEN_SCALE, "$OPEN_SCALE$ASIDE$key"))
+    fun setPerson(person: Person, people: List<Person>) = inTransaction { db ->
+        val before = person()
+        if (before != null && before.among(people) != person) {
+            val back = people("name != '$OPEN_SCALE'").filter { it.among(people) == person }.let { all -> all.find { it == person } ?: all.firstOrNull() }
+            db.execSQL("UPDATE source SET name = ? WHERE name = ?", arrayOf(aside(before), OPEN_SCALE))
+            if (back != null) db.execSQL("UPDATE source SET name = ? WHERE name = ?", arrayOf(OPEN_SCALE, aside(back)))
         }
         db.execSQL("INSERT OR IGNORE INTO source (name) VALUES (?)", arrayOf(OPEN_SCALE))
-        db.execSQL("UPDATE source SET person = ? WHERE name = ?", arrayOf(key, OPEN_SCALE))
+        db.execSQL("UPDATE source SET person = ? WHERE name = ?", arrayOf("${person.id} ${person.name}", OPEN_SCALE))
     }
+
+    private fun aside(person: Person) = "$OPEN_SCALE$ASIDE${person.id} ${person.name}"
 
     fun progress(path: String): Progress? =
         readableDatabase.rows("SELECT token, read_at, history, error FROM progress WHERE path = ?", path) {
@@ -203,8 +213,8 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
      */
     private fun SQLiteDatabase.overlapping(record: Long, state: Int): List<Long> = listOf(
         "session" to "",
-        // The lower limit lets the index help. No app counts steps over more than a day at once.
-        "sample" to "AND mine.type = ${Metric.STEPS.id} AND other.start > mine.start - ${24 * HOUR}",
+        // Without the lower limit, each record would be compared with all older ones. A calendar day can have 25 hours.
+        "sample" to "AND mine.type = ${Metric.STEPS.id} AND other.start > mine.start - ${48 * HOUR}",
     ).flatMap { (table, limit) ->
         rows(
             "SELECT DISTINCT other.record FROM $table mine JOIN $table other ON other.type = mine.type AND other.source = mine.source " +
