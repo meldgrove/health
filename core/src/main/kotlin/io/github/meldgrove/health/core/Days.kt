@@ -59,8 +59,15 @@ data class Night(val source: String, val start: Long, val end: Long, val offset:
     /** The day it ends. */
     val day: LocalDate get() = dayOf(end, offset)
 
+    /** Whether the source tells how deep the sleep was. */
+    val staged: Boolean get() = stages.any { it.kind != StageKind.ASLEEP && it.kind != StageKind.AWAKE }
+
     /** Without time awake; the time between two sessions is no sleep either. */
     val asleep: Long get() = sessions.sumOf { it.end - it.start } - total(StageKind.AWAKE)
+
+    /** Some sources let a night begin before sleep and end after it. */
+    val fellAsleep: Long get() = stages.firstOrNull { it.kind != StageKind.AWAKE }?.start ?: start
+    val wokeUp: Long get() = stages.lastOrNull { it.kind != StageKind.AWAKE }?.end ?: end
 
     fun total(kind: StageKind): Long = stages.filter { it.kind == kind }.sumOf { it.length }
 
@@ -91,6 +98,24 @@ data class Night(val source: String, val start: Long, val end: Long, val offset:
     }
 }
 
+/**
+ * The values of each night: sleep, its times and its stages. A stage counts only
+ * if the source has ever reported it: a device that does not know REM did not
+ * measure 0 minutes of it. What it did report always counts.
+ */
+fun nightValues(nights: Map<LocalDate, Night>): Map<Measure, Map<LocalDate, DayValue>> {
+    val known = nights.values.groupBy { it.source }.mapValues { (_, own) -> own.flatMapTo(mutableSetOf()) { night -> night.stages.map { it.kind } } }
+    fun of(value: (Night) -> Long?) = nights.entries.mapNotNull { (day, night) -> value(night)?.let { day to DayValue(day, night.source, it.toDouble()) } }.toMap()
+    fun Night.clock(time: Long) = time + offset * 1000L - day.toEpochDay() * 24 * HOUR
+    fun stage(kind: StageKind) = of { night -> if (night.stages.any { it.kind == kind } || night.staged && kind in known.getValue(night.source)) night.total(kind) else null }
+    return mapOf(
+        Measure.SLEEP to of { it.asleep },
+        Measure.FELL_ASLEEP to of { it.clock(it.fellAsleep) },
+        Measure.WOKE_UP to of { it.clock(it.wokeUp) },
+        Measure.DEEP to stage(StageKind.DEEP), Measure.REM to stage(StageKind.REM), Measure.LIGHT to stage(StageKind.LIGHT), Measure.AWAKE to stage(StageKind.AWAKE),
+    )
+}
+
 /** What is usual: the middle 70 percent of the last [DAYS] days. Null with fewer than [ENOUGH] values. */
 data class Usual(val low: Double, val high: Double, val min: Double, val max: Double) {
     companion object {
@@ -99,7 +124,7 @@ data class Usual(val low: Double, val high: Double, val min: Double, val max: Do
 
         /** [today] itself does not count, or it would be compared with itself. */
         fun of(values: Map<LocalDate, Double>, today: LocalDate): Usual? {
-            val sorted = values.filterKeys { it < today && it >= today.minusDays(DAYS) }.values.sorted()
+            val sorted = (1..DAYS).mapNotNull { values[today.minusDays(it)] }.sorted()
             if (sorted.size < ENOUGH) return null
             fun at(share: Double) = sorted[((sorted.size - 1) * share).toInt()]
             return Usual(at(.15), at(.85), sorted.first(), sorted.last())
@@ -110,12 +135,13 @@ data class Usual(val low: Double, val high: Double, val min: Double, val max: Do
 enum class Period(val title: String, val days: Int, val step: Int, val before: String) {
     MONTH("4 weeks", 28, 1, "4 weeks before"),
     QUARTER("3 months", 91, 1, "3 months before"),
-    YEAR("1 year", 364, 7, "year before"),
+    YEAR("Year", 364, 7, "year before"),
 }
 
 /** The values of a period from old to new, a year as weekly averages. Null where there is no value. */
 data class Trend(val points: List<Point>, val average: Double?, val change: Double?) {
-    data class Point(val from: LocalDate, val to: LocalDate, val value: Double?)
+    /** [usual]: what was usual on that day, not what is usual now. */
+    data class Point(val from: LocalDate, val to: LocalDate, val value: Double?, val usual: Usual?)
 
     companion object {
         /** With [running], a sum that still grows, such as steps, today is shown but not averaged. */
@@ -124,7 +150,7 @@ data class Trend(val points: List<Point>, val average: Double?, val change: Doub
             val points = (period.days / period.step - 1 downTo 0).map { i ->
                 val to = today.minusDays(i.toLong() * period.step)
                 val from = to.minusDays(period.step - 1L)
-                Point(from, to, average(if (from == to) values else whole, from, to))
+                Point(from, to, average(if (from == to) values else whole, from, to), Usual.of(values, to))
             }
             val start = points.first().from
             val now = average(whole, start, today)

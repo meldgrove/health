@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="icon_tile">#3D3D3D</color>
-    <color name="ground">#F0F3F8</color>
+    <color name="ground">#F2F1EE</color>
     <style name="App" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>

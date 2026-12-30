@@ -15,6 +15,7 @@ import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
 import io.github.meldgrove.health.core.Sheet
+import io.github.meldgrove.health.core.SlotValue
 import io.github.meldgrove.health.core.Workout
 import io.github.meldgrove.health.core.decodeStages
 import io.github.meldgrove.health.core.encode
@@ -247,6 +248,24 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         ) { Metric.entries.first { it.id == getInt(0) }.let { it to Sample(it, getLong(1), getLong(2), getInt(3), getDouble(4)) } }
             .groupBy({ it.first }, { it.second }),
     )
+
+    /** Every record of steps since a time, with its source. */
+    fun steps(since: Long): List<Pair<String, Sample>> = readableDatabase.rows(
+        "SELECT name, start, end, offset_s, value FROM sample $FROM_SOURCE WHERE type = ? AND start >= ?", Metric.STEPS.id, since,
+    ) { getString(0) to Sample(Metric.STEPS, getLong(1), getLong(2), getInt(3), getDouble(4)) }
+
+    /** Up to when a source has delivered steps or heart rate since a time. A device measures its heart rate even while nobody walks. */
+    fun until(source: String, since: Long): Long? = readableDatabase.rows(
+        "SELECT max(end) FROM sample JOIN source ON source.id = source WHERE type IN (${Metric.STEPS.id}, ${Metric.HEART_RATE.id}) AND start >= ? AND name = ?",
+        since, source,
+    ) { if (isNull(0)) null else getLong(0) }.single()
+
+    /** The average heart rate in each stretch of so many [minutes] of a day. */
+    fun heartRateByTime(since: Long, minutes: Int): List<SlotValue> = readableDatabase.rows(
+        "SELECT (start / 1000 + offset_s) / 86400 AS day, name, (start / 1000 + offset_s) % 86400 / ${minutes * 60} AS slot, avg(value) " +
+            "FROM sample $FROM_SOURCE WHERE type = ? AND start >= ? GROUP BY day, source, slot",
+        Metric.HEART_RATE.id, since,
+    ) { SlotValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getInt(2), getDouble(3)) }
 
     /** Heart rate in a stretch of time, from one source. */
     fun heartRate(from: Long, to: Long): List<Sample> = readableDatabase.rows(

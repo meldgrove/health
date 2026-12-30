@@ -12,6 +12,7 @@ import io.github.meldgrove.health.core.Record
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
+import io.github.meldgrove.health.core.SlotValue
 import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.Stage
 import io.github.meldgrove.health.core.StageKind
@@ -51,6 +52,22 @@ class StoreTest {
         store.put(listOf(beats("b", 5..14)))
         assertEquals(15, count(Metric.HEART_RATE))
         assertEquals((0..14).map { it * MINUTE }, store.heartRate(0, HOUR).map { it.start })
+    }
+
+    @Test
+    fun `the usual day is averaged per part of a day`() {
+        val offset = 3600
+        store.put(listOf(Record(GADGETBRIDGE, "a", listOf(0 to 50.0, 19 to 60.0, 20 to 90.0).map { (m, v) -> Sample(Metric.HEART_RATE, 24 * HOUR + m * MINUTE, 24 * HOUR + m * MINUTE, offset, v) })))
+        val day = LocalDate.of(1970, 1, 2)
+        assertEquals(listOf(SlotValue(day, GADGETBRIDGE, 3, 55.0), SlotValue(day, GADGETBRIDGE, 4, 90.0)), store.heartRateByTime(0, 20).sortedBy { it.slot })
+    }
+
+    @Test
+    fun `steps count up to where their source has delivered`() {
+        store.put(listOf(steps("s", HOUR, 2 * HOUR, 100.0), beats("b", 200..210, "a"), beats("c", 300..310, "other")))
+        assertEquals(210 * MINUTE, store.until("a", 0))
+        assertNull(store.until("a", 24 * HOUR))
+        assertEquals(listOf("a" to 100.0), store.steps(0).map { (source, it) -> source to it.value })
     }
 
     private fun session(type: SessionType, id: String, start: Long, end: Long) = Record(GADGETBRIDGE, id, sessions = listOf(Session(type, start, end, 0)))
