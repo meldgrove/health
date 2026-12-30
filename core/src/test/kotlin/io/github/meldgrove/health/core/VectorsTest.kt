@@ -48,6 +48,15 @@ class VectorsTest {
     }
 
     @Test
+    fun types() {
+        val file = Json.parseToJsonElement(File(folder, "types.json").readText()).jsonObject
+        check("types.json", file, obj(
+            "samples" to JsonArray(Metric.entries.map { JsonPrimitive(Sheet.typeOf(it)) }),
+            "sessions" to JsonArray(SessionType.entries.map { JsonPrimitive(Sheet.typeOf(it)) }),
+        ))
+    }
+
+    @Test
     fun numbers() {
         val file = Json.parseToJsonElement(File(folder, "numbers.json").readText()).jsonObject
         val sources = file["sources"]!!.jsonObject["given"]!!.jsonArray

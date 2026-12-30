@@ -30,7 +30,9 @@ A **sheet** holds all values of one type from one source that start on one day (
 It replaces the earlier sheet of that day; an empty one means that the values were
 deleted. So nothing has to arrive in order or only once.
 
-The server gets what the screens of the app can show. What its source has deleted but
+The server gets what the screens of the app can show. The dashboard does not show
+all of it yet: breathing, blood oxygen, skin temperature, VO₂ max, blood pressure,
+mindfulness and workout details are only stored. What its source has deleted but
 the app keeps is sent; what is deleted in the app also goes from the server. If
 another person is chosen in openScale, their values replace the ones before, and those
 put aside stay on the phone only.
@@ -43,8 +45,8 @@ A **package** holds many sheets as JSON:
   {"type":"sleep","source":"example","day":20833,"rows":[[1800000000000,1800003600000,3600,"","L0-1800,D1800-3600"]]}]}
 ```
 
-- A row is start, end, offset from UTC in seconds, then the value; for sleep and
-  activities the title and the stages (seconds since the start).
+- A row is start, end, offset from UTC in seconds, then the value; for sleep,
+  activities and mindfulness the title and the stages (seconds since the start).
 - `number` always grows. The server ignores a sheet with a lower number than the one
   it has, so an old package cannot bring back old values.
 - Encrypted: 12 bytes nonce, the encrypted text, 16 bytes tag; the additional data is
@@ -62,7 +64,8 @@ hash of what was sent, so values that were only read again are not sent again.
 - The mailbox holds up to 5000 packages or 500 MB. If the server is off for longer,
   the phone waits and says so.
 - A package the server cannot read goes to its folder `unreadable` and is tried again
-  after a restart, because an update may help.
+  after a restart, because an update may help. So update the server before the app: it
+  refuses packages with types it does not know (`vectors/types.json`).
 
 ## What others can see
 

@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, wr
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { hash, newKey, open, readToken, seal, writeToken } from "../crypto.mjs"
-import { Store } from "../store.mjs"
+import { SAMPLES, SESSIONS, Store } from "../store.mjs"
 import { createWeb } from "../web.mjs"
 import * as Numbers from "../public/numbers.mjs"
 import { packages } from "./sample.mjs"
@@ -67,6 +67,15 @@ test("an old package that comes late or twice changes nothing", () => {
   send(store, 5, weight([1000, 1000, 0, 99]))
   assert.deepEqual(store.days("weight"), [[0, 75, "scale"]])
   assert.equal(store.meta("number"), 5)
+})
+
+test("takes every type the phone sends", () => {
+  const { samples, sessions } = vectors("types.json")
+  assert.deepEqual([SAMPLES, SESSIONS], [samples, sessions])
+  const store = newStore()
+  send(store, 1, ...samples.map((type) => ({ type, source: "a", day: 0, rows: [[1000, 1000, 0, 5]] })), ...sessions.map((type) => ({ type, source: "a", day: 0, rows: [[1000, 2000, 0, "", ""]] })))
+  for (const type of samples) assert.deepEqual(store.days(type), [[0, 5, "a"]])
+  for (const type of sessions) assert.equal(store.sessions(type).length, 1)
 })
 
 test("a package counts as a whole or not at all", () => {
