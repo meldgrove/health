@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "health-mailbox",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Off: the log would hold the times and addresses of the phone.
+  "observability": { "enabled": false },
+  "durable_objects": { "bindings": [{ "name": "MAILBOX", "class_name": "Mailbox" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Mailbox"] }],
+  // Hashes of the two tokens; server/health.mjs makes them.
+  "secrets": { "required": ["WRITE_HASH", "READ_HASH"] }
+}

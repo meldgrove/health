@@ -23,6 +23,10 @@ A SQLite database in the app's private storage. The code is
 | `sample` | one number at one time: steps, heart rate, resting heart rate, HRV, weight, body fat, muscle |
 | `session` | something with a beginning and an end: sleep with its stages, or an activity |
 | `progress` | where reading goes on for one type, and what went wrong last time |
+| `waiting` | a day of one type and source that changed since it was last sent; triggers fill it |
+| `sent` | a hash of what was last sent for such a day |
+
+`waiting` and `sent` belong to the [encrypted copy](sync.md).
 
 - **Heart rate** is stored per reading, not per record. Gadgetbridge writes many
   readings into one record without a stable id. If it groups them differently next
@@ -53,5 +57,7 @@ by name.
 - **Health Connect:** everything once, then only changes, with one token per type.
   A token expires after 30 days without use; then everything is read again. The
   same happens when access to past data is allowed later.
+  In a list of changes, deletions come first: a record that was deleted and written
+  again under its id is in both lists.
 - **openScale:** reports no changes, so its list is read in full each time.
   What is missing from it stays here.

@@ -12,10 +12,13 @@ import io.github.meldgrove.health.core.Record
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
+import io.github.meldgrove.health.core.Sheet
 import io.github.meldgrove.health.core.decodeStages
 import io.github.meldgrove.health.core.encode
 import io.github.meldgrove.health.core.rank
+import java.security.MessageDigest
 import java.time.LocalDate
+import java.util.Base64
 
 /** Where reading one type continues. [history]: whether data older than 30 days was allowed. */
 data class Progress(val token: String?, val readAt: Long, val history: Boolean, val error: String?)
@@ -32,26 +35,54 @@ data class Person(val id: Long, val name: String) {
     fun among(people: List<Person>): Person? = people.find { it == this } ?: people.find { it.name == name } ?: people.find { it.id == id }
 }
 
+/** A sheet that may have to be sent. [mark] changes when something on it changes again. */
+class Waiting internal constructor(val sheet: Sheet, internal val mark: Long, internal val kind: Long, internal val type: Long)
+
 /** The database. How and why: docs/storage.md. A null [name] keeps it in memory, for tests. */
-class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(context, name, null, 2) {
+class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(context, name, null, 3) {
     init {
         setWriteAheadLoggingEnabled(true)
     }
 
-    override fun onCreate(db: SQLiteDatabase) = SCHEMA.split(";").map { it.trim() }.filter { it.isNotEmpty() }.forEach(db::execSQL)
+    override fun onCreate(db: SQLiteDatabase) {
+        db.run(SCHEMA)
+        db.prepareSending()
+    }
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
-        db.execSQL("ALTER TABLE record ADD COLUMN state INTEGER NOT NULL DEFAULT $LIVE")
-        db.execSQL("ALTER TABLE source ADD COLUMN person TEXT")
-        // openScale's records went by its own numbers, which start again when it is reset.
-        db.execSQL(
-            "UPDATE OR IGNORE record SET record_id = (SELECT start FROM sample WHERE record = record.id LIMIT 1) " +
-                "WHERE source = (SELECT id FROM source WHERE name = ?)",
-            arrayOf(OPEN_SCALE),
-        )
-        // Version 1 lost records that were deleted and written again. As if access to
-        // past data were new, everything is read once more.
-        db.execSQL("UPDATE progress SET history = 0")
+        if (old < 2) {
+            db.execSQL("ALTER TABLE record ADD COLUMN state INTEGER NOT NULL DEFAULT $LIVE")
+            db.execSQL("ALTER TABLE source ADD COLUMN person TEXT")
+            // openScale's records went by its own numbers, which start again when it is reset.
+            db.execSQL(
+                "UPDATE OR IGNORE record SET record_id = (SELECT start FROM sample WHERE record = record.id LIMIT 1) " +
+                    "WHERE source = (SELECT id FROM source WHERE name = ?)",
+                arrayOf(OPEN_SCALE),
+            )
+            // Version 1 lost records that were deleted and written again. As if access to
+            // past data were new, everything is read once more.
+            db.execSQL("UPDATE progress SET history = 0")
+        }
+        if (old < 3) db.prepareSending()
+    }
+
+    private fun SQLiteDatabase.run(statements: String) = statements.split(";").map { it.trim() }.filter { it.isNotEmpty() }.forEach(::execSQL)
+
+    /** Triggers, so no way of changing a value can be forgotten. */
+    private fun SQLiteDatabase.prepareSending() {
+        run(OUTGOING)
+        val insert = "INSERT OR REPLACE INTO waiting (kind, type, source, day)"
+        for ((table, kind) in TABLES) {
+            for ((event, row) in listOf("INSERT" to "new", "DELETE" to "old")) execSQL(
+                "CREATE TRIGGER ${table}_$event AFTER $event ON $table BEGIN " +
+                    "$insert SELECT $kind, $row.type, name, $row.start / $DAY FROM source WHERE id = $row.source AND $SHOWN; END",
+            )
+            // Another person: what was there under this name goes, and what gets it comes.
+            for (row in listOf("old", "new")) execSQL(
+                "CREATE TRIGGER source_${table}_$row AFTER UPDATE OF name ON source WHEN $row.$SHOWN BEGIN " +
+                    "$insert SELECT DISTINCT $kind, type, $row.name, start / $DAY FROM $table WHERE source = new.id; END",
+            )
+        }
     }
 
     /**
@@ -193,6 +224,68 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         "SELECT name, count(*), max(end) FROM $table $FROM_SOURCE WHERE type = ? GROUP BY source ORDER BY 3 DESC", type,
     ) { Delivered(getString(0), getInt(1), getLong(2)) }
 
+    /** Everything has to be sent, because the copy starts from nothing. */
+    fun sendAll() = inTransaction { db ->
+        db.execSQL("DELETE FROM sent")
+        for ((table, kind) in TABLES) db.execSQL("INSERT OR REPLACE INTO waiting (kind, type, source, day) SELECT DISTINCT $kind, type, name, start / $DAY FROM $table $FROM_SOURCE")
+    }
+
+    /**
+     * Sheets that differ from what was sent, the newest days first, until their
+     * text is about [length] characters long. What only looked changed, because
+     * the same values were stored again, leaves the list here.
+     */
+    fun waiting(length: Int): List<Waiting> {
+        val found = mutableListOf<Waiting>()
+        var size = 0
+        var after = Long.MAX_VALUE to Long.MAX_VALUE
+        while (size < length) {
+            val rows = readableDatabase.rows(
+                "SELECT mark, kind, type, day, source FROM waiting WHERE day < ? OR (day = ? AND mark < ?) ORDER BY day DESC, mark DESC LIMIT 50",
+                after.first, after.first, after.second,
+            ) { (0..3).map(::getLong) to getString(4) }
+            if (rows.isEmpty()) break
+            for ((numbers, source) in rows) {
+                if (size >= length) break
+                val (mark, kind, type, day) = numbers
+                after = day to mark
+                val waiting = Waiting(sheet(kind, type, source, day), mark, kind, type)
+                val text = waiting.sheet.json()
+                if (hashSent(waiting) == hash(text)) done(waiting) else {
+                    found += waiting
+                    size += text.length
+                }
+            }
+        }
+        return found
+    }
+
+    /** What the mailbox has taken. A sheet that changed meanwhile stays on the list. */
+    fun sent(sheets: List<Waiting>) = inTransaction { db ->
+        for (it in sheets) {
+            db.execSQL("INSERT OR REPLACE INTO sent VALUES (?, ?, ?, ?, ?)", arrayOf<Any>(it.kind, it.type, it.sheet.source, it.sheet.day, hash(it.sheet.json())))
+            done(it)
+        }
+    }
+
+    private fun done(it: Waiting) = writableDatabase.execSQL("DELETE FROM waiting WHERE mark = ?", arrayOf<Any>(it.mark))
+
+    private fun hashSent(it: Waiting): String? = readableDatabase.rows(
+        "SELECT hash FROM sent WHERE kind = ? AND type = ? AND source = ? AND day = ?", it.kind, it.type, it.sheet.source, it.sheet.day,
+    ) { getString(0) }.firstOrNull()
+
+    private fun hash(text: String): String = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
+
+    private fun sheet(kind: Long, type: Long, source: String, day: Long): Sheet {
+        val where = "WHERE type = ? AND start >= ? AND start < ? AND source = (SELECT id FROM source WHERE name = ?) ORDER BY start"
+        val values = arrayOf<Any>(type, day * DAY, (day + 1) * DAY, source)
+        return if (kind == 0L) Sheet(Sheet.typeOf(Metric.entries.first { it.id.toLong() == type }), source, day, readableDatabase.rows("SELECT start, end, offset_s, value FROM sample $where", *values) {
+            Sheet.Number(getLong(0), getLong(1), getInt(2), getDouble(3))
+        }) else Sheet(Sheet.typeOf(SessionType.entries.first { it.id.toLong() == type }), source, day, readableDatabase.rows("SELECT start, end, offset_s, title, stages FROM session $where", *values) {
+            Sheet.Stretch(getLong(0), getLong(1), getInt(2), getString(3), getString(4))
+        })
+    }
+
     private fun SQLiteDatabase.clear(record: Long) {
         execSQL("DELETE FROM sample WHERE record = ?", arrayOf<Any>(record))
         execSQL("DELETE FROM session WHERE record = ?", arrayOf<Any>(record))
@@ -261,8 +354,24 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
 
         /** Between openScale's name and a person put aside. No package name contains it. */
         const val ASIDE = "#"
-        const val FROM_SOURCE = "JOIN source ON source.id = source AND name NOT LIKE '%$ASIDE%'"
+        const val SHOWN = "name NOT LIKE '%$ASIDE%'"
+        const val FROM_SOURCE = "JOIN source ON source.id = source AND $SHOWN"
         val BODY = listOf(Metric.WEIGHT, Metric.BODY_FAT, Metric.MUSCLE).joinToString { "${it.id}" }
+
+        const val DAY = 24 * HOUR
+        val TABLES = listOf("sample" to 0, "session" to 1)
+
+        /** For the encrypted copy: days that changed, and a hash of what was sent. docs/sync.md. */
+        const val OUTGOING = """
+            CREATE TABLE waiting (
+              mark INTEGER PRIMARY KEY AUTOINCREMENT, kind INTEGER NOT NULL, type INTEGER NOT NULL, source TEXT NOT NULL, day INTEGER NOT NULL,
+              UNIQUE (kind, type, source, day)
+            );
+            CREATE TABLE sent (
+              kind INTEGER NOT NULL, type INTEGER NOT NULL, source TEXT NOT NULL, day INTEGER NOT NULL, hash TEXT NOT NULL,
+              PRIMARY KEY (kind, type, source, day)
+            ) WITHOUT ROWID
+        """
 
         const val SCHEMA = """
             CREATE TABLE source (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, person TEXT);

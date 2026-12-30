@@ -157,6 +157,9 @@ class StoreTest {
         old.version = 1
         old.close()
         Store(context, "old.db").use { store ->
+            assertEquals(emptyList<String>(), send(store))
+            store.sendAll()
+            assertEquals(2, send(store).size)
             assertEquals("everything is read once more, after the changes", Progress("token", 5, false, null), store.progress("WEIGHT"))
             store.put(listOf(Record(OPEN_SCALE, "$HOUR", listOf(one(Metric.WEIGHT, HOUR, 76.0)))))
             store.gone(listOf("uuid"))
@@ -214,6 +217,88 @@ class StoreTest {
         store.save("STEPS", progress.copy(token = null, error = "x"))
         store.save("STEPS", progress)
         assertEquals(progress, store.progress("STEPS"))
+    }
+
+    private fun weight(id: String, hour: Int, value: Double = 75.0) = Record("scale", id, listOf(one(Metric.WEIGHT, hour * HOUR, value)))
+
+    /** Sends all that waits and returns it as "type day rows". */
+    private fun send(store: Store = this.store): List<String> = store.waiting(1_000_000).also(store::sent).map { "${it.sheet.type} ${it.sheet.day} ${it.sheet.rows.size}" }
+
+    @Test
+    fun `changed days wait until they are sent, the newest first`() {
+        store.put(listOf(weight("a", 1), weight("b", 30), weight("c", 31), beats("d", 0..9)))
+        assertEquals(listOf("weight 1 2", "heart_rate 0 10", "weight 0 1"), send())
+        assertEquals(emptyList<String>(), send())
+        store.put(listOf(weight("c", 31, 74.0)))
+        assertEquals(listOf("weight 1 2"), send())
+    }
+
+    @Test
+    fun `the same values stored again are not sent again`() {
+        store.put(listOf(weight("a", 1), beats("b", 0..9)))
+        send()
+        store.put(listOf(weight("a", 1), beats("b", 0..9)))
+        store.gone(listOf("a"))
+        assertEquals(emptyList<String>(), send())
+    }
+
+    @Test
+    fun `a day without values is sent empty, and a moved value on both days`() {
+        store.put(listOf(weight("a", 1), weight("b", 30)))
+        send()
+        store.delete(store.measurements(LocalDate.ofEpochDay(0)).single())
+        assertEquals(listOf("weight 0 0"), send())
+        store.put(listOf(weight("b", 50)))
+        assertEquals(listOf("weight 2 1", "weight 1 0"), send())
+    }
+
+    @Test
+    fun `what changes while it is being sent stays on the list`() {
+        store.put(listOf(weight("a", 1)))
+        val sending = store.waiting(1_000_000)
+        store.put(listOf(weight("a", 1, 74.0)))
+        store.sent(sending)
+        assertEquals(listOf("weight 0 1"), send())
+    }
+
+    @Test
+    fun `packages stay small, and together hold everything`() {
+        store.put((0..199).map { weight("$it", it * 24) })
+        var packages = 0
+        val days = mutableSetOf<Long>()
+        while (true) {
+            val sheets = store.waiting(1000).ifEmpty { break }
+            packages++
+            days += sheets.map { it.sheet.day }
+            store.sent(sheets)
+        }
+        assertEquals((0L..199L).toSet(), days)
+        assertEquals(true, packages in 10..50)
+    }
+
+    @Test
+    fun `a new mailbox gets everything`() {
+        store.put(listOf(weight("a", 1), Record(GADGETBRIDGE, "n", sessions = listOf(Session(SessionType.SLEEP, 0, HOUR, 0)))))
+        send()
+        store.sendAll()
+        assertEquals(setOf("weight 0 1", "sleep 0 1"), send().toSet())
+    }
+
+    @Test
+    fun `another person's days replace the ones before, and those put aside are not sent`() {
+        fun weigh(hour: Int) = store.put(listOf(Record(OPEN_SCALE, "$hour", listOf(one(Metric.WEIGHT, hour * HOUR, 70.0)))))
+        val people = listOf(Person(1, "Ada"), Person(2, "Ben"))
+        store.setPerson(people[0], people)
+        weigh(1)
+        weigh(25)
+        send()
+        store.setPerson(people[1], people)
+        weigh(26)
+        assertEquals(listOf("weight 1 1", "weight 0 0"), send())
+        store.sendAll()
+        assertEquals(listOf("weight 1 1"), send())
+        store.setPerson(people[0], people)
+        assertEquals(listOf("weight 1 1", "weight 0 1"), send())
     }
 
     private companion object {

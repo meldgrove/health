@@ -139,6 +139,7 @@ class HealthConnect(private val context: Context, private val store: Store) {
     companion object {
         private const val NO_PAGE = -1L
         const val HISTORY = HealthPermissions.READ_HEALTH_DATA_HISTORY
+        const val BACKGROUND = HealthPermissions.READ_HEALTH_DATA_IN_BACKGROUND
 
         fun convert(record: PlatformRecord): Record? {
             val source = record.metadata.dataOrigin.packageName ?: return null

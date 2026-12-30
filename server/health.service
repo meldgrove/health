@@ -1,0 +1,16 @@
+[Unit]
+Description=Health: fetches the encrypted copy and serves the dashboard
+After=network-online.target
+
+[Service]
+# The folder with this repository, and the only Tailscale login that may look.
+WorkingDirectory=%h/.local/share/health-app/server
+EnvironmentFile=-%h/.config/health/env
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning health.mjs run
+Restart=on-failure
+RestartSec=30
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

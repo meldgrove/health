@@ -1,0 +1,100 @@
+package io.github.meldgrove.health.core
+
+import java.io.File
+import java.time.LocalDate
+import java.util.Base64
+import kotlin.math.roundToLong
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/**
+ * App and server have to agree on the encryption and on what the numbers mean.
+ * Both are tested against the files in vectors/. After a rule has changed,
+ * WRITE_VECTORS=1 ./gradlew :core:test writes the results of this side again.
+ */
+class VectorsTest {
+    private val folder = File(System.getProperty("vectors"))
+    private val write = System.getenv("WRITE_VECTORS") == "1"
+
+    private fun check(name: String, given: JsonObject, now: JsonObject) {
+        if (write) File(folder, name).writeText(PRETTY.encodeToString(JsonObject.serializer(), now) + "\n") else assertEquals(given, now)
+    }
+
+    @Test
+    fun sealed() {
+        val file = Json.parseToJsonElement(File(folder, "sealed.json").readText()).jsonObject
+        val box = Box(file.text("key"))
+        // Compression may differ between versions of Java, so the zipped bytes are given.
+        val zipped = Base64.getDecoder().decode(file.text("zipped"))
+        val fromPhone = Base64.getEncoder().encodeToString(box.encrypt(Box.pad(zipped), ByteArray(12) { it.toByte() }))
+        check("sealed.json", file, JsonObject(file + mapOf("writeToken" to JsonPrimitive(box.writeToken), "fromPhone" to JsonPrimitive(fromPhone))))
+        assertEquals(file.text("text"), box.open(Base64.getDecoder().decode(fromPhone)))
+        assertEquals("ä".repeat(9000), box.open(box.seal("ä".repeat(9000))))
+        assertNull(Box("A".repeat(43)).open(box.seal("x")))
+    }
+
+    @Test
+    fun numbers() {
+        val file = Json.parseToJsonElement(File(folder, "numbers.json").readText()).jsonObject
+        val sources = file["sources"]!!.jsonObject["given"]!!.jsonArray
+        val sessions = file["nights"]!!.jsonObject["sessions"]!!.jsonArray
+        val nights = Night.of(sessions.map { it.jsonObject }.map {
+            val start = it.number("start")
+            it.text("source") to Session(SessionType.SLEEP, start, it.number("end"), it.number("offset").toInt(), stages = decodeStages(it.text("stages"), start))
+        })
+        val usual = file["usual"]!!.jsonObject
+        val values = usual["values"]!!.jsonArray.associate { it.jsonArray.let { (day, value) -> LocalDate.ofEpochDay(day.jsonPrimitive.long) to value.jsonPrimitive.content.toDouble() } }
+        val today = LocalDate.ofEpochDay(usual.number("today"))
+        check("numbers.json", file, buildJsonObject {
+            put("sources", obj("given" to sources, "sorted" to JsonArray(sources.sortedBy { rank(it.jsonPrimitive.content) })))
+            put("nights", obj("sessions" to sessions, "expected" to JsonArray(nights.values.sortedBy { it.day }.map {
+                obj(
+                    "day" to JsonPrimitive(it.day.toEpochDay()), "source" to JsonPrimitive(it.source), "start" to JsonPrimitive(it.start), "end" to JsonPrimitive(it.end),
+                    "asleep" to JsonPrimitive(it.asleep), "deep" to JsonPrimitive(it.total(StageKind.DEEP)), "awake" to JsonPrimitive(it.total(StageKind.AWAKE)),
+                )
+            })))
+            put("usual", JsonObject(usual + ("expected" to Usual.of(values, today)!!.let { obj("low" to num(it.low), "high" to num(it.high), "min" to num(it.min), "max" to num(it.max)) })))
+            put("trends", buildJsonArray {
+                for (it in file["trends"]!!.jsonArray.map { it.jsonObject }) {
+                    val trend = Trend.of(values, Period.valueOf(it.text("period").uppercase()), today, it["running"]!!.jsonPrimitive.boolean)
+                    add(obj("period" to it["period"]!!, "running" to it["running"]!!, "average" to num(trend.average), "change" to num(trend.change), "points" to JsonArray(trend.points.map { num(it.value) })))
+                }
+            })
+            put("zones", buildJsonArray {
+                for (it in file["zones"]!!.jsonArray.map { it.jsonObject }) {
+                    val readings = it["readings"]!!.jsonArray.map { r -> r.jsonArray.let { (time, bpm) -> Sample(Metric.HEART_RATE, time.jsonPrimitive.long, time.jsonPrimitive.long, 0, bpm.jsonPrimitive.content.toDouble()) } }
+                    add(JsonObject(it + ("expected" to JsonArray(Zones(it.number("highest").toInt()).times(readings, it.number("end")).map(::JsonPrimitive)))))
+                }
+            })
+        })
+    }
+
+    private fun obj(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pairs))
+
+    /** As JavaScript writes it, with six digits. */
+    private fun num(value: Double?): JsonElement {
+        val short = (value ?: return JsonNull).let { (it * 1e6).roundToLong() / 1e6 }
+        return if (short == Math.rint(short)) JsonPrimitive(short.toLong()) else JsonPrimitive(short)
+    }
+
+    private fun JsonObject.text(name: String) = this[name]!!.jsonPrimitive.content
+    private fun JsonObject.number(name: String) = this[name]!!.jsonPrimitive.long
+
+    private companion object {
+        val PRETTY = Json { prettyPrint = true; prettyPrintIndent = " " }
+    }
+}

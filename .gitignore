@@ -4,10 +4,15 @@
 build/
 local.properties
 *.iml
+node_modules/
+.wrangler/
+.dev.vars*
 # Signing keys never belong in the repository.
 *.jks
 *.keystore
 *.p12
+*secrets*.json
+config.json
 # Real health data never belongs in the repository.
 *.db
 *.zip

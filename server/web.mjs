@@ -1,0 +1,66 @@
+// The dashboard. Listens on this computer only; tailscale serve or another
+// proxy in front decides who gets in.
+import { createServer } from "node:http"
+import { readFile } from "node:fs/promises"
+import { SAMPLES } from "./store.mjs"
+import { zoneTimes } from "./public/numbers.mjs"
+
+const FILES = {
+  "/": ["index.html", "text/html"], "/app.mjs": ["app.mjs", "text/javascript"], "/charts.mjs": ["charts.mjs", "text/javascript"],
+  "/numbers.mjs": ["numbers.mjs", "text/javascript"], "/style.css": ["style.css", "text/css"], "/icon.svg": ["icon.svg", "image/svg+xml"]
+}
+const HEADERS = {
+  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "cache-control": "no-store"
+}
+const ACTIVITIES = 100
+
+/** Everything the page shows, except the heart rate of single days. */
+function summary(store, status) {
+  const highest = store.meta("highest") ?? 190
+  const activities = store.sessions("activity")
+  return {
+    status: status(), highest,
+    days: Object.fromEntries(SAMPLES.filter((type) => type !== "heart_rate").map((type) => [type, store.days(type)])),
+    nights: [...store.nights().values()],
+    activities: activities.slice(-ACTIVITIES).reverse().map(({ source, start, end, offset, title }) => {
+      const heart = store.heart(start, end)
+      return {
+        source, start, end, offset, title, heart,
+        zones: heart.length ? zoneTimes(heart, end, highest) : null
+      }
+    }),
+    moreActivities: activities.length > ACTIVITIES
+  }
+}
+
+/** owner: the only Tailscale login that may look, if set. fetchNow: looks into the mailbox. */
+export function createWeb({ store, status, fetchNow, owner }) {
+  return createServer(async (request, response) => {
+    const answer = (code, type, body) => response.writeHead(code, { ...HEADERS, "content-type": `${type}; charset=utf-8` }).end(body)
+    const json = (body) => answer(200, "application/json", JSON.stringify(body))
+    try {
+      if (owner && request.headers["tailscale-user-login"] !== owner) return answer(403, "text/plain", "This dashboard belongs to somebody else.")
+      // No other website may use the visitor's access.
+      if (!["same-origin", "none", undefined].includes(request.headers["sec-fetch-site"]) && request.headers["sec-fetch-mode"] !== "navigate") return answer(403, "text/plain", "Not from here.")
+      const url = new URL(request.url, "http://localhost")
+      const route = `${request.method} ${url.pathname}`
+      if (route === "GET /api/summary") return json(summary(store, status))
+      if (route === "GET /api/heart") {
+        const [from, to] = ["from", "to"].map((name) => Number(url.searchParams.get(name)))
+        if (!(to > from && to - from <= 3 * 86_400_000)) return answer(400, "text/plain", "At most three days.")
+        return json(store.heart(from, to))
+      }
+      if (route === "POST /api/fetch") {
+        await fetchNow()
+        return json(status())
+      }
+      const file = request.method === "GET" && FILES[url.pathname]
+      if (!file) return answer(404, "text/plain", "Not found")
+      return answer(200, file[1], await readFile(new URL(`public/${file[0]}`, import.meta.url)))
+    } catch (e) {
+      console.error(e)
+      return answer(500, "text/plain", "Something went wrong. The log says more.")
+    }
+  })
+}
