@@ -1,0 +1,15 @@
+.gradle/
+.kotlin/
+.idea/
+build/
+local.properties
+*.iml
+# Signing keys never belong in the repository.
+*.jks
+*.keystore
+*.p12
+# Real health data never belongs in the repository.
+*.db
+*.zip
+*.csv
+/*.json

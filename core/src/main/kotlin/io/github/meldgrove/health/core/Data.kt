@@ -1,0 +1,65 @@
+package io.github.meldgrove.health.core
+
+/** Something measured as one number at one time. [id] is what the database holds and never changes. */
+enum class Metric(val id: Int, val title: String) {
+    STEPS(1, "Steps"),
+    HEART_RATE(2, "Heart rate"),
+    RESTING_HEART_RATE(3, "Resting heart rate"),
+    HRV(4, "HRV"),
+    WEIGHT(5, "Weight"),
+    BODY_FAT(6, "Body fat"),
+    MUSCLE(7, "Muscle"),
+}
+
+/** Something with a beginning, an end and parts. */
+enum class SessionType(val id: Int, val title: String) { SLEEP(1, "Sleep"), ACTIVITY(2, "Activities") }
+
+/** Times are milliseconds since 1970 (UTC). [offset] is the time zone at that moment, in seconds. */
+data class Sample(val metric: Metric, val start: Long, val end: Long, val offset: Int, val value: Double)
+
+data class Session(
+    val type: SessionType,
+    val start: Long,
+    val end: Long,
+    val offset: Int,
+    val title: String = "",
+    val stages: List<Stage> = emptyList(),
+)
+
+enum class StageKind(val code: Char, val title: String) {
+    AWAKE('A', "Awake"), REM('R', "REM"), LIGHT('L', "Light"), DEEP('D', "Deep"),
+
+    /** Asleep, but the source does not say how deep. */
+    ASLEEP('S', "Asleep"),
+}
+
+data class Stage(val kind: StageKind, val start: Long, val end: Long) {
+    val length get() = end - start
+}
+
+/** One record as its source delivered it. [recordId] is the source's own id. */
+data class Record(val source: String, val recordId: String, val samples: List<Sample> = emptyList(), val sessions: List<Session> = emptyList())
+
+/** Stages as text for the database, relative to the session's start: "L0-1800,D1800-3600" in seconds. */
+fun List<Stage>.encode(start: Long): String =
+    joinToString(",") { "${it.kind.code}${(it.start - start) / 1000}-${(it.end - start) / 1000}" }
+
+fun decodeStages(text: String, start: Long): List<Stage> = text.split(',').filter { it.isNotEmpty() }.mapNotNull { part ->
+    val kind = StageKind.entries.find { it.code == part[0] }
+    val (from, to) = part.drop(1).split('-').map { it.toLong() }
+    kind?.let { Stage(it, start + from * 1000, start + to * 1000) }
+}
+
+const val OPEN_SCALE = "com.health.openscale"
+const val GADGETBRIDGE = "nodomain.freeyourgadget.gadgetbridge"
+
+/**
+ * Two sources can measure the same thing. Their values are never added up: per
+ * day, the first source in this order that has values wins. Sources that are
+ * not listed follow by name, so the choice does not change between two reads.
+ */
+fun rank(source: String): String = when {
+    source.startsWith(OPEN_SCALE) -> "0"
+    source == GADGETBRIDGE -> "1"
+    else -> "2$source"
+}

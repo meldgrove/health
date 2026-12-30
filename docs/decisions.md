@@ -1,0 +1,37 @@
+# Decisions
+
+- **Health Connect passes the data between the apps.** It is part of Android,
+  works without Google Play, and other apps write to it already.
+- **Android's own Health Connect interface, no library.** Google's library would
+  add dependencies and an open service.
+- **Weight, body fat and muscle come straight from openScale.** Health Connect has
+  no field for muscle in percent. openScale gives its values as JSON in the
+  column `values_json`; its older columns come back empty.
+- **No internet permission.** `scripts/check-apk.sh` checks each build.
+- **A copy on the phone.** Health Connect can be set to delete old data and lets apps read
+  only 30 days without a second permission. The copy also makes the screens fast.
+  [How it is kept](storage.md).
+- **The app reads when it is opened,** not in the background. That saves a
+  permission, and nothing is lost: Health Connect lists the changes since the last
+  time.
+- **No scores.** The screens compare a value with the person's own usual range:
+  the 15th to 85th percentile of the last 60 days without today, from 7 values
+  on.
+- **"Not allowed", "nothing yet" and "failed" stay apart,** and a missing value is
+  never shown as 0.
+- **A night belongs to the day it ends.** Sessions less than 90 minutes apart are
+  one night, because some devices end a session when somebody gets up. The longest
+  one per day counts; time awake does not.
+- **Heart rate zones** start at 60, 70, 80 and 90 percent of the highest heart
+  rate, which is 190 until it is changed.
+- **The app needs a privacy page for Health Connect** (`VIEW_PERMISSION_USAGE` in
+  the manifest). Without it Android refuses the permission request without a
+  message.
+- **After two refusals the app opens its own settings page,** because Android no
+  longer shows the question. Health Connect's page for a single app is closed to
+  normal apps.
+- **Android 16 or newer.** Older versions would need code and tests that nobody
+  uses.
+- **Compose without Material.** The app draws its few parts itself, which keeps it
+  small.
+- **`core` has no Android code,** so its tests run on any machine.

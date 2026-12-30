@@ -1,0 +1,130 @@
+package io.github.meldgrove.health.core
+
+import java.time.LocalDate
+
+const val MINUTE = 60_000L
+const val HOUR = 60 * MINUTE
+
+/** The value of one source on one day. */
+data class DayValue(val day: LocalDate, val source: String, val value: Double)
+
+/** The day of a time, on the clock of that place and moment. */
+fun dayOf(time: Long, offset: Int): LocalDate = LocalDate.ofEpochDay(Math.floorDiv(time / 1000 + offset, 86_400L))
+
+/** One source per day; see [rank]. */
+fun pickSource(values: List<DayValue>): Map<LocalDate, DayValue> =
+    values.groupBy { it.day }.mapValues { (_, sameDay) -> sameDay.minBy { rank(it.source) } }
+
+/**
+ * One night: the sleep sessions of a source with less than [GAP] between them,
+ * because some devices end a session when somebody gets up for a while.
+ */
+data class Night(val source: String, val start: Long, val end: Long, val offset: Int, val stages: List<Stage>, private val sessions: List<Session>) {
+    /** The day it ends. */
+    val day: LocalDate get() = dayOf(end, offset)
+
+    /** Without time awake; the time between two sessions is no sleep either. */
+    val asleep: Long get() = sessions.sumOf { it.end - it.start } - total(StageKind.AWAKE)
+
+    fun total(kind: StageKind): Long = stages.filter { it.kind == kind }.sumOf { it.length }
+
+    companion object {
+        const val GAP = 90 * MINUTE
+
+        /** The longest night per day: a nap in the afternoon is not the night. */
+        fun of(sessions: List<Pair<String, Session>>): Map<LocalDate, Night> = sessions
+            .groupBy({ it.first }, { it.second })
+            .flatMap { (source, own) -> join(source, own.sortedBy { it.start }) }
+            .groupBy { it.day }
+            .mapValues { (_, nights) ->
+                val best = nights.minOf { rank(it.source) }
+                nights.filter { rank(it.source) == best }.maxBy { it.asleep }
+            }
+
+        private fun join(source: String, sessions: List<Session>): List<Night> {
+            val groups = mutableListOf<MutableList<Session>>()
+            for (session in sessions) {
+                val group = groups.lastOrNull()
+                if (group != null && session.start - group.maxOf { it.end } < GAP) group += session else groups += mutableListOf(session)
+            }
+            return groups.map { group ->
+                val last = group.maxBy { it.end }
+                Night(source, group.first().start, last.end, last.offset, group.flatMap { it.stages }.sortedBy { it.start }, group)
+            }
+        }
+    }
+}
+
+/** What is usual: the middle 70 percent of the last [DAYS] days. Null with fewer than [ENOUGH] values. */
+data class Usual(val low: Double, val high: Double, val min: Double, val max: Double) {
+    companion object {
+        const val DAYS = 60L
+        const val ENOUGH = 7
+
+        /** [today] itself does not count, or it would be compared with itself. */
+        fun of(values: Map<LocalDate, Double>, today: LocalDate): Usual? {
+            val sorted = values.filterKeys { it < today && it >= today.minusDays(DAYS) }.values.sorted()
+            if (sorted.size < ENOUGH) return null
+            fun at(share: Double) = sorted[((sorted.size - 1) * share).toInt()]
+            return Usual(at(.15), at(.85), sorted.first(), sorted.last())
+        }
+    }
+}
+
+enum class Period(val title: String, val days: Int, val step: Int, val before: String) {
+    MONTH("4 weeks", 28, 1, "4 weeks before"),
+    QUARTER("3 months", 91, 1, "3 months before"),
+    YEAR("1 year", 364, 7, "year before"),
+}
+
+/** The values of a period from old to new, a year as weekly averages. Null where there is no value. */
+data class Trend(val points: List<Point>, val average: Double?, val change: Double?) {
+    data class Point(val from: LocalDate, val to: LocalDate, val value: Double?)
+
+    companion object {
+        /** With [running], a sum that still grows, such as steps, today is shown but not averaged. */
+        fun of(values: Map<LocalDate, Double>, period: Period, today: LocalDate, running: Boolean = false): Trend {
+            val whole = if (running) values - today else values
+            val points = (period.days / period.step - 1 downTo 0).map { i ->
+                val to = today.minusDays(i.toLong() * period.step)
+                val from = to.minusDays(period.step - 1L)
+                Point(from, to, average(if (from == to) values else whole, from, to))
+            }
+            val start = points.first().from
+            val now = average(whole, start, today)
+            // Compared only when the period before has enough values to say something.
+            val old = start.minusDays(period.days.toLong())
+            val before = values.keys.count { it >= old && it < start }.takeIf { it >= period.days / 4 }?.let { average(values, old, start.minusDays(1)) }
+            return Trend(points, now, if (now != null && before != null) now - before else null)
+        }
+
+        private fun average(values: Map<LocalDate, Double>, from: LocalDate, to: LocalDate): Double? {
+            val some = generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }.mapNotNull(values::get).toList()
+            return if (some.isEmpty()) null else some.average()
+        }
+    }
+}
+
+/** Heart rate zones 1 to 5 as shares of the highest heart rate: up to 60, 70, 80, 90 percent and above. */
+data class Zones(val highest: Int) {
+    fun of(bpm: Double): Int = SHARES.count { bpm >= highest * it }
+
+    /**
+     * Time per zone. A reading counts until the next one, but at most twice the
+     * usual distance between two readings: after that there is a gap.
+     */
+    fun times(readings: List<Sample>, end: Long): List<Long> {
+        val times = LongArray(5)
+        val longest = (2 * (usualDistance(readings) ?: 0)).coerceIn(2 * MINUTE, 10 * MINUTE)
+        readings.forEachIndexed { i, it ->
+            val next = readings.getOrNull(i + 1)?.start ?: end
+            times[of(it.value)] += (next - it.start).coerceIn(0, longest)
+        }
+        return times.toList()
+    }
+
+    companion object {
+        const val DEFAULT = 190
+        private val SHARES = listOf(.6, .7, .8, .9)
+    }
+}
