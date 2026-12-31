@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import io.github.meldgrove.health.core.Answers
 import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.Combined
 import io.github.meldgrove.health.core.DayValue
@@ -15,6 +16,7 @@ import io.github.meldgrove.health.core.OPEN_SCALE
 import io.github.meldgrove.health.core.Order
 import io.github.meldgrove.health.core.Record
 import io.github.meldgrove.health.core.Sample
+import io.github.meldgrove.health.core.Question
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
 import io.github.meldgrove.health.core.Sheet
@@ -139,6 +141,12 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     fun type(day: LocalDate, time: Long, offset: Int, values: Map<Metric, Double?>) = inTransaction { db ->
         for ((metric, value) in values) db.type("${metric.id} ${day.toEpochDay()}", value?.let { Sample(metric, time, time, offset, it) })
     }
+
+    /** Everything answered in the journal. */
+    fun answers(): Answers = readableDatabase.rows(
+        "SELECT type, (start / 1000 + offset_s) / 86400, value FROM sample $FROM_SOURCE WHERE name = ? AND type IN (${JOURNAL.ids()})", TYPED,
+    ) { Triple(getInt(0), LocalDate.ofEpochDay(getLong(1)), getDouble(2)) }
+        .groupBy({ (type) -> JOURNAL.first { it.id == type } }, { (_, day, value) -> day to value }).mapValues { it.value.toMap() }
 
     /** One record of what the person entered. Null deletes it. */
     private fun SQLiteDatabase.type(name: String, sample: Sample?) {
@@ -547,6 +555,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         const val SAME_APP = "(name = ? OR substr(name, 1, ?) = ?)"
         fun sameApp(source: String): Array<Any> = appOf(source).let { arrayOf(it, it.length + 1, "$it/") }
         val BODY = Group.BODY.measures.mapNotNull { it.metric }
+        val JOURNAL = Question.entries.map { it.metric } + Metric.FEELING
         val AT_NIGHT = setOf(Metric.HRV, Metric.HRV_SDNN)
 
         /** Measured over a stretch of time, not at one moment. */

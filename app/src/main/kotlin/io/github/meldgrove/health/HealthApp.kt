@@ -6,12 +6,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import io.github.meldgrove.health.core.Answers
 import io.github.meldgrove.health.core.Asked
 import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.Connection
 import io.github.meldgrove.health.core.DayCheck
 import io.github.meldgrove.health.core.DayValue
 import io.github.meldgrove.health.core.HOUR
+import io.github.meldgrove.health.core.Journal
 import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Measure
@@ -117,9 +119,13 @@ class HealthApp : Application() {
         zones = Zones(settings.getInt("highest_heart_rate", Zones.DEFAULT))
         tiles = settings.getString("tiles", null)?.let(Tiles::decode) ?: Tiles.DEFAULT
         asked = Asked.decode(settings.getString("asked", "")!!)
+        settings.getString("journal", null)?.let { journal = Journal.decode(it) }
+        journalDone = settings.getLong("journal_done", 0).takeIf { it > 0 }?.let(LocalDate::ofEpochDay)
         sync.restoreJob()
         scope.launch {
             changes.collectLatest {
+                // Before the first screen, which waits with the values until the journal is answered.
+                answers = withContext(Dispatchers.IO) { store.answers() }
                 // Two years of heart rate take a moment, and Today does not need them.
                 if (snapshot == null) snapshot = withContext(Dispatchers.IO) { load(RECENT) }
                 snapshot = withContext(Dispatchers.IO) { load(ALL) }
@@ -151,10 +157,38 @@ class HealthApp : Application() {
      * else. A day in the past gets its noon.
      */
     fun type(day: LocalDate, values: Map<Metric, Double?>) {
+        keep { typeOn(day, values) }
+    }
+
+    private fun Store.typeOn(day: LocalDate, values: Map<Metric, Double?>) {
         val zone = ZoneId.systemDefault()
         val time = if (day == LocalDate.now()) Instant.now() else day.atTime(12, 0).atZone(zone).toInstant()
-        keep { type(day, time.toEpochMilli(), zone.rules.getOffset(time).totalSeconds, values) }
+        type(day, time.toEpochMilli(), zone.rules.getOffset(time).totalSeconds, values)
     }
+
+    /** What the journal asks. */
+    var journal by mutableStateOf(Journal())
+        private set
+
+    var answers by mutableStateOf<Answers>(emptyMap())
+        private set
+
+    /** The last day on which the person saved or skipped what Today asked. */
+    var journalDone by mutableStateOf<LocalDate?>(null)
+        private set
+
+    fun set(journal: Journal) {
+        this.journal = journal
+        settings.edit { putString("journal", journal.encode()) }
+    }
+
+    fun finishJournal(day: LocalDate) {
+        journalDone = day
+        settings.edit { putLong("journal_done", day.toEpochDay()) }
+    }
+
+    /** Stores answers by the day they are about, and sends them like all that was typed. Null deletes one. */
+    fun answer(days: Map<LocalDate, Map<Metric, Double?>>) = keep { for ((day, values) in days) typeOn(day, values) }
 
     /** Stores and sends what kind of activity it was. Null: what its source says. */
     fun choose(activity: Activity, sport: Sport?) = keep { choose(activity.recordings.map { it.session }, sport) }

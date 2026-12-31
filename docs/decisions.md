@@ -12,6 +12,17 @@
   a main value and body fat and muscle are not: they stay under "All data".
 - **One typed value per type and day.** Typing again replaces it, an empty field deletes
   it. So correcting needs no page of its own.
+- **The journal asks for amounts and times, not for agreement.** Half a glass and a bottle of wine
+  are not the same "yes". What can be counted has numbers, what only the person can judge
+  has four levels, and the rest is yes or no. The answers are fixed, so they stay comparable.
+- **"Last caffeine" instead of "caffeine after 14:00".** One answer fits every limit
+  somebody may want to compare later.
+- **No and not answered stay apart.** Nothing is chosen beforehand; "No to the other" is a
+  tap of its own and leaves out what would be a guess.
+- **The feeling comes before the values.** Today waits with them until the answer is saved or
+  skipped, once a day and not before 4:00. The other pages stay open.
+- **The journal has only questions of the app,** no own ones. The database and the server know
+  a fixed list of types.
 - **Left and right are separate types,** never averaged. One side is asked for at
   first, the right one, as in the NHANES manual.
 - **Everything can be measured alone, without marking the skin.** So arm, thigh and hips

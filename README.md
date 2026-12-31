@@ -20,6 +20,7 @@ The pictures show invented data.
 | A value | Tap it anywhere for its history, compared with the time before. Sleep also shows single nights, and activities their heart rate zones and what the source measured of distance, pace or speed, power, cadence, elevation and calories. If the source does not know the type of an activity, you can choose it, and for strength training the kind, such as powerlifting. |
 | Connections | Values side by side on the same days, and what they were like after an activity, a late or a short night. |
 | Add measurement | "+" on Today: type in your weight, waist, chest, hips, upper arm and thigh, one side or both. A drawing shows where the tape goes. You choose how often each value is asked for; Today reminds you of what is due. |
+| Journal | Off until you start it on Today. Each morning it asks how you feel, from 1 to 10, and what the day before was like, such as alcohol, the last caffeine or stress. You choose from 30 questions. Until you save or skip, Today does not show your values, so that they don't change your answer. You can answer or correct any day later. |
 | Sources | What the app may read, what has arrived from which app, which device counts first for each type, the encrypted copy, and your highest heart rate for the zones. |
 
 Hold a finger on a chart to see single values. A missing value is shown as
@@ -145,7 +146,7 @@ changes while it is read.
 - **Stored on the phone:** a copy of what it reads, in the app's private
   storage. It is left out of backups and deleted with the app. There is no
   export yet.
-- **Typed values exist only in this app.** With the encrypted copy they are also
+- **Typed values and the answers in the journal exist only in this app.** With the encrypted copy they are also
   on your server, but the way back to a phone is not built yet
   ([#5](https://github.com/meldgrove/health/issues/5)).
 - **Kept until you delete it:** values stay when Gadgetbridge, openScale or

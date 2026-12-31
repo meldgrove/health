@@ -32,7 +32,7 @@ deleted. So nothing has to arrive in order or only once.
 
 The server gets what the screens of the app can show. The dashboard does not show
 all of it yet: breathing, blood oxygen, skin temperature, VO₂ max, blood pressure,
-mindfulness and workout details are only stored. What its source has deleted but
+mindfulness, workout details and the journal are only stored. What its source has deleted but
 the app keeps is sent; what is deleted in the app also goes from the server. If
 another person is chosen in openScale, their values replace the ones before, and those
 put aside stay on the phone only. The type of an activity a person chose is sent as

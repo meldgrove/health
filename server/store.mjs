@@ -7,7 +7,10 @@ import { bestSource, CHOSEN_SPORTS, decodeStages, DETAILS, heartRateSource, HOUR
 export const SAMPLES = [
   "steps", "heart_rate", "resting_heart_rate", "hrv", "weight", "body_fat", "muscle", "hrv_sdnn", "respiratory_rate", "skin_temperature",
   "oxygen_saturation", "vo2_max", "systolic", "diastolic", "distance", "speed", "power", "cycling_cadence", "step_cadence",
-  "elevation_gained", "active_calories", "total_calories", "sport", "waist", "chest", "hips", "right_upper_arm", "left_upper_arm", "right_thigh", "left_thigh"
+  "elevation_gained", "active_calories", "total_calories", "sport", "waist", "chest", "hips", "right_upper_arm", "left_upper_arm", "right_thigh", "left_thigh",
+  "feeling", "alcohol", "caffeine", "last_caffeine", "last_meal", "meal_to_sleep", "intermittent_fasting", "water_fasting", "screen_to_sleep",
+  "read_in_bed", "shared_bed", "slept_away", "stress", "daylight", "company", "worked_from_home", "travel", "nap", "sauna", "cold_bath", "stretching",
+  "nicotine", "cannabis", "melatonin", "magnesium", "painkillers", "illness", "pain", "headache", "period", "sex"
 ]
 export const SESSIONS = ["sleep", "activity", "mindfulness"]
 
