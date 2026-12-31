@@ -60,6 +60,14 @@ data class Mailbox(val address: String, val key: String) {
             return Mailbox("${address.scheme}://${address.authority}", key)
         }
 
+        /**
+         * The link somewhere in [text]. A terminal breaks the long link into lines when it
+         * is copied, so spaces and line breaks don't count.
+         */
+        fun find(text: String): Mailbox? = LINK.find(text.filterNot { it.isWhitespace() })?.let { parse(it.value) }
+
+        private val LINK = Regex("$SCHEME://pair\\?mailbox=[^&]+&key=[A-Za-z0-9_-]{43}")
+
         // 32 bytes: 42 full characters and one that holds the last four bits.
         private val KEY = Regex("[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
     }

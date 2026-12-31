@@ -122,7 +122,8 @@ test("the copy for the backup is complete, and renewed when it is old", () => {
 
 test("the dashboard answers its owner only", async () => {
   const store = newStore()
-  for (const text of packages(70)) store.apply(text)
+  // At noon: early in the morning the last night is not over yet.
+  for (const text of packages(70, Date.UTC(2026, 11, 30, 12))) store.apply(text)
   let fetched = 0
   const web = createWeb({ store, status: () => ({ error: null }), fetchNow: async () => { fetched++ }, owner: "me@example" })
   await new Promise((done) => web.listen(0, "127.0.0.1", done))
