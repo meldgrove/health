@@ -18,7 +18,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -33,9 +32,8 @@ import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Site
 
 /**
- * How to measure so that values can be compared later. The places are those of
- * the NHANES and NIHR Southampton manuals, except the waist: the navel is
- * easier to find again than the middle between two bones.
+ * How to measure so that values can be compared later, alone and without
+ * marking the skin: each place can be seen or felt.
  */
 private val Site.steps: List<String>
     get() = when (this) {
@@ -50,8 +48,8 @@ private val Site.steps: List<String>
             "Breathe out normally and read the tape before you breathe in again.",
         )
         Site.CHEST -> listOf(
-            "Lift your arms and put the tape around your chest at the height of the nipples, level across your back.",
-            "Let your arms hang down again.",
+            "Hold the tape behind your back with both hands and bring its ends to the front, at the height of the nipples.",
+            "Lower your arms as far as you can. A mirror shows whether the tape is level.",
             "Breathe out normally and read the tape before you breathe in again.",
         )
         Site.HIPS -> listOf(
@@ -59,14 +57,13 @@ private val Site.steps: List<String>
             "Put the tape around the widest part of your buttocks, level all the way round. Look from the side in a mirror to find it.",
         )
         Site.UPPER_ARM -> listOf(
-            "Bend your elbow to a right angle. Mark the middle between the bony tip of your shoulder and the tip of your elbow.",
-            "Let the arm hang down loosely. Do not tense the muscle.",
-            "Put the tape around the arm at the mark.",
+            "Make a loop with the tape and slide it over your hand up to the widest part between armpit and elbow.",
+            "Let the arm hang down loosely and close the loop with your other hand.",
+            "Pinch the tape where its end meets it. Take it off and read the number there.",
         )
         Site.THIGH -> listOf(
-            "Sit down. Mark the middle between the crease of your groin and the upper edge of your kneecap.",
-            "Stand up with your weight on both feet and your muscles loose.",
-            "Put the tape around the thigh at the mark, level all the way round.",
+            "Stand with your feet slightly apart and your weight on both.",
+            "Put the tape around the widest part of your thigh, right below the buttock, level all the way round.",
         )
     }
 
@@ -74,7 +71,7 @@ private val Site.note: String
     get() = when (this) {
         Site.WEIGHT -> "Weight often changes by a kilogram from one day to the next. Look at the average."
         Site.WAIST -> "Doctors often measure at another height, so compare this only with your own values."
-        Site.UPPER_ARM, Site.THIGH -> "Always measure the same side, or both."
+        Site.UPPER_ARM, Site.THIGH -> "Always measure the same side, or both. Compare only with your own values."
         else -> ""
     }
 
@@ -98,13 +95,13 @@ fun Guide(site: Site, measures: List<Measure>) = Column(
 }
 
 /** What a drawing shows of the [FIGURE], and where the tape lies: from the left to the right end at one height. */
-private class View(val part: Rect, val left: Float, val right: Float, val height: Float, val bend: Float, val dots: List<Offset>, val rule: Boolean = false)
+private class View(val part: Rect, val left: Float, val right: Float, val height: Float, val bend: Float, val dots: List<Offset> = emptyList())
 
 private fun view(site: Site) = when (site) {
     Site.CHEST -> View(Rect(40f, 50f, 160f, 190f), 65f, 135f, 120f, 5f, listOf(Offset(82f, 121f), Offset(118f, 121f)))
-    Site.HIPS -> View(Rect(40f, 140f, 160f, 280f), 61.5f, 138.5f, 216f, 5f, emptyList())
-    Site.UPPER_ARM -> View(Rect(4f, 60f, 100f, 172f), 43f, 62.5f, 124f, 2f, listOf(Offset(51f, 87f), Offset(39f, 160f)), true)
-    Site.THIGH -> View(Rect(36f, 196f, 156f, 336f), 63.5f, 94.5f, 267f, 3f, listOf(Offset(78f, 222f), Offset(80f, 312f)), true)
+    Site.HIPS -> View(Rect(40f, 140f, 160f, 280f), 61.5f, 138.5f, 216f, 5f)
+    Site.UPPER_ARM -> View(Rect(4f, 60f, 100f, 172f), 43f, 62.5f, 124f, 2f)
+    Site.THIGH -> View(Rect(36f, 176f, 156f, 316f), 61.5f, 97f, 238f, 3f)
     Site.WAIST, Site.WEIGHT -> View(Rect(40f, 95f, 160f, 235f), 70.5f, 129.5f, 176f, 5f, listOf(Offset(100f, 176f)))
 }
 
@@ -129,7 +126,6 @@ private fun Drawing(site: Site, measures: List<Measure>, modifier: Modifier) {
 }
 
 private fun DrawScope.tape(view: View, colors: Palette) {
-    if (view.rule) drawLine(colors.ink, view.dots.first(), view.dots.last(), 1.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 3f)))
     for (it in view.dots) drawCircle(colors.ink, 2.6f, it)
     val path = Path().apply {
         moveTo(view.left, view.height)
