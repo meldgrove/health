@@ -33,19 +33,19 @@ class JournalTest {
     }
 
     @Test
-    fun `hides the values until there is a feeling or it is skipped`() {
+    fun `hides the values until there is a feeling or the day is done`() {
         val felt = mapOf(Metric.FEELING to mapOf(today to 7.0))
-        assertTrue(journal.hides(today, morning, emptyMap(), yesterday))
-        assertFalse("other questions may wait", journal.hides(today, morning, felt, null))
-        assertFalse(journal.hides(today, morning, emptyMap(), today))
-        assertFalse(journal.copy(on = false).hides(today, morning, emptyMap(), null))
-        assertFalse(Journal().hides(today, morning, emptyMap(), null))
+        assertTrue(journal.hides(morning, emptyMap(), yesterday))
+        assertFalse("other questions may wait", journal.hides(morning, felt, null))
+        assertFalse("also when the feeling was deleted later", journal.hides(morning, emptyMap(), today))
+        assertFalse(journal.copy(on = false).hides(morning, emptyMap(), null))
+        assertFalse(Journal().hides(morning, emptyMap(), null))
     }
 
     @Test
     fun `the day begins at four`() {
-        assertFalse(journal.hides(today, today.atTime(3, 59), emptyMap(), null))
-        assertTrue(journal.hides(today, today.atTime(4, 0), emptyMap(), null))
+        assertFalse(journal.hides(today.atTime(3, 59), emptyMap(), null))
+        assertTrue(journal.hides(today.atTime(4, 0), emptyMap(), null))
         assertEquals(yesterday, Journal.morning(today.atTime(1, 0)))
     }
 

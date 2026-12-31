@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,35 +52,41 @@ fun clock(time: Long, offset: Int? = null): String = CLOCK.format(
     Instant.ofEpochMilli(time).atZone(offset?.let(ZoneOffset::ofTotalSeconds) ?: ZoneId.systemDefault()),
 )
 
-/** First what differs from usual, then what the person has chosen. */
+/** First what differs from usual, then what the person has chosen. [now] can be a day after the values, until they are read again. */
 @Composable
-fun TodayScreen(data: Snapshot, app: HealthApp, notice: String?, onSources: () -> Unit, onAll: () -> Unit, onType: () -> Unit, onJournal: () -> Unit, onQuestions: () -> Unit, onOpen: (Measure) -> Unit) {
+fun TodayScreen(data: Snapshot, app: HealthApp, now: LocalDateTime, notice: String?, onSources: () -> Unit, onAll: () -> Unit, onType: () -> Unit, onJournal: () -> Unit, onQuestions: () -> Unit, onOpen: (Measure) -> Unit) {
     val scroll = rememberScrollState()
     val page = remember { arrayOf(Rect.Zero) }
-    val hides = app.journal.hides(data.today, LocalDateTime.now(), app.answers, app.skipped)
+    val hides = app.journal.hides(now, app.answers, app.journalDone)
+    val today = if (hides) now.toLocalDate() else data.today
     // The values begin at the top, not where the last question was.
     var hid by rememberSaveable { mutableStateOf(hides) }
     LaunchedEffect(hides) { if (hid != hides) scroll.scrollTo(0); hid = hides }
     Box(Modifier.onGloballyPositioned { page[0] = it.boundsInRoot() }) {
         Screen(scroll = scroll) {
-            Title(if (data.empty || hides) "Today" else data.check.headline(), data.today.format(LONG_DAY)) {
+            Title(if (data.empty || hides) "Today" else data.check.headline(), today.format(LONG_DAY)) {
                 IconButton(Sign.PLUS, "Add measurement", Modifier.background(palette.card, CircleShape), onClick = onType)
             }
             if (notice != null) Card {
                 Label(notice, 16)
                 Button(if (data.empty) "Choose sources" else "Open sources", Modifier.padding(top = 12.dp), onClick = onSources)
             }
-            if (hides) return@Screen CheckIn(app, data.today)
+            // A key, so that what was tapped on one day and not saved does not come along to the next.
+            if (hides) return@Screen key(today) { CheckIn(app, today) }
             JournalCard(app, data.today, onJournal, onQuestions)
-            if (data.empty) return@Screen
+            if (data.empty) return@Screen JournalWay(app, onJournal, onQuestions)
             Overdue(data, app.asked, onType)
             Differs(data, onOpen)
             YourTiles(data, app.tiles, app.zones, scroll, { page[0] }, app::arrange, onOpen)
             Way("All data", "${data.shown(Measure.entries).size} values", onAll)
-            if (app.journal.on == true) Way("Journal", "", onJournal) else Way("Journal", "Off", onQuestions)
+            JournalWay(app, onJournal, onQuestions)
         }
     }
 }
+
+@Composable
+private fun JournalWay(app: HealthApp, onJournal: () -> Unit, onQuestions: () -> Unit) =
+    if (app.journal.on == true) Way("Journal", "", onJournal) else Way("Journal", "Off", onQuestions)
 
 /** Leads to another page. */
 @Composable

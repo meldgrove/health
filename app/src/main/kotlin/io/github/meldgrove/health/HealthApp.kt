@@ -120,7 +120,7 @@ class HealthApp : Application() {
         tiles = settings.getString("tiles", null)?.let(Tiles::decode) ?: Tiles.DEFAULT
         asked = Asked.decode(settings.getString("asked", "")!!)
         settings.getString("journal", null)?.let { journal = Journal.decode(it) }
-        skipped = settings.getLong("journal_skipped", 0).takeIf { it > 0 }?.let(LocalDate::ofEpochDay)
+        journalDone = settings.getLong("journal_done", 0).takeIf { it > 0 }?.let(LocalDate::ofEpochDay)
         sync.restoreJob()
         scope.launch {
             changes.collectLatest {
@@ -173,8 +173,8 @@ class HealthApp : Application() {
     var answers by mutableStateOf<Answers>(emptyMap())
         private set
 
-    /** The last day on which the person wanted to see the values first. */
-    var skipped by mutableStateOf<LocalDate?>(null)
+    /** The last day on which the person saved or skipped what Today asked. */
+    var journalDone by mutableStateOf<LocalDate?>(null)
         private set
 
     fun set(journal: Journal) {
@@ -182,9 +182,9 @@ class HealthApp : Application() {
         settings.edit { putString("journal", journal.encode()) }
     }
 
-    fun skip(day: LocalDate) {
-        skipped = day
-        settings.edit { putLong("journal_skipped", day.toEpochDay()) }
+    fun finishJournal(day: LocalDate) {
+        journalDone = day
+        settings.edit { putLong("journal_done", day.toEpochDay()) }
     }
 
     /** Stores answers by the day they are about, and sends them like all that was typed. Null deletes one. */

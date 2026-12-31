@@ -127,7 +127,7 @@ fun JournalScreen(app: HealthApp, today: LocalDate, start: LocalDate, onChoose: 
             Screen {
                 PageTitle("Journal", "Leave out what you don't remember", onDone)
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    IconButton(Sign.BACK, "Day before", enabled = today.toEpochDay() - on < DAYS_BACK) { on-- }
+                    IconButton(Sign.BACK, "Day before") { on-- }
                     Label(if (morning == today) "Today" else morning.format(LONG_DAY), 15, Modifier.weight(1f), FontWeight.SemiBold, align = TextAlign.Center)
                     IconButton(Sign.NEXT, "Next day", enabled = morning < Journal.morning(LocalDateTime.now())) { on++ }
                 }
@@ -177,14 +177,18 @@ fun QuestionsScreen(app: HealthApp, onBack: () -> Unit, onToday: () -> Unit) {
 @Composable
 fun CheckIn(app: HealthApp, today: LocalDate) {
     val draft = rememberDraft()
-    val changed = draft.changed(app.answers)
+    fun done() {
+        app.finishJournal(today)
+        val changed = draft.changed(app.answers)
+        if (changed.isNotEmpty()) app.answer(changed)
+    }
     JournalCards(app, today, today, draft) {
         Soft("Your values show after you save or skip, so that they don't change your answer.", Modifier.padding(top = 12.dp), 13)
         // What has been answered already is kept.
-        Link("Skip and answer later") { app.skip(today); if (changed.isNotEmpty()) app.answer(changed) }
+        Link("Skip and answer later", ::done)
     }
     val felt = draft.answer(Metric.FEELING, today, app.answers) != null
-    Button(if (felt) "Save" else "Choose how you felt first", enabled = felt) { app.answer(changed) }
+    Button(if (felt) "Save" else "Choose how you felt first", enabled = felt, onClick = ::done)
 }
 
 /** On Today, above its values: the offer to begin, or what is still open. */

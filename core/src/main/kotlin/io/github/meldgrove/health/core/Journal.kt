@@ -94,9 +94,12 @@ data class Journal(val on: Boolean? = null, val asked: Set<Question> = Question.
         listOf(Metric.FEELING).filter { answers[it]?.containsKey(morning) != true } +
             questions.map { it.metric }.filter { answers[it]?.containsKey(morning.minusDays(1)) != true }
 
-    /** Whether the values of [today] wait, so that they do not change the answer. Not at night, before the day has begun. */
-    fun hides(today: LocalDate, now: LocalDateTime, answers: Answers, skipped: LocalDate?): Boolean =
-        on == true && morning(now) == today && skipped != today && Metric.FEELING in open(today, answers)
+    /**
+     * Whether the values of today wait, so that they do not change the answer. Not at night, before the
+     * day has begun, and not again on a day that is [done]: saved or skipped, whatever became of the answer.
+     */
+    fun hides(now: LocalDateTime, answers: Answers, done: LocalDate?): Boolean =
+        now.toLocalDate().let { on == true && morning(now) == it && done != it && Metric.FEELING in open(it, answers) }
 
     fun encode(): String = (if (on == true) "on" else "off") + ":" + questions.joinToString(",") { it.name }
 

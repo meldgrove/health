@@ -144,7 +144,7 @@ fun TypeScreen(data: Snapshot, app: HealthApp, first: Measure?, start: LocalDate
 }
 
 /** As far as the screens look back. */
-const val DAYS_BACK = 2 * 364L
+private const val DAYS_BACK = 2 * 364L
 
 @Composable
 private fun SiteCard(
