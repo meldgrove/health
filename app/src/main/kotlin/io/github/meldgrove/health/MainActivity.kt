@@ -39,12 +39,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.meldgrove.health.core.Journal
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.sourceText
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 private enum class Tab(val title: String, val sign: Sign) { TODAY("Today", Sign.SUN), ALL("All data", Sign.GRID), CONNECTIONS("Connections", Sign.LINK) }
 
@@ -53,6 +55,8 @@ private const val ASKED = "ASKED"
 
 /** Followed by the day, and what to begin with if something was chosen. */
 private const val TYPE = "TYPE"
+private const val JOURNAL = "JOURNAL"
+private const val QUESTIONS = "QUESTIONS"
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as HealthApp
@@ -120,7 +124,7 @@ class MainActivity : ComponentActivity() {
         app.read()
     }
 
-    /** Pages are opened on top of a tab: the name of a value, [SOURCES], [TYPE] or [ASKED]. */
+    /** Pages are opened on top of a tab: the name of a value, [SOURCES], [TYPE], [ASKED], [JOURNAL] or [QUESTIONS]. */
     @Composable
     private fun Content() = Column(Modifier.fillMaxSize().background(palette.ground).statusBarsPadding()) {
         var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
@@ -162,20 +166,22 @@ class MainActivity : ComponentActivity() {
             ) else if (data != null) states.SaveableStateProvider("$tab$path") {
                 val measure = Measure.entries.find { it.name == page }
                 when {
+                    page == JOURNAL -> JournalScreen(app, data.today, Journal.morning(LocalDateTime.now()), { open(QUESTIONS) }, ::leave)
+                    page == QUESTIONS -> QuestionsScreen(app, ::leave) { choose(Tab.TODAY) }
                     page == ASKED -> AskedScreen(app.asked, app::ask, ::leave)
                     page.startsWith(TYPE) -> page.split(':').let { (_, day, first) ->
                         TypeScreen(data, app, Measure.entries.find { it.name == first }, LocalDate.ofEpochDay(day.toLong()), { open(ASKED) }, ::leave)
                     }
                     measure == Measure.SLEEP -> SleepScreen(data, app, ::sourceName, ::open, { choose(Tab.CONNECTIONS) }, ::leave)
                     measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, ::appName, { period = it }, { leave(); open(it) }, ::type, ::leave)
-                    tab == Tab.TODAY -> TodayScreen(data, app, notice(data), { open(SOURCES) }, { choose(Tab.ALL) }, { type(data.today) }, ::open)
+                    tab == Tab.TODAY -> TodayScreen(data, app, notice(data), { open(SOURCES) }, { choose(Tab.ALL) }, { type(data.today) }, { open(JOURNAL) }, { open(QUESTIONS) }, ::open)
                     tab == Tab.ALL -> AllDataScreen(data, { open(SOURCES) }, ::open)
                     else -> ConnectionsScreen(data)
                 }
             }
         }
-        // The keyboard needs the room.
-        if (!page.startsWith(TYPE)) Tabs(tab, ::choose)
+        // The keyboard or the button to save needs the room.
+        if (!page.startsWith(TYPE) && page != JOURNAL) Tabs(tab, ::choose)
     }
 
     /** Why there is nothing to see. Null when all is well. */

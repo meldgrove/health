@@ -1,0 +1,116 @@
+package io.github.meldgrove.health.core
+
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+/** One possible answer. [value] is stored and never changes its meaning. */
+data class Answer(val value: Double, val text: String)
+
+/**
+ * What can be answered. For a range, the value is where it begins, or 1 for the
+ * lowest one after "none", so a larger value is always more, longer or later.
+ */
+enum class Scale(vararg answers: Pair<Number, String>) {
+    YES_NO(0 to "No", 1 to "Yes"),
+
+    /** For what nobody can count. */
+    LEVEL(0 to "None", 1 to "Light", 2 to "Medium", 3 to "Strong"),
+    DRINKS(0 to "None", .5 to "0.5", 1 to "1", 2 to "2", 3 to "3", 4 to "4", 5 to "5", 6 to "6 or more"),
+    CUPS(0 to "None", 1 to "1", 2 to "2", 3 to "3", 4 to "4", 5 to "5 or more"),
+    TIMES(0 to "None", 1 to "1 or 2", 3 to "3 to 5", 6 to "6 to 10", 11 to "More"),
+    CLOCK(0 to "None", 1 to "Before 10:00", 10 to "10 to 12", 12 to "12 to 14", 14 to "14 to 16", 16 to "16 to 18", 18 to "18 to 20", 20 to "20 to 22", 22 to "After 22:00"),
+
+    /** Hours until falling asleep. Its 0 is less than an hour, not none. */
+    BEFORE_SLEEP(0 to "Under 1 h", 1 to "1 to 2 h", 2 to "2 to 3 h", 3 to "3 to 4 h", 4 to "Over 4 h"),
+    FASTED(0 to "No", 12 to "12 h", 14 to "14 h", 16 to "16 h", 18 to "18 h", 20 to "20 h or more"),
+    ON_THE_WAY(0 to "No", 1 to "Under 3 h", 3 to "3 to 6 h", 6 to "Over 6 h"),
+    MINUTES(0 to "None", 1 to "Under 30 min", 30 to "30 to 60 min", 60 to "1 to 2 h", 120 to "Over 2 h");
+
+    val answers = answers.map { (value, text) -> Answer(value.toDouble(), text) }
+}
+
+enum class Topic(val title: String) {
+    FOOD("Food and drink"), NIGHT("Evening and night"), DAY("The day"), RECOVERY("Recovery"), SUBSTANCES("Substances"), BODY("Body and private life")
+}
+
+/**
+ * What the journal can ask about the day before. [hint] says what counts, so
+ * that the same day always gets the same answer.
+ */
+enum class Question(val metric: Metric, val topic: Topic, val scale: Scale, val hint: String = "") {
+    ALCOHOL(Metric.ALCOHOL, Topic.FOOD, Scale.DRINKS, "Drinks: a small beer, a glass of wine or a shot. A bottle of wine is 5."),
+    CAFFEINE(Metric.CAFFEINE, Topic.FOOD, Scale.CUPS, "Cups of coffee or tea, or cans"),
+    LAST_CAFFEINE(Metric.LAST_CAFFEINE, Topic.FOOD, Scale.CLOCK, "When you had the last one"),
+    LAST_MEAL(Metric.LAST_MEAL, Topic.FOOD, Scale.CLOCK, "When you finished eating, snacks too"),
+    MEAL_TO_SLEEP(Metric.MEAL_TO_SLEEP, Topic.FOOD, Scale.BEFORE_SLEEP, "From the last bite, snacks too"),
+    INTERMITTENT_FASTING(Metric.INTERMITTENT_FASTING, Topic.FOOD, Scale.FASTED, "Hours in a row without food"),
+    WATER_FASTING(Metric.WATER_FASTING, Topic.FOOD, Scale.YES_NO, "Only water all day"),
+    SCREEN_TO_SLEEP(Metric.SCREEN_TO_SLEEP, Topic.NIGHT, Scale.BEFORE_SLEEP, "Phone, computer or TV"),
+    READ_IN_BED(Metric.READ_IN_BED, Topic.NIGHT, Scale.YES_NO),
+    SHARED_BED(Metric.SHARED_BED, Topic.NIGHT, Scale.YES_NO),
+    SLEPT_AWAY(Metric.SLEPT_AWAY, Topic.NIGHT, Scale.YES_NO),
+    STRESS(Metric.STRESS, Topic.DAY, Scale.LEVEL),
+    DAYLIGHT(Metric.DAYLIGHT, Topic.DAY, Scale.MINUTES),
+    COMPANY(Metric.COMPANY, Topic.DAY, Scale.YES_NO),
+    WORKED_FROM_HOME(Metric.WORKED_FROM_HOME, Topic.DAY, Scale.YES_NO),
+    TRAVEL(Metric.TRAVEL, Topic.DAY, Scale.ON_THE_WAY, "Hours on the way, not to work and back"),
+    NAP(Metric.NAP, Topic.RECOVERY, Scale.MINUTES),
+    SAUNA(Metric.SAUNA, Topic.RECOVERY, Scale.YES_NO),
+    COLD_BATH(Metric.COLD_BATH, Topic.RECOVERY, Scale.YES_NO),
+    STRETCHING(Metric.STRETCHING, Topic.RECOVERY, Scale.YES_NO),
+    NICOTINE(Metric.NICOTINE, Topic.SUBSTANCES, Scale.TIMES, "How many times"),
+    CANNABIS(Metric.CANNABIS, Topic.SUBSTANCES, Scale.YES_NO),
+    MELATONIN(Metric.MELATONIN, Topic.SUBSTANCES, Scale.YES_NO),
+    MAGNESIUM(Metric.MAGNESIUM, Topic.SUBSTANCES, Scale.YES_NO),
+    PAINKILLERS(Metric.PAINKILLERS, Topic.SUBSTANCES, Scale.YES_NO),
+    ILLNESS(Metric.ILLNESS, Topic.BODY, Scale.LEVEL),
+    PAIN(Metric.PAIN, Topic.BODY, Scale.LEVEL),
+    HEADACHE(Metric.HEADACHE, Topic.BODY, Scale.LEVEL),
+    PERIOD(Metric.PERIOD, Topic.BODY, Scale.YES_NO),
+    SEX(Metric.SEX, Topic.BODY, Scale.YES_NO);
+
+    val title get() = metric.title
+
+    /** What "No to the rest" answers. Null where that would be a guess: everybody eats at some time and falls asleep. */
+    val none: Double? get() = 0.0.takeIf { scale != Scale.BEFORE_SLEEP && this != LAST_MEAL }
+
+    companion object {
+        val SUGGESTED = setOf(ALCOHOL, LAST_CAFFEINE, MEAL_TO_SLEEP, STRESS, ILLNESS)
+    }
+}
+
+/** How somebody felt after waking up, from very bad to very good. */
+val FEELING = 1..10
+
+/** Answers by the day they are about. The feeling is about a morning, a [Question] about the day before it. */
+typealias Answers = Map<Metric, Map<LocalDate, Double>>
+
+/** What the person wants to be asked. [on]: null until they have decided. */
+data class Journal(val on: Boolean? = null, val asked: Set<Question> = Question.SUGGESTED) {
+    /** In the order in which they are asked. */
+    val questions get() = Question.entries.filter { it in asked }
+
+    fun open(morning: LocalDate, answers: Answers): List<Metric> =
+        listOf(Metric.FEELING).filter { answers[it]?.containsKey(morning) != true } +
+            questions.map { it.metric }.filter { answers[it]?.containsKey(morning.minusDays(1)) != true }
+
+    /** Whether the values of [today] wait, so that they do not change the answer. Not at night, before the day has begun. */
+    fun hides(today: LocalDate, now: LocalDateTime, answers: Answers, skipped: LocalDate?): Boolean =
+        on == true && morning(now) == today && skipped != today && Metric.FEELING in open(today, answers)
+
+    fun encode(): String = (if (on == true) "on" else "off") + ":" + questions.joinToString(",") { it.name }
+
+    companion object {
+        /** Until then somebody who is still awake is asked about the morning before. */
+        private const val BEGINS = 4L
+
+        /** The newest morning that can be asked about. */
+        fun morning(now: LocalDateTime): LocalDate = now.minusHours(BEGINS).toLocalDate()
+
+        /** Leaves out what this version does not know. */
+        fun decode(text: String): Journal {
+            val names = text.substringAfter(':', "").split(',')
+            return Journal(text.substringBefore(':') == "on", Question.entries.filterTo(mutableSetOf()) { it.name in names })
+        }
+    }
+}
