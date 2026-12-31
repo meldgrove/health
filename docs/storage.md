@@ -62,7 +62,8 @@ A SQLite database in the app's private storage. The code is
 ## Which source is shown
 
 One source per type and day: what was typed first, then openScale, then the source
-with values of this type on the most of the last 90 days.
+with values of this type on the most of the last 90 days. What the person puts first for
+a type under "Sources" comes before openScale and the rest.
 
 **Activities are the exception.** Sessions of different sources that share at least half of
 the longer one are recordings of the same workout and one entry. The recording with
