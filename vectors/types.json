@@ -22,7 +22,14 @@
   "elevation_gained",
   "active_calories",
   "total_calories",
-  "sport"
+  "sport",
+  "waist",
+  "chest",
+  "hips",
+  "right_upper_arm",
+  "left_upper_arm",
+  "right_thigh",
+  "left_thigh"
  ],
  "sessions": [
   "sleep",

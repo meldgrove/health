@@ -16,6 +16,8 @@ import io.github.meldgrove.health.core.SlotValue
 import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.Stage
 import io.github.meldgrove.health.core.StageKind
+import io.github.meldgrove.health.core.TYPED
+import io.github.meldgrove.health.core.pickSource
 import java.time.LocalDate
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -135,6 +137,27 @@ class StoreTest {
             store.gone(listOf("n"))
             store.put(weights + session(SessionType.SLEEP, "n", 0, 2 * HOUR))
         }
+    }
+
+    @Test
+    fun `what was typed can be changed and deleted, one value per day`() {
+        val day = LocalDate.ofEpochDay(1)
+        fun type(hour: Int, vararg values: Pair<Metric, Double?>) = store.type(day, hour * HOUR, 0, mapOf(*values))
+        fun typed(metric: Metric) = store.days(metric, 0).filter { it.source == TYPED }.map { it.value }
+        store.put(listOf(Record(OPEN_SCALE, "w", listOf(one(Metric.WEIGHT, 40 * HOUR, 76.0)))))
+        type(30, Metric.WEIGHT to 75.0, Metric.WAIST to 84.0)
+        assertEquals("before openScale, even if that is newer", 75.0, pickSource(store.days(Metric.WEIGHT, 0)).getValue(day).value, 0.0)
+        type(32, Metric.WEIGHT to 75.5)
+        assertEquals(listOf(75.5) to listOf(84.0), typed(Metric.WEIGHT) to typed(Metric.WAIST))
+        type(33, Metric.WEIGHT to null, Metric.HIPS to null)
+        assertEquals(emptyList<Double>() to listOf(84.0), typed(Metric.WEIGHT) to typed(Metric.WAIST))
+        assertEquals("openScale's own stays", 1, count(Metric.WEIGHT))
+
+        type(33, Metric.WAIST to null)
+        assertEquals(emptyList<Double>(), typed(Metric.WAIST))
+        type(34, Metric.WAIST to 83.0)
+        assertEquals("deleted is not forbidden", listOf(83.0), typed(Metric.WAIST))
+        assertEquals("the copy hears of the deleted weight too", listOf("waist 1 1", "weight 1 0", "weight 1 1"), send().sorted())
     }
 
     @Test

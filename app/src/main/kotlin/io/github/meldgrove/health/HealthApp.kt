@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import io.github.meldgrove.health.core.Asked
 import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.Connection
 import io.github.meldgrove.health.core.DayCheck
@@ -28,6 +29,7 @@ import io.github.meldgrove.health.core.dayOf
 import io.github.meldgrove.health.core.nightValues
 import io.github.meldgrove.health.core.pickSource
 import io.github.meldgrove.health.core.timePerDay
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +65,10 @@ class Snapshot(
     fun shown(measures: List<Measure>) = measures.filter { !it.optional || it in arrived }
 
     val check = DayCheck(values, today, steps)
+
+    /** When a value was measured last, up to a [day]. */
+    fun newest(measure: Measure, day: LocalDate = today): LocalDate? = values.getValue(measure).keys.filter { it <= day }.maxOrNull()
+
     val connections by lazy { Connection.of(values, today) }
 
     /** The newest heart rate of today, not one from the evening before. */
@@ -95,6 +101,7 @@ class HealthApp : Application() {
         super.onCreate()
         zones = Zones(settings.getInt("highest_heart_rate", Zones.DEFAULT))
         tiles = settings.getString("tiles", null)?.let(Tiles::decode) ?: Tiles.DEFAULT
+        asked = Asked.decode(settings.getString("asked", "")!!)
         scope.launch {
             changes.collectLatest {
                 // Two years of heart rate take a moment, and Today does not need them.
@@ -112,6 +119,30 @@ class HealthApp : Application() {
         if (tiles == this.tiles) return
         this.tiles = tiles
         settings.edit { putString("tiles", tiles.encode()) }
+    }
+
+    /** What the person wants to be asked for. */
+    var asked by mutableStateOf(Asked())
+        private set
+
+    fun ask(asked: Asked) {
+        this.asked = asked
+        settings.edit { putString("asked", asked.encode()) }
+    }
+
+    /**
+     * Stores what was typed for a [day] and sends it, because it exists nowhere
+     * else. A day in the past gets its noon.
+     */
+    fun type(day: LocalDate, values: Map<Metric, Double?>) {
+        val zone = ZoneId.systemDefault()
+        val time = if (day == LocalDate.now()) Instant.now() else day.atTime(12, 0).atZone(zone).toInstant()
+        scope.launch {
+            withContext(Dispatchers.IO) { store.type(day, time.toEpochMilli(), zone.rules.getOffset(time).totalSeconds, values) }
+            changes.value++
+            work?.join()
+            read()
+        }
     }
 
     fun setHighestHeartRate(bpm: Int) {

@@ -42,8 +42,8 @@ test("counts like the app", () => {
   const values = new Map(usual.values)
   assert.deepEqual(Numbers.usual(values, usual.today), usual.expected)
   assert.equal(Numbers.usual(new Map([...values].slice(-6)), usual.today), null)
-  for (const { period, running, average, change, points } of trends) {
-    const t = Numbers.trend(values, Numbers.PERIODS[period], usual.today, running)
+  for (const { period, running, enough, values: own, average, change, points } of trends) {
+    const t = Numbers.trend(own ? new Map(own) : values, Numbers.PERIODS[period], usual.today, running, enough)
     assert.deepEqual([t.average, t.change, t.points.map((p) => p.value)].flat().map((v) => v && Number(v.toFixed(6))), [average, change, ...points])
   }
   for (const { readings, end, highest, expected } of zones) assert.deepEqual(Numbers.zoneTimes(readings, end, highest), expected)
@@ -146,6 +146,7 @@ test("the dashboard answers its owner only", async () => {
     assert.equal(summary.nights.length, 69)
     assert.equal(summary.days.weight.length > 60, true)
     assert.equal(summary.days.heart_rate, undefined)
+    assert.deepEqual([summary.days.waist.length, summary.days.right_thigh.length, summary.days.left_thigh], [10, 3, []])
     const [{ start, end, heart, zones }] = summary.activities
     assert.equal(heart.length, 32)
     assert.equal(zones.reduce((a, b) => a + b), end - start)

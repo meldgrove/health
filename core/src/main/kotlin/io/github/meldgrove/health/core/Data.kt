@@ -37,6 +37,15 @@ enum class Metric(val id: Int, val title: String) {
 
     /** What kind of activity it was, as the id of a [Sport]. */
     SPORT(23, "Sport"),
+
+    // Measured with a tape and typed in, in cm. Each side is its own type: see [Site].
+    WAIST(24, "Waist"),
+    CHEST(25, "Chest"),
+    HIPS(26, "Hips"),
+    RIGHT_UPPER_ARM(27, "Right upper arm"),
+    LEFT_UPPER_ARM(28, "Left upper arm"),
+    RIGHT_THIGH(29, "Right thigh"),
+    LEFT_THIGH(30, "Left thigh"),
 }
 
 /** Something with a beginning, an end and parts. */
@@ -78,6 +87,8 @@ fun decodeStages(text: String, start: Long): List<Stage> = text.split(',').filte
     kind?.let { Stage(it, start + from * 1000, start + to * 1000) }
 }
 
+/** What the person has typed into this app. The same for every build of it. */
+const val TYPED = "io.github.meldgrove.health"
 const val OPEN_SCALE = "com.health.openscale"
 const val GADGETBRIDGE = "nodomain.freeyourgadget.gadgetbridge"
 
@@ -87,7 +98,8 @@ const val GADGETBRIDGE = "nodomain.freeyourgadget.gadgetbridge"
  * not listed follow by name, so the choice does not change between two reads.
  */
 fun rank(source: String): String = when {
-    source.startsWith(OPEN_SCALE) -> "0"
-    source == GADGETBRIDGE -> "1"
-    else -> "2$source"
+    source == TYPED -> "0"
+    source.startsWith(OPEN_SCALE) -> "1"
+    source == GADGETBRIDGE -> "2"
+    else -> "3$source"
 }

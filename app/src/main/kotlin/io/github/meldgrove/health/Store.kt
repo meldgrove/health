@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.DayValue
+import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Night
@@ -16,6 +17,7 @@ import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
 import io.github.meldgrove.health.core.Sheet
 import io.github.meldgrove.health.core.SlotValue
+import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.Workout
 import io.github.meldgrove.health.core.decodeStages
 import io.github.meldgrove.health.core.encode
@@ -30,7 +32,7 @@ data class Progress(val token: String?, val readAt: Long, val history: Boolean, 
 /** What one source has delivered of one type. */
 data class Delivered(val source: String, val count: Int, val newest: Long)
 
-/** What one source measured on the scale at one time. */
+/** What one source measured of the body at one time. */
 data class Measurement(val source: String, val time: Long, val offset: Int, val values: Map<Metric, Double>)
 
 /** A person in openScale. */
@@ -116,6 +118,24 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     }
 
     /**
+     * Stores what the person typed for a [day], one record per type and day: a new
+     * number replaces the one before, and null deletes it.
+     */
+    fun type(day: LocalDate, time: Long, offset: Int, values: Map<Metric, Double?>) = inTransaction { db ->
+        val source = db.idOf("SELECT id FROM source WHERE name = ?", "INSERT INTO source (name) VALUES (?)", TYPED)
+        for ((metric, value) in values) {
+            val name = "${metric.id} ${day.toEpochDay()}"
+            val id = db.idOf("SELECT id FROM record WHERE record_id = ? AND source = ?", "INSERT INTO record (record_id, source) VALUES (?, ?)", name, source)
+            db.clear(id)
+            if (value == null) {
+                db.drop(id)
+                continue
+            }
+            db.execSQL("INSERT OR REPLACE INTO sample VALUES (?, ?, ?, ?, ?, ?, ?)", arrayOf<Any>(metric.id, time, source, time, offset, value, id))
+        }
+    }
+
+    /**
      * Keeps what the source has deleted. Only a record whose time another one
      * from the same source covers goes: that is a correction, and both together
      * would count twice.
@@ -136,7 +156,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         )
     }
 
-    /** The same for one measurement on the scale. */
+    /** The same for one measurement of the body. */
     fun delete(measurement: Measurement) = inTransaction { db ->
         db.forget(
             db.rows(
@@ -156,7 +176,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         )
     }
 
-    /** Everything measured on the scale on one day, from all sources. */
+    /** Everything measured of the body on one day, from all sources. */
     fun measurements(day: LocalDate): List<Measurement> = readableDatabase.rows(
         "SELECT name, start, offset_s, type, value FROM sample $FROM_SOURCE WHERE type IN (${BODY.ids()}) AND (start / 1000 + offset_s) / 86400 = ? ORDER BY start",
         day.toEpochDay(),
@@ -423,7 +443,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         const val ASIDE = "#"
         const val SHOWN = "name NOT LIKE '%$ASIDE%'"
         const val FROM_SOURCE = "JOIN source ON source.id = source AND $SHOWN"
-        val BODY = listOf(Metric.WEIGHT, Metric.BODY_FAT, Metric.MUSCLE)
+        val BODY = Group.BODY.measures.mapNotNull { it.metric }
         val AT_NIGHT = setOf(Metric.HRV, Metric.HRV_SDNN)
 
         /** Measured over a stretch of time, not at one moment. */

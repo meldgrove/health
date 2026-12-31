@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Metric
+import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.OPEN_SCALE
 import io.github.meldgrove.health.core.records
 import java.time.Instant
@@ -171,7 +172,7 @@ private const val NOTHING = "Nothing yet"
 private fun lines(app: HealthApp): List<Line> {
     val lines = HealthConnect.Type.entries.map { type ->
         val delivered = type.metric?.let(app.store::delivered) ?: type.session?.let(app.store::delivered).orEmpty()
-        type to Line(type.title, delivered, app.store.progress(type.name)?.error)
+        type to Line(type.title, delivered.filter { it.source != TYPED }, app.store.progress(type.name)?.error)
     }
     val muscle = Line("Muscle", app.store.delivered(Metric.MUSCLE), app.store.progress(OPEN_SCALE)?.error)
     val (some, none) = lines.partition { (_, line) -> line.delivered.isNotEmpty() || line.state != null }

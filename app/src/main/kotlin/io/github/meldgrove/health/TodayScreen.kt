@@ -47,17 +47,20 @@ fun clock(time: Long, offset: Int? = null): String = CLOCK.format(
 
 /** First what differs from usual, then what the person has chosen. */
 @Composable
-fun TodayScreen(data: Snapshot, app: HealthApp, notice: String?, onSources: () -> Unit, onAll: () -> Unit, onOpen: (Measure) -> Unit) {
+fun TodayScreen(data: Snapshot, app: HealthApp, notice: String?, onSources: () -> Unit, onAll: () -> Unit, onType: () -> Unit, onOpen: (Measure) -> Unit) {
     val scroll = rememberScrollState()
     val page = remember { arrayOf(Rect.Zero) }
     Box(Modifier.onGloballyPositioned { page[0] = it.boundsInRoot() }) {
         Screen(scroll = scroll) {
-            Title(if (data.empty) "Today" else data.check.headline(), data.today.format(LONG_DAY))
+            Title(if (data.empty) "Today" else data.check.headline(), data.today.format(LONG_DAY)) {
+                IconButton(Sign.PLUS, "Add measurement", Modifier.background(palette.card, CircleShape), onClick = onType)
+            }
             if (notice != null) Card {
                 Label(notice, 16)
                 Button(if (data.empty) "Choose sources" else "Open sources", Modifier.padding(top = 12.dp), onClick = onSources)
             }
             if (data.empty) return@Screen
+            Overdue(data, app.asked, onType)
             Differs(data, onOpen)
             YourTiles(data, app.tiles, app.zones, scroll, { page[0] }, app::arrange, onOpen)
             Row(

@@ -227,6 +227,12 @@ private fun Content(data: Snapshot, tile: Tile, zones: Zones) {
             if (tile.wide) PressureChart(data, Period.MONTH, 72.dp, null)
             Soft(if (newest == null) data.last(measure) else "at ${clock(newest.time, newest.offset)}", size = 13)
         }
+        value == null && measure.lasting && data.check.last(measure) != null -> {
+            val (day, last) = data.check.last(measure)!!
+            Value(measure.text(last), size = 26)
+            if (tile.wide) TrendChart(remember(data) { data.trend(measure, Period.MONTH) }, measure, 72.dp, null)
+            Soft("on ${day.format(DAY_MONTH)}", size = 13)
+        }
         value == null -> {
             Missing()
             Soft(data.last(measure), size = 13)
@@ -247,7 +253,8 @@ private fun Content(data: Snapshot, tile: Tile, zones: Zones) {
 @Composable
 fun Missing(text: String = "No value today") = Label(text, 17, color = palette.soft)
 
-fun Snapshot.trend(measure: Measure, period: Period) = Trend.of(values.getValue(measure), period, today, measure.running)
+fun Snapshot.trend(measure: Measure, period: Period) =
+    Trend.of(values.getValue(measure), period, today, measure.running, measure.enough(period))
 
 /** While editing: what the tile shows, and below it a handle, its size, and a button to remove it. */
 @Composable

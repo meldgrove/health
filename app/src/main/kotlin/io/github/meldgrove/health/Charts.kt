@@ -218,12 +218,13 @@ fun TrendChart(
         for ((points) in trends) {
             band(points.mapIndexed { i, it -> it.usual?.let { usual -> Triple(x(i), scale.y(usual.high), scale.y(usual.low)) } }, color)
             val places = points.mapIndexed { i, it -> it.value?.let { value -> Offset(x(i), scale.y(value)) } }
-            lines(if (open) places.dropLast(1) else places, color)
+            // What hardly changes is measured now and then, so the line goes on to the next value.
+            lines(if (open) places.dropLast(1) else if (measure.lasting) places.filterNotNull() else places, color)
             if (!weeks && points.size <= 31) points.forEachIndexed { i, it ->
                 val usual = it.usual
                 if (it.value != null && usual != null && usual.state(measure, it.value!!) != State.USUAL && !(open && i == points.lastIndex)) ring(places[i]!!, color)
             }
-            places.last()?.let { if (open) ring(it, colors.soft) else end(it, color) }
+            (if (measure.lasting) places.lastOrNull { it != null } else places.last())?.let { if (open) ring(it, colors.soft) else end(it, color) }
         }
         if (dates) axis(
             listOf(0f to points.first().from, wide / 2 to points[points.size / 2].from).map { (x, day) -> x to day.format(if (weeks) MONTH_YEAR else DAY_MONTH) } + (wide to "today"),
@@ -261,8 +262,8 @@ fun Spark(trend: Trend, usual: Usual?, measure: Measure, modifier: Modifier) {
         Plot(this, measurer, colors, size.height, size.width).apply {
             if (usual != null) drawRoundRect(color.copy(alpha = BAND), Offset(0f, scale.y(usual.high)), Size(size.width, (scale.y(usual.low) - scale.y(usual.high)).coerceAtLeast(2.dp.toPx())), CornerRadius(3.dp.toPx()))
             val places = points.mapIndexed { i, it -> it.value?.let { value -> Offset(x(i), scale.y(value)) } }
-            lines(places, color)
-            places.last()?.let { drawCircle(ground, 5.dp.toPx(), it); drawCircle(color, 3.5.dp.toPx(), it) }
+            lines(if (measure.lasting) places.filterNotNull() else places, color)
+            (if (measure.lasting) places.lastOrNull { it != null } else places.last())?.let { drawCircle(ground, 5.dp.toPx(), it); drawCircle(color, 3.5.dp.toPx(), it) }
         }
     }
 }

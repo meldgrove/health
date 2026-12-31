@@ -41,10 +41,16 @@ import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Period
+import io.github.meldgrove.health.core.TYPED
+import java.time.LocalDate
 
 private enum class Tab(val title: String, val sign: Sign) { TODAY("Today", Sign.SUN), ALL("All data", Sign.GRID), CONNECTIONS("Connections", Sign.LINK) }
 
 private const val SOURCES = "SOURCES"
+private const val ASKED = "ASKED"
+
+/** Followed by the day, and what to begin with if something was chosen. */
+private const val TYPE = "TYPE"
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as HealthApp
@@ -112,7 +118,7 @@ class MainActivity : ComponentActivity() {
         app.read()
     }
 
-    /** Pages are opened on top of a tab: the name of a value, or [SOURCES]. */
+    /** Pages are opened on top of a tab: the name of a value, [SOURCES], [TYPE] or [ASKED]. */
     @Composable
     private fun Content() = Column(Modifier.fillMaxSize().background(palette.ground).statusBarsPadding()) {
         var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
@@ -124,6 +130,7 @@ class MainActivity : ComponentActivity() {
         fun leave() { states.removeState("$tab$path"); path = path.substringBeforeLast('/', "") }
         fun open(page: String) { path += "/$page" }
         fun open(measure: Measure) = open(measure.name)
+        fun type(day: LocalDate, first: Measure? = null) = open("$TYPE:${day.toEpochDay()}:${first?.name.orEmpty()}")
         fun choose(next: Tab) {
             while (path.isNotEmpty()) leave()
             tab = next
@@ -146,15 +153,20 @@ class MainActivity : ComponentActivity() {
             ) else if (data != null) states.SaveableStateProvider("$tab$path") {
                 val measure = Measure.entries.find { it.name == page }
                 when {
+                    page == ASKED -> AskedScreen(app.asked, app::ask, ::leave)
+                    page.startsWith(TYPE) -> page.split(':').let { (_, day, first) ->
+                        TypeScreen(data, app, Measure.entries.find { it.name == first }, LocalDate.ofEpochDay(day.toLong()), { open(ASKED) }, ::leave)
+                    }
                     measure == Measure.SLEEP -> SleepScreen(data, app, ::sourceName, ::open, { choose(Tab.CONNECTIONS) }, ::leave)
-                    measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, { period = it }, { leave(); open(it) }, ::leave)
-                    tab == Tab.TODAY -> TodayScreen(data, app, notice(data), { open(SOURCES) }, { choose(Tab.ALL) }, ::open)
+                    measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, { period = it }, { leave(); open(it) }, ::type, ::leave)
+                    tab == Tab.TODAY -> TodayScreen(data, app, notice(data), { open(SOURCES) }, { choose(Tab.ALL) }, { type(data.today) }, ::open)
                     tab == Tab.ALL -> AllDataScreen(data, { open(SOURCES) }, ::open)
                     else -> ConnectionsScreen(data)
                 }
             }
         }
-        Tabs(tab, ::choose)
+        // The keyboard needs the room.
+        if (!page.startsWith(TYPE)) Tabs(tab, ::choose)
     }
 
     /** Why there is nothing to see. Null when all is well. */
@@ -164,14 +176,14 @@ class MainActivity : ComponentActivity() {
         val allowed = HealthConnect.Type.entries.count { app.healthConnect.allowed(it.permission) }
         return when {
             data.empty && app.reading && allowed > 0 -> "Reading your data for the first time. This can take a few minutes."
-            data.empty && allowed == 0 -> "Health shows sleep, heart rate, steps, weight and activities from your other apps in one place. Choose what it may read."
-            data.empty -> "No data yet. The apps that measure have to write to Health Connect first."
+            data.empty && allowed == 0 -> "Health shows sleep, heart rate, steps, weight and activities from your other apps in one place. Choose what it may read, or type in your own measurements with +."
+            data.empty -> "No data yet. The apps that measure have to write to Health Connect first. Your own measurements you can type in with +."
             HealthConnect.Type.entries.any { app.healthConnect.allowed(it.permission) && app.store.progress(it.name)?.error != null } -> "Some data could not be read."
             else -> app.sync.state?.error
         }
     }
 
-    private fun sourceName(source: String): String = try {
+    private fun sourceName(source: String): String = if (source == TYPED) "your own entries" else try {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(source, 0)).toString()
     } catch (_: PackageManager.NameNotFoundException) {
         source

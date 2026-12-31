@@ -3,7 +3,7 @@
 import { seal, writeToken } from "../crypto.mjs"
 import { DAY, MINUTE } from "../public/numbers.mjs"
 
-const BAND = "nodomain.freeyourgadget.gadgetbridge", SCALE = "com.health.openscale"
+const BAND = "nodomain.freeyourgadget.gadgetbridge", SCALE = "com.health.openscale", HAND = "io.github.meldgrove.health"
 
 /** The same numbers in every run. */
 function random(seed) {
@@ -38,6 +38,8 @@ function sheetsOf(day, ago, now) {
   add("weight", SCALE, [[at(430), at(430), offset, 75 + r(15) / 10]])
   add("body_fat", SCALE, [[at(430), at(430), offset, 18 + r(20) / 10]])
   if (ago < 45) add("muscle", SCALE, [[at(430), at(430), offset, 41 + r(15) / 10]])
+  if (ago % 7 === 2) add("waist", HAND, [[at(435), at(435), offset, 84 + Math.round(ago / 10) / 2 + r(10) / 10]])
+  if (ago % 28 === 2) for (const [type, size] of [["chest", 101], ["hips", 97], ["right_upper_arm", 33], ["right_thigh", 56]]) add(type, HAND, [[at(435), at(435), offset, size + r(10) / 10]])
   if (rows) add("activity", BAND, [[at(730), at(762), offset, "Rowing", ""]])
   return sheets
 }

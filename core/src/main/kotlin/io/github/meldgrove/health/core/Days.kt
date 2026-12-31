@@ -144,8 +144,11 @@ data class Trend(val points: List<Point>, val average: Double?, val change: Doub
     data class Point(val from: LocalDate, val to: LocalDate, val value: Double?, val usual: Usual?)
 
     companion object {
-        /** With [running], a sum that still grows, such as steps, today is shown but not averaged. */
-        fun of(values: Map<LocalDate, Double>, period: Period, today: LocalDate, running: Boolean = false): Trend {
+        /**
+         * With [running], a sum that still grows, such as steps, today is shown but not averaged.
+         * Compared only when the period before has [enough] values to say something.
+         */
+        fun of(values: Map<LocalDate, Double>, period: Period, today: LocalDate, running: Boolean = false, enough: Int = period.days / 4): Trend {
             val whole = if (running) values - today else values
             val points = (period.days / period.step - 1 downTo 0).map { i ->
                 val to = today.minusDays(i.toLong() * period.step)
@@ -154,9 +157,8 @@ data class Trend(val points: List<Point>, val average: Double?, val change: Doub
             }
             val start = points.first().from
             val now = average(whole, start, today)
-            // Compared only when the period before has enough values to say something.
             val old = start.minusDays(period.days.toLong())
-            val before = values.keys.count { it >= old && it < start }.takeIf { it >= period.days / 4 }?.let { average(values, old, start.minusDays(1)) }
+            val before = values.keys.count { it >= old && it < start }.takeIf { it >= enough }?.let { average(values, old, start.minusDays(1)) }
             return Trend(points, now, if (now != null && before != null) now - before else null)
         }
 
