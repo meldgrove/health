@@ -22,7 +22,7 @@ A SQLite database in the app's private storage. The code is
 | `record` | a record with the id its app gave it, and its state: there, deleted by its source, or deleted in this app |
 | `sample` | one number at one time, or for a stretch of time. The types and their units are in [`Data.kt`](../core/src/main/kotlin/io/github/meldgrove/health/core/Data.kt) |
 | `session` | something with a beginning and an end: sleep with its stages, an activity, or mindfulness |
-| `progress` | where reading goes on for one type, and what went wrong last time |
+| `progress` | where reading goes on for one type, and what went wrong last time; also that the activities were read again after more kinds were added |
 | `waiting` | a day of one type and source that changed since it was last sent; triggers fill it |
 | `sent` | a hash of what was last sent for such a day |
 
@@ -35,6 +35,8 @@ A SQLite database in the app's private storage. The code is
 - **Blood pressure** is two samples with the same time and source.
 - **The kind of an activity** is a sample too, because its title can be in any
   language.
+  The kind the person chose is a sample with the source of typed values. It counts for the
+  activity that starts at the same time, and goes when that is deleted in the app.
 - **Sleep** goes by record id, because Gadgetbridge moves the start and end of a
   night when later data arrives and keeps the id.
 - **Corrections:** some apps correct a night, steps or a distance by deleting the record and

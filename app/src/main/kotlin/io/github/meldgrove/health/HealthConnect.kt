@@ -18,7 +18,6 @@ import android.health.connect.datatypes.CyclingPedalingCadenceRecord
 import android.health.connect.datatypes.DistanceRecord
 import android.health.connect.datatypes.ElevationGainedRecord
 import android.health.connect.datatypes.ExerciseSessionRecord
-import android.health.connect.datatypes.ExerciseSessionType
 import android.health.connect.datatypes.HeartRateRecord
 import android.health.connect.datatypes.HeartRateVariabilityRmssdRecord
 import android.health.connect.datatypes.InstantRecord
@@ -44,7 +43,6 @@ import io.github.meldgrove.health.core.Record
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
-import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.Stage
 import io.github.meldgrove.health.core.StageKind
 import java.time.Instant
@@ -69,13 +67,14 @@ class HealthConnect(private val context: Context, private val store: Store) {
             val before = store.progress(type.name)
             val history = allowed(HISTORY)
             try {
-                // Versions before the workout details did not store the sport of an activity.
-                val incomplete = type == Type.ACTIVITY && store.delivered(Metric.SPORT).isEmpty()
+                // Earlier versions knew no or only a few kinds of activity and stored the others without a name.
+                val incomplete = type == Type.ACTIVITY && store.progress(ALL_SPORTS) == null
                 val next = if (before?.token == null) readAll(manager, type) else readChanges(manager, type, before.token).also {
                     // After the changes, because only they tell what was deleted.
                     if (incomplete || (history && !before.history)) readRecords(manager, type)
                 }
                 store.save(type.name, Progress(next, System.currentTimeMillis(), history, null))
+                if (incomplete) store.save(ALL_SPORTS, Progress(null, System.currentTimeMillis(), history, null))
             } catch (e: HealthConnectException) {
                 store.save(type.name, Progress(before?.token, System.currentTimeMillis(), before?.history ?: false, reason(e)))
             } catch (e: SecurityException) {
@@ -174,6 +173,10 @@ class HealthConnect(private val context: Context, private val store: Store) {
 
     companion object {
         private const val NO_PAGE = -1L
+
+        /** Stands in the progress once all activities were read with every kind in [sport]. */
+        private const val ALL_SPORTS = "ACTIVITY all sports"
+
         const val HISTORY = HealthPermissions.READ_HEALTH_DATA_HISTORY
         const val BACKGROUND = HealthPermissions.READ_HEALTH_DATA_IN_BACKGROUND
 
@@ -245,18 +248,6 @@ class HealthConnect(private val context: Context, private val store: Store) {
             StageType.STAGE_TYPE_SLEEPING -> StageKind.ASLEEP
             StageType.STAGE_TYPE_AWAKE, StageType.STAGE_TYPE_AWAKE_IN_BED, StageType.STAGE_TYPE_AWAKE_OUT_OF_BED -> StageKind.AWAKE
             else -> null
-        }
-
-        private fun sport(type: Int): Sport = when (type) {
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_ROWING_MACHINE, ExerciseSessionType.EXERCISE_SESSION_TYPE_ROWING -> Sport.ROWING
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_STRENGTH_TRAINING, ExerciseSessionType.EXERCISE_SESSION_TYPE_WEIGHTLIFTING -> Sport.STRENGTH
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_WALKING -> Sport.WALKING
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING, ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING_TREADMILL -> Sport.RUNNING
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_BIKING, ExerciseSessionType.EXERCISE_SESSION_TYPE_BIKING_STATIONARY -> Sport.CYCLING
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_HIKING -> Sport.HIKING
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_SWIMMING_POOL, ExerciseSessionType.EXERCISE_SESSION_TYPE_SWIMMING_OPEN_WATER -> Sport.SWIMMING
-            ExerciseSessionType.EXERCISE_SESSION_TYPE_YOGA -> Sport.YOGA
-            else -> Sport.OTHER
         }
     }
 }

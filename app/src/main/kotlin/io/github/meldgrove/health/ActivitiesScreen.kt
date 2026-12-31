@@ -11,7 +11,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,14 +27,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
+import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.Workout
 import io.github.meldgrove.health.core.Zones
 import io.github.meldgrove.health.core.closest
@@ -48,7 +54,7 @@ import kotlinx.coroutines.withContext
 private val WEEKDAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
 @Composable
-fun ActivitiesPage(data: Snapshot, store: Store, zones: Zones, sourceName: (String) -> String, onDelete: (Activity) -> Unit) {
+fun ActivitiesPage(data: Snapshot, store: Store, zones: Zones, sourceName: (String) -> String, onChoose: (Activity, Sport?) -> Unit, onDelete: (Activity) -> Unit) {
     if (data.activities.isEmpty()) {
         Card {
             Label("No activities yet", 18, color = palette.soft)
@@ -56,13 +62,15 @@ fun ActivitiesPage(data: Snapshot, store: Store, zones: Zones, sourceName: (Stri
         }
         return
     }
-    var open by remember(data) { mutableStateOf(data.activities.first()) }
-    Detail(open, store, zones, data.today, sourceName(open.source)) { onDelete(open) }
+    // Not the activity itself: it is another object after each reading and after a change.
+    var chosen by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    val open = data.activities.find { it.source to it.session.start == chosen } ?: data.activities.first()
+    Detail(open, store, zones, data.today, sourceName(open.source), { onChoose(open, it) }) { onDelete(open) }
     val others = data.activities.filter { it !== open }
     if (others.isNotEmpty()) Card {
         others.forEachIndexed { i, it ->
             if (i > 0) Hairline()
-            Item(it, zones, data.today) { open = it }
+            Item(it, zones, data.today) { chosen = it.source to it.session.start }
         }
     }
     if (data.moreActivities) Note("The newest ${data.activities.size} activities.")
@@ -73,14 +81,14 @@ fun day(session: Session, today: LocalDate): String = dayOf(session.start, sessi
 private fun date(session: Session, today: LocalDate): String = day(session, today) + ", " + clock(session.start, session.offset)
 
 @Composable
-private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalDate, source: String, onDelete: () -> Unit) = Card {
+private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalDate, source: String, onChoose: (Sport?) -> Unit, onDelete: () -> Unit) = Card {
     val session = activity.session
     val readings = activity.heartRate
     val found by produceState<Workout?>(null, activity) { value = withContext(Dispatchers.IO) { store.workout(activity.source, session) } }
     // Until the new one is read, this is still the activity shown before.
     val workout = found?.takeIf { it.session == session }
     val touch = rememberTouch(activity)
-    Head(session.title, date(session, today))
+    Head(activity.name, date(session, today))
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Fact(time(session.end - session.start), "Time", Modifier.weight(1f))
         Fact(if (readings.isEmpty()) "none" else number(readings.map { it.value }.average()) + " bpm", "Average heart rate", Modifier.weight(1f))
@@ -98,8 +106,32 @@ private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalD
         if (speed.size > 1) Curve(name, session, speed, palette.steps, touch, Modifier.padding(top = 16.dp), top = "fastest", shortestGap = REST, format = workout.sport::speed)
         if (power.size > 1) Curve("Power", session, power, palette.steps, touch, Modifier.padding(top = 16.dp), shortestGap = REST) { number(it) + " W" }
     }
-    Soft("From $source.", Modifier.padding(top = 8.dp), 13)
-    DeleteButton("this activity", "${session.title}, ${date(session, today)}, ${time(session.end - session.start)}. The heart rate stays.", onDelete = onDelete)
+    Soft(if (activity.chosen == null) "From $source." else "From $source, which calls it “${session.title}”. You chose the type.", Modifier.padding(top = 8.dp), 13)
+    if (activity.chosen != null || workout?.sport in Sport.OF_STRENGTH) SportButton(activity, onChoose)
+    DeleteButton("this activity", "${activity.name}, ${date(session, today)}, ${time(session.end - session.start)}. The heart rate stays.", onDelete = onDelete)
+}
+
+/** Sources only know strength training and weightlifting, so the person can say more. */
+@Composable
+private fun SportButton(activity: Activity, onChoose: (Sport?) -> Unit) {
+    var asking by remember(activity.source, activity.session.start) { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { asking = true }, Alignment.CenterStart) {
+        Label("Change type", 15, weight = FontWeight.Medium)
+    }
+    if (asking) Question("What kind of training was it?", { asking = false }) {
+        fun choose(sport: Sport?) { asking = false; onChoose(sport) }
+        Column(Modifier.selectableGroup()) {
+            Sport.OF_STRENGTH.forEachIndexed { i, it ->
+                val on = it == activity.chosen
+                if (i > 0) Hairline()
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(on, role = Role.RadioButton) { choose(it) }, verticalAlignment = Alignment.CenterVertically) {
+                    Label(it.title, 16, Modifier.weight(1f), if (on) FontWeight.SemiBold else FontWeight.Normal)
+                    if (on) Label("Chosen", 14)
+                }
+            }
+        }
+        if (activity.chosen != null) QuietButton("Back to “${activity.session.title}”") { choose(null) }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -163,7 +195,7 @@ private fun Fact(value: String, name: String, modifier: Modifier) = Column(modif
 private fun Item(activity: Activity, zones: Zones, today: LocalDate, onOpen: () -> Unit) = Column(
     Modifier.fillMaxWidth().clickable(onClickLabel = "Show details", onClick = onOpen).padding(vertical = 12.dp),
 ) {
-    Head(activity.session.title, date(activity.session, today))
+    Head(activity.name, date(activity.session, today))
     Row(Modifier.fillMaxWidth()) {
         Soft(time(activity.session.end - activity.session.start), Modifier.weight(1f), 16)
         if (activity.heartRate.isEmpty()) Soft("No heart rate", size = 16, align = TextAlign.End)

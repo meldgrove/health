@@ -9,6 +9,9 @@ export const TYPED = "io.github.meldgrove.health"
 const OPEN_SCALE = "com.health.openscale"
 const GADGETBRIDGE = "nodomain.freeyourgadget.gadgetbridge"
 
+/** The kinds of strength training the person can choose in the app, by the number a "sport" has. */
+export const CHOSEN_SPORTS = { 2: "Strength training", 62: "Bodybuilding", 63: "Powerlifting", 14: "Weightlifting", 64: "Functional training" }
+
 export const rank = (source) => source === TYPED ? "0" : source.startsWith(OPEN_SCALE) ? "1" : source === GADGETBRIDGE ? "2" : `3${source}`
 const byRank = (a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0)
 export const bestSource = (sources) => [...sources].sort(byRank)[0]

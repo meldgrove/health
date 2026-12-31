@@ -121,7 +121,7 @@ function heartToday() {
         }
         for (const a of data.activities.filter((a) => a.end > from)) {
           bar(x(a.start), height + 6, Math.max(4, x(a.end) - x(a.start)), 12, "var(--heart)", 2)
-          text(a.title, x((a.start + a.end) / 2), height + 34)
+          text(nameOf(a), x((a.start + a.end) / 2), height + 34)
         }
         add("line", { x1: x(now), x2: x(now), y1: 0, y2: height + 18, stroke: "var(--hair)", "stroke-width": 1.5 })
       }
@@ -279,16 +279,18 @@ function sleep() {
 
 // ---- activities --------------------------------------------------------------
 
+const nameOf = (a) => a.chosen || a.title || "Activity"
 const zoneBar = (zones) => el("div", { class: "zones", role: "img", "aria-label": zones.map((z, i) => z && `zone ${i + 1}: ${time(z)}`).filter(Boolean).join(", ") },
   zones.map((z, i) => z > 0 && el("i", { style: `flex:${z};background:var(--zone${i + 1})` })))
 const average = (a) => number(a.heart.reduce((sum, r) => sum + r[1], 0) / a.heart.length)
 const when = (a) => { const d = dayOf(a.start, a.offset); return `${d === today() ? "Today" : day(d, "week")}, ${clock(a.start, a.offset)}` }
 
 function detail(a) {
-  const parts = [head(a.title || "Activity", when(a)).node, el("div", { class: "facts" },
+  const parts = [head(nameOf(a), when(a)).node, el("div", { class: "facts" },
     el("div", {}, value(time(a.end - a.start)), el("p", { class: "soft" }, "Time")),
     el("div", {}, value(a.heart.length ? `${average(a)} bpm` : "none"), el("p", { class: "soft" }, "Average heart rate")))]
-  if (!a.heart.length) return card(...parts, el("p", { class: "soft" }, "No heart rate for this activity."))
+  const from = `From ${sourceName(a.source)}${a.chosen ? `, which calls it “${a.title}”. You chose the type` : ""}.`
+  if (!a.heart.length) return card(...parts, el("p", { class: "soft" }, `No heart rate for this activity. ${from}`))
   const low = Math.min(...a.heart.map((r) => r[1])), high = Math.max(...a.heart.map((r) => r[1])), length = a.end - a.start, split = runs(a.heart)
   const title = head("Heart rate", `highest ${number(high)} bpm`)
   return card(...parts, title.node, chart({
@@ -301,7 +303,7 @@ function detail(a) {
       axis([[0, "0 min"], [wide / 2, time(length / 2)], [wide, time(length)]])
     }
   }), zoneBar(a.zones), el("div", { class: "keys soft" }, a.zones.map((z, i) => z > 0 && el("span", {}, dot(`--zone${i + 1}`, true), `Zone ${i + 1}: ${time(z)}`))),
-  el("p", { class: "soft" }, `From ${sourceName(a.source)}. Zones for a highest heart rate of ${data.highest}.`))
+  el("p", { class: "soft" }, `${from} Zones for a highest heart rate of ${data.highest}.`))
 }
 
 function activities() {
@@ -314,7 +316,7 @@ function activities() {
     el("div", { class: "bar" }, el("h2", {}, "Activities"), el("span", { class: "soft" }, `${data.moreActivities ? "the newest " : ""}${all.length}`)),
     el("div", { class: "two" }, detail(all[shownActivity]), card(all.slice(start, start + LIST).map((a, i) =>
       el("button", { class: "item", "aria-pressed": String(start + i === shownActivity), onclick: () => show(start + i) },
-        head(a.title || "Activity", when(a)).node,
+        head(nameOf(a), when(a)).node,
         el("div", { class: "head" }, el("span", { class: "soft" }, time(a.end - a.start)), el("span", {}, a.heart.length ? `${average(a)} bpm` : "No heart rate")),
         a.zones && zoneBar(a.zones))))))
 }

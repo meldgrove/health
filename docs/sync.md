@@ -35,7 +35,8 @@ all of it yet: breathing, blood oxygen, skin temperature, VO₂ max, blood press
 mindfulness and workout details are only stored. What its source has deleted but
 the app keeps is sent; what is deleted in the app also goes from the server. If
 another person is chosen in openScale, their values replace the ones before, and those
-put aside stay on the phone only.
+put aside stay on the phone only. The kind of strength training a person chose is sent as
+type `sport` with the source `io.github.meldgrove.health`.
 
 A **package** holds many sheets as JSON:
 

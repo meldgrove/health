@@ -324,6 +324,32 @@ class StoreTest {
     }
 
     @Test
+    fun `the person chooses the kind of an activity, and its source keeps its own`() {
+        val session = Session(SessionType.ACTIVITY, HOUR, 2 * HOUR, 0, "Kraft")
+        fun put(id: String, source: String = "a", end: Long = 2 * HOUR) =
+            store.put(listOf(Record(source, id, listOf(Sample(Metric.SPORT, HOUR, end, 0, Sport.STRENGTH.id.toDouble())), listOf(session.copy(end = end)))))
+        put("1")
+        send()
+        store.choose(session, Sport.POWERLIFTING)
+        store.choose(session, Sport.BODYBUILDING)
+        assertEquals(listOf("sport 0 1"), send())
+        put("1", end = 3 * HOUR)
+        assertEquals("after reading a longer one again", mapOf(HOUR to Sport.BODYBUILDING), store.chosen())
+        assertEquals(listOf("Kraft"), store.sessions(SessionType.ACTIVITY, 0).map { it.second.title })
+        assertEquals(Sport.STRENGTH, store.workout("a", session.copy(end = 3 * HOUR)).sport)
+
+        store.choose(session, null)
+        assertEquals(emptyMap<Long, Sport>(), store.chosen())
+
+        store.choose(session, Sport.POWERLIFTING)
+        put("2", "b")
+        store.delete("a", listOf(session.copy(end = 3 * HOUR)))
+        assertEquals("the other app's stays", 1, store.chosen().size)
+        store.delete("b", listOf(session))
+        assertEquals(emptyMap<Long, Sport>(), store.chosen())
+    }
+
+    @Test
     fun `progress is kept per path`() {
         assertNull(store.progress("STEPS"))
         val progress = Progress("token", 5, true, null)

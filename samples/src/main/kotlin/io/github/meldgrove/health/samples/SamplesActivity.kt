@@ -190,6 +190,16 @@ class SamplesActivity : Activity() {
                     PowerRecord.PowerRecordSample(Power.fromWatts(150 + 15 * sin(it / 90.0) + random.nextInt(12)), at(730) + Duration.ofSeconds(it.toLong()))
                 }).build()
             }
+            // Without a title and other values, so the app has to name them itself.
+            if (day.toEpochDay() % 5 == 0L) addPast(at(1025)) {
+                ExerciseSessionRecord.Builder(meta("intervals", at(1000)), at(1000), at(1025), ExerciseSessionType.EXERCISE_SESSION_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING).build()
+            }
+            if (day.toEpochDay() % 5 == 2L) addPast(at(1040)) {
+                ExerciseSessionRecord.Builder(meta("swim", at(1000)), at(1000), at(1040), ExerciseSessionType.EXERCISE_SESSION_TYPE_SWIMMING_OPEN_WATER).build()
+            }
+            if (day.toEpochDay() % 5 == 3L) addPast(at(1050)) {
+                ExerciseSessionRecord.Builder(meta("strength", at(1000)), at(1000), at(1050), ExerciseSessionType.EXERCISE_SESSION_TYPE_STRENGTH_TRAINING).setTitle("Krafttraining").build()
+            }
             // A run on some evenings, named in another language as Gadgetbridge does.
             if (runs) addPast(at(1115)) {
                 ExerciseSessionRecord.Builder(meta("run", at(1080)), at(1080), at(1115), ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING).setTitle("Laufen").build()

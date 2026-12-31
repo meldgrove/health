@@ -54,6 +54,7 @@ class VectorsTest {
         check("types.json", file, obj(
             "samples" to JsonArray(Metric.entries.map { JsonPrimitive(Sheet.typeOf(it)) }),
             "sessions" to JsonArray(SessionType.entries.map { JsonPrimitive(Sheet.typeOf(it)) }),
+            "chosenSports" to JsonObject(Sport.OF_STRENGTH.associate { "${it.id}" to JsonPrimitive(it.title) }),
         ))
     }
 

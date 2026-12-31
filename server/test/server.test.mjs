@@ -70,8 +70,8 @@ test("an old package that comes late or twice changes nothing", () => {
 })
 
 test("takes every type the phone sends", () => {
-  const { samples, sessions } = vectors("types.json")
-  assert.deepEqual([SAMPLES, SESSIONS], [samples, sessions])
+  const { samples, sessions, chosenSports } = vectors("types.json")
+  assert.deepEqual([SAMPLES, SESSIONS, Numbers.CHOSEN_SPORTS], [samples, sessions, chosenSports])
   const store = newStore()
   send(store, 1, ...samples.map((type) => ({ type, source: "a", day: 0, rows: [[1000, 1000, 0, 5]] })), ...sessions.map((type) => ({ type, source: "a", day: 0, rows: [[1000, 2000, 0, "", ""]] })))
   for (const type of samples) assert.deepEqual(store.days(type), [[0, 5, "a"]])
@@ -101,6 +101,15 @@ test("an activity shows the heart rate of the app that recorded it", () => {
   assert.deepEqual(store.heart(0, 9999), [[1000, 100]])
   assert.deepEqual(store.heart(0, 9999, "b.strap"), [[1000, 150], [2000, 151]])
   assert.deepEqual(store.heart(0, 9999, "without.heart.rate"), [[1000, 100]])
+})
+
+test("the kind of an activity comes from the person, not from another app", () => {
+  const store = newStore()
+  const sport = (source, ...rows) => ({ type: "sport", source, day: 0, rows })
+  send(store, 1, sport("a.band", [1000, 2000, 0, 2], [5000, 6000, 0, 2]), sport(Numbers.TYPED, [1000, 2000, 0, 63]))
+  assert.deepEqual([...store.chosenSports()], [[1000, "Powerlifting"]])
+  send(store, 2, sport(Numbers.TYPED))
+  assert.equal(store.chosenSports().size, 0)
 })
 
 test("HRV after 18:00 belongs to the next day, on the clock of the phone", () => {
@@ -149,6 +158,7 @@ test("the dashboard answers its owner only", async () => {
     assert.deepEqual([summary.days.waist.length, summary.days.right_thigh.length, summary.days.left_thigh], [10, 3, []])
     const [{ start, end, heart, zones }] = summary.activities
     assert.equal(heart.length, 32)
+    assert.deepEqual([summary.activities[0].chosen, summary.activities[1].title, summary.activities[1].chosen], [undefined, "Krafttraining", "Powerlifting"])
     assert.equal(zones.reduce((a, b) => a + b), end - start)
     assert.equal((await (await get(`/api/heart?from=${start}&to=${end}`)).json()).length, 32)
     assert.equal((await get("/api/heart?from=0&to=99999999999")).status, 400)

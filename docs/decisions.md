@@ -88,6 +88,13 @@
   device may have counted other steps or meters. A total and its parts are not
   added up. Average power counts breaks as 0; average cadence leaves them out,
   as sports devices do.
+- **The kinds of activity are those of Health Connect,** all 60, because nothing else can
+  arrive. Apple Health knows more, such as pickleball. If the source gives an activity a
+  title, that is shown instead. Indoors and outdoors have their own names where
+  Health Connect tells them apart, but count the same way.
+- **The kind of strength training can be chosen in the app,** because sources only know
+  strength training and weightlifting. The choice is stored as a value of this app beside
+  what the source says, so it can be taken back and reading again does not change it.
 - **Heart rate zones** start at 60, 70, 80 and 90 percent of the highest heart
   rate, which is 190 until it is changed.
 - **The app needs a privacy page for Health Connect** (`VIEW_PERMISSION_USAGE` in

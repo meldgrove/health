@@ -43,4 +43,21 @@ class WorkoutTest {
         assertEquals("standing", Sport.RUNNING.speed(0.0))
         assertEquals(listOf("850 m", "12.35 km"), listOf(850.0, 12_345.0).map(Sport.RUNNING::distance))
     }
+
+    @Test
+    fun `indoors counts as outdoors does`() {
+        for ((inside, outside) in listOf(Sport.TREADMILL to Sport.RUNNING, Sport.INDOOR_CYCLING to Sport.CYCLING, Sport.ROWING_MACHINE to Sport.ROWING, Sport.POOL_SWIMMING to Sport.OPEN_WATER_SWIMMING)) {
+            assertEquals(outside.speed(2.0), inside.speed(2.0))
+            assertEquals(outside.distance(1500.0), inside.distance(1500.0))
+        }
+    }
+
+    @Test
+    fun `the stored numbers stay the same`() {
+        assertEquals(Sport.entries.size, Sport.entries.map { it.id }.toSet().size)
+        assertEquals(
+            listOf(Sport.OTHER, Sport.ROWING, Sport.STRENGTH, Sport.WALKING, Sport.RUNNING, Sport.CYCLING, Sport.HIKING, Sport.SWIMMING, Sport.YOGA),
+            (0..8).map { id -> Sport.entries.first { it.id == id } },
+        )
+    }
 }

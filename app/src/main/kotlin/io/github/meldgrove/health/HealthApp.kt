@@ -20,6 +20,7 @@ import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
+import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.StepTimes
 import io.github.meldgrove.health.core.Tiles
 import io.github.meldgrove.health.core.Usual
@@ -75,7 +76,10 @@ class Snapshot(
     val pulse = heartRate.lastOrNull()?.takeIf { dayOf(it.start, it.offset) == today }
 }
 
-class Activity(val source: String, val session: Session, val heartRate: List<Sample>)
+/** [chosen]: what the person says it was, instead of its source. */
+class Activity(val source: String, val session: Session, val heartRate: List<Sample>, val chosen: Sport?) {
+    val name get() = chosen?.title ?: session.title
+}
 
 class HealthApp : Application() {
     val store by lazy { Store(this) }
@@ -137,8 +141,15 @@ class HealthApp : Application() {
     fun type(day: LocalDate, values: Map<Metric, Double?>) {
         val zone = ZoneId.systemDefault()
         val time = if (day == LocalDate.now()) Instant.now() else day.atTime(12, 0).atZone(zone).toInstant()
+        keep { type(day, time.toEpochMilli(), zone.rules.getOffset(time).totalSeconds, values) }
+    }
+
+    /** Stores and sends what kind of activity it was. Null: what its source says. */
+    fun choose(activity: Activity, sport: Sport?) = keep { choose(activity.session, sport) }
+
+    private fun keep(entry: Store.() -> Unit) {
         scope.launch {
-            withContext(Dispatchers.IO) { store.type(day, time.toEpochMilli(), zone.rules.getOffset(time).totalSeconds, values) }
+            withContext(Dispatchers.IO) { store.entry() }
             changes.value++
             work?.join()
             read()
@@ -206,6 +217,7 @@ class HealthApp : Application() {
         val since = daysAgo(ALL)
         val nights = Night.of(store.sessions(SessionType.SLEEP, since))
         val sessions = store.sessions(SessionType.ACTIVITY, since)
+        val chosen = store.chosen()
         val asleep = nightValues(nights)
         val days = Measure.entries.associateWith { measure ->
             asleep[measure] ?: pickSource(
@@ -229,7 +241,7 @@ class HealthApp : Application() {
         val from = minOf(evening, nights[today]?.start ?: evening)
         return Snapshot(
             today, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone),
-            sessions.take(ACTIVITIES).map { (source, it) -> Activity(source, it, store.heartRate(it.start, it.end, source)) }, sessions.size > ACTIVITIES,
+            sessions.take(ACTIVITIES).map { (source, it) -> Activity(source, it, store.heartRate(it.start, it.end, source), chosen[it.start]) }, sessions.size > ACTIVITIES,
             // One source per day, so an app that has stopped does not hide today's values of another.
             from, store.heartRate(from, daysAgo(0)) + store.heartRate(daysAgo(0), System.currentTimeMillis()),
         )
