@@ -2,6 +2,7 @@ package io.github.meldgrove.health
 
 import android.Manifest
 import android.app.Application
+import android.app.job.JobScheduler
 import android.content.Context
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
@@ -49,6 +50,22 @@ class SyncTest {
     fun close() {
         server.stop(0)
         store.close()
+    }
+
+    @Test
+    fun `the hourly job comes back after Android has dropped it`() {
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        sync.restoreJob()
+        assertEquals(0, scheduler.allPendingJobs.size)
+
+        sync.turnOn(Mailbox("http://127.0.0.1:${server.address.port}", key))
+        scheduler.cancelAll()
+        sync.restoreJob()
+        assertEquals(1, scheduler.allPendingJobs.size)
+
+        sync.turnOff()
+        sync.restoreJob()
+        assertEquals(0, scheduler.allPendingJobs.size)
     }
 
     @Test
