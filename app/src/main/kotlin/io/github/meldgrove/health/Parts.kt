@@ -88,8 +88,10 @@ class Palette(
         Measure.DEEP -> deep
         Measure.REM -> rem
         Measure.LIGHT -> light
-        Measure.AWAKE -> awake
+        Measure.AWAKE, Measure.EFFORT -> awake
+        Measure.SLEEP_SCORE -> sleep
         else -> when (measure.group) {
+            Group.SCORES -> steps
             Group.SLEEP -> sleep
             Group.HEART -> heart
             Group.MOVEMENT -> if (measure == Measure.ACTIVITIES) heart else steps

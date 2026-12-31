@@ -26,8 +26,8 @@ import java.time.ZoneId
 fun minuteOfDay(time: Long, zone: ZoneId = ZoneId.systemDefault()): Int = Instant.ofEpochMilli(time).atZone(zone).toLocalTime().toSecondOfDay() / 60
 
 /** "by now", or "by 14:00" if nothing newer has arrived for an hour. */
-private fun Snapshot.by(): String {
-    val until = steps?.until ?: return ""
+private fun Snapshot.by(measure: Measure): String {
+    val until = when (measure) { Measure.STEPS -> steps?.until; Measure.EFFORT -> effort?.until; else -> null } ?: return ""
     val now = minuteOfDay(System.currentTimeMillis())
     return if (now - until <= 60) " by now" else " by %02d:%02d".format(until / 60 % 24, until % 60)
 }
@@ -35,12 +35,12 @@ private fun Snapshot.by(): String {
 private val Snapshot.midnight get() = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
 /** "Shorter than usual", "Fewer than usual by now". Null without a value or a usual range. */
-fun Snapshot.word(measure: Measure): String? = check.state(measure)?.let { measure.word(it) + if (measure == Measure.STEPS) by() else "" }
+fun Snapshot.word(measure: Measure): String? = check.state(measure)?.let { measure.word(it) + by(measure) }
 
 fun Snapshot.differs(measure: Measure): Boolean = check.state(measure).let { it != null && it != State.USUAL }
 
 fun Snapshot.usually(measure: Measure): String =
-    if (!measure.comparable) "So far today" else check.usual(measure)?.let { "Usually ${measure.range(it)}" + if (measure == Measure.STEPS) by() else "" } ?: "What is usual shows after ${Usual.ENOUGH} days"
+    if (!measure.comparable) "So far today" else check.usual(measure)?.let { "Usually ${measure.range(it)}" + by(measure) } ?: "What is usual shows after ${Usual.ENOUGH} days"
 
 /** "42.2 % on 27 Dec". */
 fun Snapshot.last(measure: Measure): String = when (measure) {

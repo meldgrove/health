@@ -49,5 +49,5 @@ data class Connection(val measure: Measure, val first: Side, val second: Side) {
     }
 }
 
-internal fun median(values: List<Double>): Double? =
+fun median(values: List<Double>): Double? =
     if (values.isEmpty()) null else values.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }

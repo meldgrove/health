@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -53,11 +54,11 @@ fun AllDataScreen(data: Snapshot, onSources: () -> Unit, onOpen: (Measure) -> Un
         Title("All data", "${data.shown(Measure.entries).size} values in ${Group.entries.size} groups")
         Switch(listOf<Pair<Period?, String>>(null to "Today") + Period.entries.map { it to it.title }, period) { period = it }
         SideBySideText {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
-                // A longer word gets more of the row, so that no word breaks with large text.
+            // With large text they take a second row, so that no word breaks.
+            FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
                 for (group in Group.entries) Box(
-                    Modifier.weight(group.title.length + 4f).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Go to ${group.title}") { scope.launch { places[group]?.let { scroll.animateScrollTo(it) } } },
-                ) { Chip(group.title, false, Modifier.fillMaxWidth(), sides = 2.dp) }
+                    Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Go to ${group.title}") { scope.launch { places[group]?.let { scroll.animateScrollTo(it) } } },
+                ) { Chip(group.title, false, sides = 10.dp) }
             }
         }
         period?.let {
@@ -103,7 +104,7 @@ private fun Line(data: Snapshot, measure: Measure, period: Period?, onOpen: () -
         } else {
             value = trend.average?.let(measure::text)
             // The skin temperature is a difference already.
-            below = if (value == null || measure == Measure.SKIN) "" else trend.change?.let { measure.change(it) ?: "No change" } ?: ""
+            below = if (value == null || measure == Measure.SKIN) "" else trend.change?.let { measure.change(it) ?: "No change" } ?: if (measure == Measure.EFFORT && period == Period.YEAR) "Last 3 months" else ""
         }
     } else when {
         measure == Measure.HEART_RATE && data.pulse != null -> {
@@ -137,7 +138,7 @@ private fun Line(data: Snapshot, measure: Measure, period: Period?, onOpen: () -
             if (below.isNotEmpty()) Label(below, 13, weight = if (differs) FontWeight.SemiBold else FontWeight.Normal, color = if (differs) palette.of(measure, data.check.state(measure)) else palette.soft)
         }
         if (LocalDensity.current.fontScale <= 1.4f && measure != Measure.BLOOD_PRESSURE) {
-            val usual = if (measure == Measure.STEPS) remember(data) { Usual.of(data.values.getValue(measure), data.today) } else data.check.usual(measure)
+            val usual = if (measure == Measure.STEPS || measure == Measure.EFFORT) remember(data) { Usual.of(data.values.getValue(measure), data.today) } else data.check.usual(measure)
             Spark(trend, usual, measure, Modifier.size(64.dp, 32.dp))
         }
         Box(Modifier.heightIn(min = 24.dp).weight(.85f), Alignment.CenterEnd) {

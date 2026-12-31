@@ -25,6 +25,7 @@ import io.github.meldgrove.health.core.SlotValue
 import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.Workout
 import io.github.meldgrove.health.core.appOf
+import io.github.meldgrove.health.core.dayOf
 import io.github.meldgrove.health.core.decodeStages
 import io.github.meldgrove.health.core.encode
 import io.github.meldgrove.health.core.meant
@@ -385,6 +386,16 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         Metric.HEART_RATE.id, from, to,
     ) { getString(0) to Sample(Metric.HEART_RATE, getLong(1), getLong(2), getInt(3), getDouble(4)) }
         .groupBy({ it.first }, { it.second })
+
+    /** Every reading since a time, per day and source. */
+    fun heartRateDays(since: Long): Map<LocalDate, Map<String, List<Sample>>> {
+        val names = readableDatabase.rows("SELECT id, name FROM source WHERE $SHOWN") { getLong(0) to getString(1) }.toMap()
+        return readableDatabase.rows(
+            "SELECT source, start, end, offset_s, value FROM sample WHERE type = ? AND start >= ? ORDER BY start", Metric.HEART_RATE.id, since,
+        ) { getLong(0) to Sample(Metric.HEART_RATE, getLong(1), getLong(2), getInt(3), getDouble(4)) }
+            .groupBy { (_, it) -> dayOf(it.start, it.offset) }
+            .mapValues { (_, all) -> all.groupBy({ it.first }, { it.second }).mapNotNull { (id, own) -> names[id]?.let { it to own } }.toMap() }
+    }
 
     /** Which source counts for each type: the one with values on the most days since a time. */
     fun order(since: Long): Order {

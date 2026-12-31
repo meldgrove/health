@@ -126,18 +126,6 @@ class TodayTest {
     }
 
     @Test
-    fun `the day in a few words`() {
-        fun headline(vararg now: Pair<Measure, Double?>) =
-            DayCheck(now.associate { (measure, value) -> measure to days(*DoubleArray(20) { 50.0 }) + listOfNotNull(value?.let { today to it }) }, today).headline()
-        assertEquals("1 value differs from usual", headline(Measure.HRV to 40.0, Measure.RESTING to null, Measure.WEIGHT to null))
-        assertEquals("2 values differ from usual", headline(Measure.HRV to 40.0, Measure.RESTING to 60.0))
-        assertEquals("Everything is as usual", headline(Measure.HRV to 50.0, Measure.RESTING to null))
-        assertEquals("2 values are missing today", headline(Measure.HRV to null, Measure.RESTING to null, Measure.WEIGHT to 50.0))
-        assertEquals("1 value is missing today", headline(Measure.HRV to null))
-        assertEquals("nothing is usual yet", "Today", DayCheck(mapOf(Measure.HRV to mapOf(today to 50.0)), today).headline())
-    }
-
-    @Test
     fun tiles() {
         val tiles = Tiles.decode("STEPS,SLEEP:wide,STEPS:wide,SOMETHING_NEW")
         assertEquals(listOf(Tile(Measure.STEPS), Tile(Measure.SLEEP, true)), tiles.all)

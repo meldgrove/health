@@ -18,12 +18,16 @@ internal fun Usual.distance(measure: Measure, value: Double): Double =
     max(low - value, value - high).coerceAtLeast(0.0) / max(high - low, measure.unit(value))
 
 /**
- * One day next to what was usual before it. Steps are compared with the usual
- * count at the same time of day: see [StepTimes].
+ * One day next to what was usual before it. Steps and effort are compared with what is
+ * usual at the same time of day: see [StepTimes] and [EffortTimes].
  */
-class DayCheck(private val values: Map<Measure, Map<LocalDate, Double>>, val day: LocalDate, steps: StepTimes? = null) {
+class DayCheck(private val values: Map<Measure, Map<LocalDate, Double>>, val day: LocalDate, steps: StepTimes? = null, effort: EffortTimes? = null) {
     private val usual = Measure.entries.filter { it.comparable }.associateWith { measure ->
-        if (measure == Measure.STEPS && steps != null) steps.usual(steps.until) else Usual.of(values[measure].orEmpty(), day)
+        when {
+            measure == Measure.STEPS && steps != null -> steps.usual(steps.until)
+            measure == Measure.EFFORT && effort != null -> if (effort.enough) effort.usual(effort.until) else null
+            else -> Usual.of(values[measure].orEmpty(), day)
+        }
     }
 
     fun value(measure: Measure): Double? = values[measure]?.get(day)
@@ -90,19 +94,4 @@ data class SlotValue(val day: LocalDate, val source: String, val slot: Int, val 
 fun usualByTime(values: List<SlotValue>, slots: Int, today: LocalDate, by: Comparator<String> = compareBy(::rank)): List<Usual?> {
     val picked = values.groupBy { it.day }.values.flatMap { sameDay -> sameDay.fromBest(by) { it.source } }.groupBy { it.slot }
     return List(slots) { slot -> Usual.of(picked[slot].orEmpty().associate { it.day to it.value }, today) }
-}
-
-/** The day in a few words. */
-fun DayCheck.headline(): String {
-    val differs = differs(DayCheck.MAIN).size
-    val same = same(DayCheck.MAIN).size
-    val missing = missing(DayCheck.MAIN).size
-    return when {
-        differs == 1 -> "1 value differs from usual"
-        differs > 1 -> "$differs values differ from usual"
-        missing == 1 && same == 0 -> "1 value is missing today"
-        missing > same -> "$missing values are missing today"
-        same > 0 -> "Everything is as usual"
-        else -> "Today"
-    }
 }

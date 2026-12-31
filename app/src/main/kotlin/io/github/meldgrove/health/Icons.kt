@@ -48,12 +48,17 @@ enum class Sign(val path: String) {
     HANDLE("M5 9h14M5 15h14"),
     CHECK("M5 12.500l4.500 4.500L19 7.500"),
     CLOSE("M6 6l12 12M18 6L6 18"),
+    GAUGE("M5.600 18.400a9 9 0 1 1 12.800 0M12 12l4-4"),
+    BATTERY("M4 8h14v8H4zM21 11v2M7 11v2M10 11v2M13 11v2"),
+    FLAME("M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.500 2-4.500c.5 1.500 1.500 2 2.500 2C10.500 8 10.500 5.500 12 3z"),
     SOURCES("M12 3v11M8 10l4 4l4-4M5 17v3h14v-3"),
 }
 
 val Measure.sign
     get() = when (this) {
-        Measure.SLEEP -> Sign.MOON
+        Measure.RECOVERY -> Sign.BATTERY
+        Measure.SLEEP, Measure.SLEEP_SCORE -> Sign.MOON
+        Measure.EFFORT -> Sign.FLAME
         Measure.FELL_ASLEEP -> Sign.BED
         Measure.WOKE_UP -> Sign.WAKE
         Measure.DEEP, Measure.REM, Measure.LIGHT, Measure.AWAKE -> Sign.STAGES
@@ -73,7 +78,7 @@ val Measure.sign
         Measure.MUSCLE -> Sign.ARM
     }
 
-val Group.sign get() = measures.first().let { if (it == Measure.HEART_RATE) Sign.HEART else it.sign }
+val Group.sign get() = if (this == Group.SCORES) Sign.GAUGE else measures.first().let { if (it == Measure.HEART_RATE) Sign.HEART else it.sign }
 
 /** Only decoration: what it says always stands beside it or in the description of the button. */
 @Composable

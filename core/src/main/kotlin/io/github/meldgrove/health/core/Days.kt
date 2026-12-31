@@ -117,12 +117,12 @@ data class Usual(val low: Double, val high: Double, val min: Double, val max: Do
         const val DAYS = 60L
         const val ENOUGH = 7
 
-        /** [today] itself does not count, or it would be compared with itself. */
-        fun of(values: Map<LocalDate, Double>, today: LocalDate): Usual? {
+        /** [today] itself does not count, or it would be compared with itself. [outside]: this share on each side is not usual. */
+        fun of(values: Map<LocalDate, Double>, today: LocalDate, outside: Double = .15, enough: Int = ENOUGH): Usual? {
             val sorted = (1..DAYS).mapNotNull { values[today.minusDays(it)] }.sorted()
-            if (sorted.size < ENOUGH) return null
+            if (sorted.size < enough) return null
             fun at(share: Double) = sorted[((sorted.size - 1) * share).toInt()]
-            return Usual(at(.15), at(.85), sorted.first(), sorted.last())
+            return Usual(at(outside), at(1 - outside), sorted.first(), sorted.last())
         }
     }
 }

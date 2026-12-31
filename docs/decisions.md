@@ -61,17 +61,40 @@
 - **The app reads when it is opened,** and in the background only for the encrypted
   copy. Nothing is lost in between: Health Connect lists the changes since the last
   time.
-- **No scores.** The screens compare a value with the person's own usual range:
+- **A value is compared with the person's own usual range:**
   the 15th to 85th percentile of the last 60 days without today, from 7 values
   on.
 - **A color says whether a difference is mostly good or bad:** green or orange, such
   as for a higher or a lower HRV. Weight, body fat, body measurements, light
   sleep, skin temperature and the times of a night keep the color of normal text,
   because it depends on the person.
-- **Today names only what differs.** It checks the six main values: sleep,
-  resting heart rate, HRV, steps, weight and waist. The rest is on the
-  tiles and under "All data".
-- **Steps are compared with the same time of day,** or every morning would look
+- **Three scores from 1 to 100, without a unit.** They have to rest on what is measured well
+  and on studies, and to fit how the person feels. The last one the app checks itself, with the
+  journal: from 90 mornings on it says whether score and feeling go together (rank
+  correlation of at least 0.3). The feeling is never part of a score. One that does
+  not hold up is changed or removed.
+- **Recovery is HRV and resting heart rate, half each,** as distances from the person's own middle
+  of the last 60 nights, turned into a share of nights. HRV counts as a logarithm, because
+  it grows in ratios. Sleep is not in it, or one bad night would count twice.
+- **The lowest part is the sleep score.** Weights would need a reason nobody has, and would let
+  a long night hide a wrong time. At half of what is needed a part is 0. Sleep stages do not
+  count: devices only estimate them.
+- **How much sleep somebody needs differs,** so it can be set. After short nights it grows by the
+  average that was missing in the last 7, one hour at most. Training does not raise it: studies
+  find only small effects on the time asleep.
+- **Undisturbed is 100 from 85 percent asleep on,** which the National Sleep Foundation calls good.
+  Many bands miss short times awake, so only clearly broken nights lower it.
+- **Effort is Banister's training impulse,** each minute weighted by the heart rate between resting
+  and highest. Below 30 percent nothing counts. 100 points are a score of 63, so it never
+  reaches an end. Days measured for less than two thirds are left out.
+- **Effort misses strength training.** It needs how hard it felt, and training is not logged in this
+  app. It may come from another app later.
+- **The values of the night have a wider range,** the middle 90 percent. With five values at once,
+  one is outside of 70 percent on most days. Only the side that goes with strain is marked, and
+  only two or more together are pointed out.
+- **The scores are only in the app,** not on the server's page yet, until they have proven themselves.
+- **Today shows no past days.** They are one tap away.
+- **Steps and effort are compared with the same time of day,** or every morning would look
   like a day with too few. The time is that of the last reading, not of the clock,
   because a watch may not have passed on its steps yet.
 - **A value counts as missing** when it was there on more than 7 of the last 14
