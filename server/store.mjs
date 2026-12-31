@@ -41,7 +41,8 @@ export class Store {
    * the copy is complete, and only takes its place after a check.
    */
   copyTo(path, maxAge) {
-    const age = Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0)
+    // The clock counts whole milliseconds, the file's time has parts of one.
+    const age = Date.now() - Math.floor(statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0)
     if (age >= 0 && age < maxAge) return false
     const draft = `${path}.new`
     rmSync(draft, { force: true })

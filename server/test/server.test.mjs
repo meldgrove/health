@@ -120,7 +120,7 @@ test("HRV after 18:00 belongs to the next day, on the clock of the phone", () =>
   assert.deepEqual(store.days("hrv"), [[0, 30, "a"], [1, 50, "a"]])
 })
 
-test("the copy for the backup is complete, and renewed when it is old", () => {
+test("the copy for the backup is complete, and renewed when it is old", t => {
   const store = newStore(), path = join(work, "backup.db"), HOUR = 3_600_000
   send(store, 1, weight([1000, 1000, 0, 75]))
   writeFileSync(`${path}.new`, "left from a crash")
@@ -129,6 +129,9 @@ test("the copy for the backup is complete, and renewed when it is old", () => {
   const days = () => { const copy = new Store(path); try { return copy.days("weight") } finally { copy.close() } }
   assert.deepEqual(days(), [[0, 75, "scale"]])
   assert.equal(store.copyTo(path, HOUR), false)
+  const clock = t.mock.method(Date, "now", () => Math.floor(statSync(path).mtimeMs))
+  assert.equal(store.copyTo(path, HOUR), false, "in the millisecond it was made")
+  clock.mock.restore()
   utimesSync(path, new Date(), new Date(Date.now() - 2 * HOUR))
   assert.equal(store.copyTo(path, HOUR), true)
   assert.deepEqual(days(), [[0, 80, "scale"]])
