@@ -199,6 +199,14 @@ class StoreTest {
     }
 
     @Test
+    fun `an activity shows the heart rate of the app that recorded it`() {
+        store.put(listOf(beats("a", 0..9), beats("b", 0..4, "other.app")))
+        assertEquals(10, store.heartRate(0, HOUR).size)
+        assertEquals(5, store.heartRate(0, HOUR, "other.app").size)
+        assertEquals(10, store.heartRate(0, HOUR, "without.heart.rate").size)
+    }
+
+    @Test
     fun `a night that grows replaces itself`() {
         fun night(end: Long) = Record(GADGETBRIDGE, "n", sessions = listOf(Session(SessionType.SLEEP, 0, end, 3600, stages = listOf(Stage(StageKind.DEEP, 0, end)))))
         store.put(listOf(night(HOUR)))

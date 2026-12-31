@@ -25,7 +25,7 @@ function summary(store, status) {
     days: Object.fromEntries(SHOWN.map((type) => [type, store.days(type)])),
     nights: [...store.nights().values()],
     activities: activities.slice(-ACTIVITIES).reverse().map(({ source, start, end, offset, title }) => {
-      const heart = store.heart(start, end)
+      const heart = store.heart(start, end, source)
       return {
         source, start, end, offset, title, heart,
         zones: heart.length ? zoneTimes(heart, end, highest) : null

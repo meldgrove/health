@@ -267,12 +267,15 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         Metric.HEART_RATE.id, since,
     ) { SlotValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getInt(2), getDouble(3)) }
 
-    /** Heart rate in a stretch of time, from one source. */
-    fun heartRate(from: Long, to: Long): List<Sample> = readableDatabase.rows(
+    /**
+     * Heart rate in a stretch of time, from one source. For an activity it is the [recorder]'s own:
+     * a chest strap measures it every second, while a wristband may only do so every minute.
+     */
+    fun heartRate(from: Long, to: Long, recorder: String? = null): List<Sample> = readableDatabase.rows(
         "SELECT name, start, end, offset_s, value FROM sample $FROM_SOURCE WHERE type = ? AND start >= ? AND start < ? ORDER BY start",
         Metric.HEART_RATE.id, from, to,
     ) { getString(0) to Sample(Metric.HEART_RATE, getLong(1), getLong(2), getInt(3), getDouble(4)) }
-        .groupBy({ it.first }, { it.second }).minByOrNull { rank(it.key) }?.value.orEmpty()
+        .groupBy({ it.first }, { it.second }).let { all -> all[recorder] ?: all.minByOrNull { rank(it.key) }?.value }.orEmpty()
 
     /** Newest first, with their sources. */
     fun sessions(type: SessionType, since: Long, limit: Int = -1): List<Pair<String, Session>> = readableDatabase.rows(

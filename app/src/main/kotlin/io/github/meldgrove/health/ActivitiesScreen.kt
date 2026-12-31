@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
@@ -94,8 +95,8 @@ private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalD
         val speed = workout.readings(Metric.SPEED)
         val power = workout.readings(Metric.POWER)
         val name = workout.sport.speedTitle.replaceFirstChar(Char::uppercase)
-        if (speed.size > 1) Curve(name, session, speed, palette.steps, touch, Modifier.padding(top = 16.dp), top = "fastest", format = workout.sport::speed)
-        if (power.size > 1) Curve("Power", session, power, palette.steps, touch, Modifier.padding(top = 16.dp)) { number(it) + " W" }
+        if (speed.size > 1) Curve(name, session, speed, palette.steps, touch, Modifier.padding(top = 16.dp), top = "fastest", shortestGap = REST, format = workout.sport::speed)
+        if (power.size > 1) Curve("Power", session, power, palette.steps, touch, Modifier.padding(top = 16.dp), shortestGap = REST) { number(it) + " W" }
     }
     Soft("From $source.", Modifier.padding(top = 8.dp), 13)
     DeleteButton("this activity", "${session.title}, ${date(session, today)}, ${time(session.end - session.start)}. The heart rate stays.", onDelete = onDelete)
@@ -121,20 +122,26 @@ private fun Pulse(activity: Activity, zones: Zones, touch: Touch) {
     }
 }
 
-/** Readings during the activity, all on the same time axis and read together. [lines] are drawn across with their number. */
+/** Rows and strides come every few seconds, so a longer pause is a rest. */
+private const val REST = MINUTE / 6
+
+/**
+ * Readings during the activity, all on the same time axis and read together. [lines] are drawn
+ * across with their number. Pace and power have a short gap, because they stop in every rest.
+ */
 @Composable
 private fun Curve(
     name: String, session: Session, readings: List<Sample>, color: Color, touch: Touch, modifier: Modifier = Modifier, lines: List<Int> = emptyList(), top: String = "highest",
-    format: (Double) -> String,
+    shortestGap: Long = 20 * MINUTE, format: (Double) -> String,
 ) = Column(modifier) {
-    val runs = remember(readings) { runs(readings) }
+    val runs = remember(readings) { runs(readings, shortestGap) }
     val low = readings.minOf { it.value }
     val high = readings.maxOf { it.value }
     val length = session.end - session.start
     val highest = "$top ${format(high)}"
     val text = touch.value?.let { at ->
         val time = (at.x * length).toLong()
-        "${time(time)} · ${closest(runs, session.start + time)?.let { format(it.value) } ?: "no value"}"
+        "${time(time)} · ${closest(runs, session.start + time, shortestGap / 4)?.let { format(it.value) } ?: "no value"}"
     } ?: highest
     Head(name, text, Modifier.padding(bottom = 4.dp))
     Chart("$name during the activity, $highest", 96.dp, touch, right = 32.dp) {
