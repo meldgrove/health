@@ -47,6 +47,9 @@
         android:supportsRtl="true"
         android:theme="@style/App">
 
+        <!-- GrapheneOS: tell the app when it may not use the network, and let it ask. -->
+        <meta-data android:name="android.permission.INTERNET.mode" android:value="runtime" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

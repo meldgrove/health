@@ -30,6 +30,9 @@
   no rules for conflicts.
 - **The link has its own scheme** (`meldgrove-health:`), so no website ever sees the
   key in it. Any website or app can offer such a link, so the app asks first.
+- **The app asks for the network on GrapheneOS.** There it is a permission, and an update
+  that needs it for the first time starts without it. Unless an app declares that it
+  knows this, GrapheneOS only lets it look as if there was no connection.
 - **Android's own parts for sending:** `HttpURLConnection` and `JobScheduler`. Libraries
   would add code and permissions for little.
 - **A copy on the phone.** Health Connect can be set to delete old data and lets apps read
