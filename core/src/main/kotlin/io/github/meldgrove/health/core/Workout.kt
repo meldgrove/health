@@ -176,6 +176,9 @@ class Combined(val lead: Workout, others: List<Workout> = emptyList()) {
     val facts: List<Workout.Fact> = Detail.entries.flatMap { detail -> from[detail]?.facts.orEmpty().filter { it.detail == detail } }
     val speedFromDistance get() = from[Detail.DISTANCE]?.speedFromDistance == true
 
+    /** The time that speed is over, if another recording measured the distance and took longer or shorter. */
+    val speedTime: Long? = from[Detail.DISTANCE]?.session?.let { it.end - it.start }?.takeIf { it != session.end - session.start }
+
     /** Within the time of the lead, because all curves have the same axis. */
     fun readings(metric: Metric): List<Sample> = from[Detail.of(metric)]?.readings(metric).orEmpty().filter { it.start >= session.start && it.start <= session.end }
 

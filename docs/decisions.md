@@ -89,7 +89,12 @@
   shown is listed. A day with several readings is averaged in the trend only.
 - **New metrics stay hidden until their first value,** so nobody looks at rows for
   devices they don't have.
-- **Workout details come only from the app that wrote the activity,** and every other
+- **A workout recorded by several devices is one entry.** A rower knows the distance, a
+  chest strap the heart rate. So each kind of value comes from the device that is best at
+  it, which is named, and never from two at once. The other recordings stay and can be shown.
+- **The active time of a day covers all workouts,** whoever recorded them. Time that two of
+  them share counts once.
+- **Workout details come only from apps that recorded the workout,** and every
   device behind a value is named. Another app may have counted other steps or meters. A total and its parts are not
   added up. Average power counts breaks as 0; average cadence leaves them out,
   as sports devices do.

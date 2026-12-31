@@ -61,7 +61,7 @@ fun MeasureScreen(
         Measure.HEART_RATE -> PulseToday(data, app)
         Measure.ACTIVITIES -> {
             Row { PinButton(measure, app.tiles, app::arrange) }
-            ActivitiesPage(data, app.store, app.zones, appName, app::choose) { app.delete { delete(it.source, listOf(it.session)) } }
+            ActivitiesPage(data, app.store, app.zones, appName, app::choose, app::delete)
             return@Screen
         }
         Measure.BLOOD_PRESSURE -> {

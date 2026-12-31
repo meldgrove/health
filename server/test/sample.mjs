@@ -3,7 +3,7 @@
 import { seal, writeToken } from "../crypto.mjs"
 import { DAY, MINUTE } from "../public/numbers.mjs"
 
-const BAND = "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap", ROWER = "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5", SCALE = "com.health.openscale", HAND = "io.github.meldgrove.health"
+const BAND = "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap", STRAP = "io.github.example.rowing/Polar H10/strap", ROWER = "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5", SCALE = "com.health.openscale", HAND = "io.github.meldgrove.health"
 
 /** The same numbers in every run. */
 function random(seed) {
@@ -40,7 +40,13 @@ function sheetsOf(day, ago, now) {
   if (ago < 45) add("muscle", SCALE, [[at(430), at(430), offset, 41 + r(15) / 10]])
   if (ago % 7 === 2) add("waist", HAND, [[at(435), at(435), offset, 84 + Math.round(ago / 10) / 2 + r(10) / 10]])
   if (ago % 28 === 2) for (const [type, size] of [["chest", 101], ["hips", 97], ["right_upper_arm", 33], ["right_thigh", 56]]) add(type, HAND, [[at(435), at(435), offset, size + r(10) / 10]])
-  if (rows) add("activity", ROWER, [[at(730), at(762), offset, "Rowing", ""]])
+  if (rows) {
+    add("activity", ROWER, [[at(730), at(762), offset, "Rowing", ""]])
+    add("distance", ROWER, [[at(730), at(762), offset, 7000 + r(500)]])
+    // The band recorded it too, and a chest strap measured the heart rate.
+    if (ago !== 4) add("activity", BAND, [[at(727), at(765), offset, "Rudern", ""]])
+    add("heart_rate", STRAP, Array.from({ length: 32 * 12 }, (_, i) => [at(730 + i / 12), at(730 + i / 12), offset, 114 + Math.min(Math.trunc(i / 12), 12) * 3 + r(4)]))
+  }
   if (ago % 3 === 1) {
     add("activity", BAND, [[at(1080), at(1130), offset, "Krafttraining", ""]])
     add("sport", HAND, [[at(1080), at(1130), offset, 63]])

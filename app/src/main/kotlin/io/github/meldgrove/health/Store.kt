@@ -25,6 +25,8 @@ import io.github.meldgrove.health.core.Workout
 import io.github.meldgrove.health.core.appOf
 import io.github.meldgrove.health.core.decodeStages
 import io.github.meldgrove.health.core.encode
+import io.github.meldgrove.health.core.meant
+import io.github.meldgrove.health.core.workouts
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.Base64
@@ -148,18 +150,34 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     }
 
     /**
-     * What kind of activity it was, as the person says. It belongs to the time the activity
-     * starts, and what its source says stays as it is. Null takes the choice back.
+     * What kind of activity it was, as the person says. It is kept with one of its
+     * recordings, and what the sources say stays as it is. Null takes the choice back.
      */
-    fun choose(activity: Session, sport: Sport?) = inTransaction { it.choose(activity, sport) }
+    fun choose(recordings: List<Session>, sport: Sport?) = inTransaction { db ->
+        for (it in recordings) if (db.isMeant(it)) db.choose(it, null)
+        // Not in the place of what was said about another activity with the same start.
+        if (sport != null) db.choose(recordings.find { db.saidAt(it.start) == null } ?: recordings.first(), sport)
+    }
+
+    /** The end of the activity with this start that the person said something about. */
+    private fun SQLiteDatabase.saidAt(start: Long): Long? =
+        rows("SELECT end FROM sample JOIN source ON source.id = source WHERE type = ? AND start = ? AND name = ?", Metric.SPORT.id, start, TYPED) { getLong(0) }.firstOrNull()
+
+    /** Whether what the person said is about this activity; see [meant]. */
+    private fun SQLiteDatabase.isMeant(activity: Session): Boolean = saidAt(activity.start)?.let { meant(it, endsAt(activity.start) + activity.end) } == activity.end
+
+    private fun SQLiteDatabase.endsAt(start: Long): List<Long> =
+        rows("SELECT end FROM session $FROM_SOURCE WHERE type = ? AND start = ?", SessionType.ACTIVITY.id, start) { getLong(0) }
 
     private fun SQLiteDatabase.choose(activity: Session, sport: Sport?) =
         type("${Metric.SPORT.id} at ${activity.start}", sport?.let { Sample(Metric.SPORT, activity.start, activity.end, activity.offset, it.id.toDouble()) })
 
-    /** The choices of the person, by the start of the activity. */
-    fun chosen(): Map<Long, Sport> = readableDatabase.rows("SELECT start, value FROM sample $FROM_SOURCE WHERE type = ? AND name = ?", Metric.SPORT.id, TYPED) {
-        getLong(0) to Sport.entries.first { it.id == getInt(1) }
-    }.toMap()
+    /** The choices of the person, by the start and end of the activity. */
+    fun chosen(): Map<Pair<Long, Long>, Sport> = readableDatabase.let { db ->
+        db.rows("SELECT start, end, value FROM sample $FROM_SOURCE WHERE type = ? AND name = ?", Metric.SPORT.id, TYPED) {
+            Triple(getLong(0), getLong(1), Sport.entries.first { it.id == getInt(2) })
+        }.associate { (start, end, sport) -> (start to meant(end, db.endsAt(start).ifEmpty { listOf(end) })) to sport }
+    }
 
     /** Keeps what the source has deleted; see [corrected]. */
     fun gone(recordIds: List<String>) = inTransaction { db ->
@@ -178,6 +196,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     /** Deletes sessions for good: their records are remembered, so reading them again does not bring them back. */
     fun delete(source: String, sessions: List<Session>) = inTransaction { db ->
         for (it in sessions) {
+            val said = it.type == SessionType.ACTIVITY && db.isMeant(it)
             db.forget(
                 db.rows(
                     "SELECT record FROM session JOIN source ON source.id = source WHERE name = ? AND type = ? AND start = ? AND end = ? AND title = ?",
@@ -185,8 +204,14 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
                 ) { getLong(0) },
             )
             // Another app may have recorded the same activity.
-            if (it.type == SessionType.ACTIVITY && db.rows("SELECT 1 FROM session WHERE type = ? AND start = ?", it.type.id, it.start) {}.isEmpty()) db.choose(it, null)
+            if (said && it.end !in db.endsAt(it.start)) db.choose(it, null)
         }
+    }
+
+    /** Deletes one recording of a workout. What the person has [chosen] stays with the [rest], but never in the place of a choice for another activity. */
+    fun delete(source: String, recording: Session, rest: List<Session>, chosen: Sport?) = inTransaction { db ->
+        delete(source, listOf(recording))
+        if (chosen != null && rest.none { db.isMeant(it) }) rest.find { db.saidAt(it.start) == null }?.let { db.choose(it, chosen) }
     }
 
     /** The same for one measurement of the body. */
@@ -294,19 +319,36 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     ) { BloodPressure(getString(0), getLong(1), getInt(2), getDouble(3), getDouble(4)) }
 
     /**
-     * Only from the app that wrote the activity: another one may have counted something
-     * else. Its [source] comes first, and other devices of the app only add what that has not.
+     * A workout as its [recordings] have it. The first one leads, and the others only add what
+     * that did not measure. Last come devices of the same apps, unless they have a recording of
+     * their own during that time. No other app: it may have counted something else.
      */
-    fun workout(source: String, session: Session, chosen: Sport? = null): Combined {
+    fun workout(recordings: List<Pair<String, Session>>, chosen: Sport? = null): Combined {
+        val all = recordings.map { (source, session) -> measured(source, session, chosen) }
+        val recorders = recorders(recordings.minOf { it.second.start }, recordings.maxOf { it.second.end })
+        val rest = all.flatMap { it.drop(1) }.filter { it.source !in recorders }
+        return Combined(all.first().first(), all.drop(1).map { it.first() } + rest)
+    }
+
+    /** The sources with an activity of their own during a time. What they measured belongs to that. */
+    fun recorders(from: Long, to: Long): Set<String> = readableDatabase.rows(
+        "SELECT DISTINCT name FROM session $FROM_SOURCE WHERE type = ? AND start < ? AND end > ?", SessionType.ACTIVITY.id, to, from,
+    ) { getString(0) }.toSet()
+
+    /** What a [source] measured during a session, then what other devices of the same app did. */
+    private fun measured(source: String, session: Session, chosen: Sport? = null): List<Workout> {
         val all = readableDatabase.rows(
             "SELECT name, type, start, end, offset_s, value FROM sample $FROM_SOURCE " +
-                "WHERE type IN (${IN_WORKOUTS.ids()}) AND start >= ? AND start <= ? AND end <= ? AND $SAME_APP ORDER BY start",
+                "WHERE type IN (${IN_WORKOUTS.ids()}) AND start >= ? AND start < ? AND end <= ? AND $SAME_APP ORDER BY start",
             session.start, session.end, session.end, *sameApp(source),
         ) { getString(0) to Metric.entries.first { it.id == getInt(1) }.let { Sample(it, getLong(2), getLong(3), getInt(4), getDouble(5)) } }
             .groupBy({ it.first }, { it.second })
         fun workout(name: String) = Workout(name, session, all[name].orEmpty().groupBy { it.metric }, chosen)
-        return Combined(workout(source), (all.keys - source).sorted().map(::workout))
+        return (listOf(source) + (all.keys - source).sorted()).map(::workout)
     }
+
+    /** Workouts since a time, each with its recordings; see [workouts]. */
+    fun workouts(since: Long): List<List<Pair<String, Session>>> = workouts(sessions(SessionType.ACTIVITY, since)) { source, it -> measured(source, it).first().details.size }
 
     /** Every record of steps since a time, with its source. */
     fun steps(since: Long): List<Pair<String, Sample>> = readableDatabase.rows(

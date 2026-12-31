@@ -2,6 +2,7 @@ package io.github.meldgrove.health
 
 import androidx.test.core.app.ApplicationProvider
 import io.github.meldgrove.health.core.BloodPressure
+import io.github.meldgrove.health.core.Detail
 import io.github.meldgrove.health.core.GADGETBRIDGE
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.MINUTE
@@ -371,7 +372,7 @@ class StoreTest {
         store.put(listOf(Record("a", "old", listOf(Sample(Metric.DISTANCE, 0, HOUR, 0, 5000.0)))))
         gone(listOf("old"))
         store.put(listOf(Record("a", "new", listOf(Sample(Metric.DISTANCE, MINUTE, HOUR, 0, 4800.0)))))
-        assertEquals(listOf(4800.0), store.workout("a", Session(SessionType.ACTIVITY, 0, HOUR, 0)).readings(Metric.DISTANCE).map { it.value })
+        assertEquals(listOf(4800.0), store.workout(listOf("a" to Session(SessionType.ACTIVITY, 0, HOUR, 0))).readings(Metric.DISTANCE).map { it.value })
     }
 
     @Test
@@ -385,11 +386,45 @@ class StoreTest {
                 Record("b", "4", listOf(distance(HOUR, 2 * HOUR, 8000.0))),
             ),
         )
-        assertEquals(listOf(9000.0), store.workout("a", session).readings(Metric.DISTANCE).map { it.value })
-        assertEquals(Sport.RUNNING, store.workout("a", session).sport)
+        assertEquals(listOf(9000.0), store.workout(listOf("a" to session)).readings(Metric.DISTANCE).map { it.value })
+        assertEquals(Sport.RUNNING, store.workout(listOf("a" to session)).sport)
         store.put(listOf(Record("a/Pod", "5", listOf(distance(HOUR, 2 * HOUR, 7000.0), Sample(Metric.STEP_CADENCE, HOUR, HOUR, 0, 160.0)))))
-        val both = store.workout("a", session)
+        val both = store.workout(listOf("a" to session))
         assertEquals("another device of the app only adds what is missing", listOf(9000.0) to listOf(160.0), both.readings(Metric.DISTANCE).map { it.value } to both.readings(Metric.STEP_CADENCE).map { it.value })
+    }
+
+    @Test
+    fun `two recordings of a workout are one, led by the one that measured more`() {
+        val band = Session(SessionType.ACTIVITY, 0, 40 * MINUTE, 0, "Rudern")
+        val row = Session(SessionType.ACTIVITY, 5 * MINUTE, 37 * MINUTE, 0, "Rowing")
+        val calories = Sample(Metric.ACTIVE_CALORIES, 0, 40 * MINUTE, 0, 290.0)
+        store.put(listOf(
+            Record(strap, "1", listOf(calories, Sample(Metric.DISTANCE, 0, 40 * MINUTE, 0, 90.0)), listOf(band)),
+            Record("rowing.app", "2", listOf(Sample(Metric.DISTANCE, row.start, row.end, 0, 7000.0), Sample(Metric.POWER, row.start, row.start, 0, 150.0), Sample(Metric.STEP_CADENCE, row.start, row.start, 0, 24.0)), listOf(row)),
+        ))
+        val recordings = store.workouts(0).single()
+        assertEquals(listOf("rowing.app" to row, strap to band), recordings)
+        val both = store.workout(recordings)
+        assertEquals(listOf("7.00 km", "290 kcal"), both.facts.filter { it.name in listOf("Distance", "Active calories") }.map { it.value })
+        assertEquals("over its own time, which begins earlier", mapOf(strap to listOf(Detail.CALORIES)), both.borrowed)
+
+        store.put(listOf(Record(rower, "3", listOf(Sample(Metric.DISTANCE, row.start, row.end, 0, 7000.0), Sample(Metric.POWER, row.start, row.start, 0, 150.0)))))
+        val alone = listOf(strap to band)
+        assertEquals("another device of the same app adds something", mapOf(rower to listOf(Detail.POWER)), store.workout(alone).borrowed)
+        val own = Session(SessionType.ACTIVITY, 30 * MINUTE, 39 * MINUTE, 0)
+        store.put(listOf(Record(rower, "4", sessions = listOf(own))))
+        assertEquals("but not if it has a recording of its own", emptyMap<String, List<Detail>>(), store.workout(alone).borrowed)
+        store.delete(rower, listOf(own))
+        val before = Session(SessionType.ACTIVITY, 0, 4 * MINUTE, 0)
+        store.put(listOf(Record(rower, "5", sessions = listOf(before))))
+        assertEquals("also if that is only during a part that the lead does not have", emptyMap<String, List<Detail>>(), store.workout(listOf("watch" to row, strap to band)).borrowed.filterKeys { it == rower })
+        store.delete(rower, listOf(before))
+
+        store.choose(listOf(band), Sport.BODYBUILDING)
+        store.choose(listOf(row, band), Sport.POWERLIFTING)
+        assertEquals("one choice for both", mapOf((row.start to row.end) to Sport.POWERLIFTING), store.chosen())
+        store.delete("rowing.app", listOf(row))
+        assertEquals("the other recording stays", listOf(listOf(strap to band)), store.workouts(0))
     }
 
     @Test
@@ -399,23 +434,56 @@ class StoreTest {
             store.put(listOf(Record(source, id, listOf(Sample(Metric.SPORT, HOUR, end, 0, Sport.STRENGTH.id.toDouble())), listOf(session.copy(end = end)))))
         put("1")
         send()
-        store.choose(session, Sport.POWERLIFTING)
-        store.choose(session, Sport.BODYBUILDING)
+        store.choose(listOf(session), Sport.POWERLIFTING)
+        store.choose(listOf(session), Sport.BODYBUILDING)
         assertEquals(listOf("sport 0 1"), send())
         put("1", end = 3 * HOUR)
-        assertEquals("after reading a longer one again", mapOf(HOUR to Sport.BODYBUILDING), store.chosen())
+        assertEquals("after reading a longer one again", mapOf((HOUR to 3 * HOUR) to Sport.BODYBUILDING), store.chosen())
         assertEquals(listOf("Kraft"), store.sessions(SessionType.ACTIVITY, 0).map { it.second.title })
-        assertEquals(Sport.STRENGTH, store.workout("a", session.copy(end = 3 * HOUR)).sport)
+        assertEquals(Sport.STRENGTH, store.workout(listOf("a" to session.copy(end = 3 * HOUR))).sport)
 
-        store.choose(session, null)
-        assertEquals(emptyMap<Long, Sport>(), store.chosen())
+        store.choose(listOf(session), null)
+        assertEquals(emptyMap<Pair<Long, Long>, Sport>(), store.chosen())
 
-        store.choose(session, Sport.POWERLIFTING)
+        store.choose(listOf(session), Sport.POWERLIFTING)
         put("2", "b")
         store.delete("a", listOf(session.copy(end = 3 * HOUR)))
         assertEquals("the other app's stays", 1, store.chosen().size)
         store.delete("b", listOf(session))
-        assertEquals(emptyMap<Long, Sport>(), store.chosen())
+        assertEquals(emptyMap<Pair<Long, Long>, Sport>(), store.chosen())
+    }
+
+    @Test
+    fun `what begins as an activity ends belongs to the next one`() {
+        val warmup = Session(SessionType.ACTIVITY, 0, 30 * MINUTE, 0)
+        fun power(at: Long) = Sample(Metric.POWER, at, at, 0, 200.0)
+        store.put(listOf(Record(strap, "1", listOf(power(30 * MINUTE)), listOf(warmup)), Record("watch", "2", listOf(power(29 * MINUTE)), listOf(warmup))))
+        assertEquals(listOf("watch", strap), store.workouts(0).single().map { it.first })
+        assertEquals(setOf("watch", strap), store.recorders(0, MINUTE))
+        assertEquals(emptySet<String>(), store.recorders(30 * MINUTE, HOUR))
+    }
+
+    @Test
+    fun `a choice does not spread to another activity with the same start`() {
+        val gym = Session(SessionType.ACTIVITY, HOUR, HOUR + 90 * MINUTE, 0, "Kraft")
+        val rowing = Session(SessionType.ACTIVITY, HOUR + MINUTE, HOUR + 21 * MINUTE, 0, "Rowing")
+        val manual = Session(SessionType.ACTIVITY, HOUR, HOUR + 20 * MINUTE, 0, "Rudern")
+        store.put(listOf(Record("a", "1", sessions = listOf(gym)), Record("b", "2", sessions = listOf(rowing)), Record("c//manual", "3", sessions = listOf(manual))))
+        val chosen = mapOf((gym.start to gym.end) to Sport.POWERLIFTING)
+        store.choose(listOf(gym), Sport.POWERLIFTING)
+        assertEquals(chosen, store.chosen())
+        store.choose(listOf(rowing, manual), null)
+        assertEquals("taking back that of the other one", chosen, store.chosen())
+        store.choose(listOf(manual, rowing), Sport.WEIGHTLIFTING)
+        assertEquals("one for each", chosen + ((rowing.start to rowing.end) to Sport.WEIGHTLIFTING), store.chosen())
+        store.delete("b", rowing, listOf(manual), Sport.WEIGHTLIFTING)
+        assertEquals("not in the place of the other one", chosen, store.chosen())
+        store.put(listOf(Record("b", "4", sessions = listOf(rowing))))
+        store.choose(listOf(manual, rowing), Sport.WEIGHTLIFTING)
+        store.delete("c//manual", manual, listOf(rowing), Sport.WEIGHTLIFTING)
+        assertEquals(2, store.chosen().size)
+        store.delete("a", listOf(gym))
+        assertEquals(1, store.chosen().size)
     }
 
     @Test

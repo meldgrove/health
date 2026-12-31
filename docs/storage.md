@@ -39,7 +39,8 @@ A SQLite database in the app's private storage. The code is
 - **The kind of an activity** is a sample too, because its title can be in any
   language.
   The kind the person chose is a sample with the source of typed values. It counts for the
-  activity that starts at the same time, and goes when that is deleted in the app.
+  activity that starts at the same time, and goes when the last recording of it is
+  deleted in the app.
 - **Sleep** goes by record id, because Gadgetbridge moves the start and end of a
   night when later data arrives and keeps the id.
 - **Corrections:** some apps correct a night, steps or a distance by deleting the record and
@@ -63,10 +64,16 @@ A SQLite database in the app's private storage. The code is
 One source per type and day: what was typed first, then openScale, then the source
 with values of this type on the most of the last 90 days.
 
-An activity is the exception. Its heart rate comes from a chest strap, otherwise from
+**Activities are the exception.** Sessions of different sources that share at least half of
+the longer one are recordings of the same workout and one entry. The recording with
+the most kinds of values besides heart rate leads: its title, time and values count. The
+other recordings only add kinds of values it does not have. Each can be looked at alone
+and deleted alone.
+
+The heart rate of an activity comes from a chest strap, otherwise from
 the source with the most readings during it. A source that covers less than half of the
-time another one covers does not count. The rest comes from the device that recorded
-the activity, and what that did not measure from another device of the same app.
+time another one covers does not count. A recording looked at alone shows its own. What no
+recording has comes from another device of the same app.
 
 ## Reading
 

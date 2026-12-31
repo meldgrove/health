@@ -34,11 +34,16 @@ test("opens what the phone sealed, and nothing else", () => {
 })
 
 test("counts like the app", () => {
-  const { nights, usual, trends, zones, sources, orders, heartRateSources } = vectors("numbers.json")
+  const { nights, usual, trends, zones, sources, orders, heartRateSources, workouts, meant } = vectors("numbers.json")
   assert.deepEqual([...sources.given].sort(Numbers.inOrder()), sources.sorted)
   for (const { list, given, sorted } of orders) assert.deepEqual([...given].sort(Numbers.inOrder(list)), sorted)
-  for (const { recorder, times, expected } of heartRateSources) {
-    assert.equal(Numbers.heartRateSource(new Map(Object.entries(times).map(([source, own]) => [source, own.map((t) => [t, 100])])), recorder), expected)
+  for (const { recorder, times, others, expected } of heartRateSources) {
+    const readings = new Map(Object.entries(times).map(([source, own]) => [source, own.map((t) => [t, 100])]))
+    assert.equal((others ? Numbers.ownHeartRateSource(readings, recorder, others) : Numbers.heartRateSource(readings, recorder)) ?? null, expected)
+  }
+  for (const { end, ends, expected } of meant) assert.equal(Numbers.meant(end, ends), expected)
+  for (const { given, expected } of workouts) {
+    assert.deepEqual(Numbers.workouts(given.map(([source, start, end, details]) => ({ source, start, end, details })), (s) => s.details).map((group) => group.map((s) => [s.source, s.start])), expected)
   }
   const found = Numbers.nights(nights.sessions.map((s) => ({ ...s, stages: Numbers.decodeStages(s.stages, s.start) })))
   assert.deepEqual([...found.values()].map((n) => ({
@@ -123,9 +128,25 @@ test("the kind of an activity comes from the person, not from another app", () =
   const store = newStore()
   const sport = (source, ...rows) => ({ type: "sport", source, day: 0, rows })
   send(store, 1, sport("a.band", [1000, 2000, 0, 2], [5000, 6000, 0, 2]), sport(Numbers.TYPED, [1000, 2000, 0, 63]))
-  assert.deepEqual([...store.chosenSports()], [[1000, "Powerlifting"]])
-  send(store, 2, sport(Numbers.TYPED))
+  assert.deepEqual([...store.chosenSports()], [["1000 2000", "Powerlifting"]])
+  send(store, 2, { type: "activity", source: "a.band", day: 0, rows: [[1000, 1300, 0, "", ""], [1000, 2100, 0, "", ""]] })
+  assert.deepEqual([...store.chosenSports()], [["1000 2100", "Powerlifting"]], "not the short one with the same start")
+  send(store, 3, sport(Numbers.TYPED))
   assert.equal(store.chosenSports().size, 0)
+})
+
+test("a recording alone has nothing from another activity", () => {
+  const store = newStore(), M = 60_000, strap = "app/Polar H10/strap"
+  const activity = (source, start, end) => ({ type: "activity", source, day: 0, rows: [[start, end, 0, "", ""]] })
+  const heart = { type: "heart_rate", source: strap, day: 0, rows: [[10 * M, 10 * M, 0, 120], [11 * M, 11 * M, 0, 130]] }
+  const band = { source: "app/Band", start: 0, end: 60 * M }
+  send(store, 1, activity(band.source, 0, 60 * M), activity("watch", 0, 60 * M), heart)
+  assert.equal(store.heartDuring(band, true).heartSource, strap)
+  send(store, 2, activity(strap, 10 * M, 20 * M))
+  assert.equal(store.heartDuring(band, true).heartSource, null)
+  // What begins as an activity ends belongs to the next one.
+  send(store, 3, { type: "power", source: "app/Band", day: 0, rows: [[60 * M, 60 * M, 0, 200]] })
+  assert.deepEqual(store.workouts().map((all) => all.map((r) => r.source)).sort(), [["app/Band", "watch"], [strap]])
 })
 
 test("HRV after 18:00 belongs to the next day, on the clock of the phone", () => {
@@ -175,8 +196,9 @@ test("the dashboard answers its owner only", async () => {
     assert.equal(summary.days.weight.length > 60, true)
     assert.equal(summary.days.heart_rate, undefined)
     assert.deepEqual([summary.days.waist.length, summary.days.right_thigh.length, summary.days.left_thigh], [10, 3, []])
-    const [{ start, end, heart, zones }] = summary.activities
-    assert.equal(heart.length, 32)
+    const [{ start, end, heart, zones, title, source, heartSource, others }] = summary.activities
+    assert.equal(heart.length, 384)
+    assert.deepEqual([title, source, heartSource, ...others.flatMap((r) => [r.source, r.heartSource])].map((s) => s.split("/")[1] ?? s), ["Rowing", "Concept2 PM5", "Polar H10", "Amazfit Helio Strap", "Amazfit Helio Strap"])
     assert.deepEqual([summary.activities[0].chosen, summary.activities[1].title, summary.activities[1].chosen], [undefined, "Krafttraining", "Powerlifting"])
     assert.equal(zones.reduce((a, b) => a + b), end - start)
     assert.equal((await (await get(`/api/heart?from=${start}&to=${end}`)).json()).length, 32)

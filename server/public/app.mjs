@@ -53,7 +53,8 @@ let data
 const shown = () => Object.keys(MEASURES).filter((name) => !MEASURES[name].optional || data.values[name].size)
 let period = "month"
 let shownNight = null
-let shownActivity = 0
+/** Which recording, also after new ones arrive. Without one the first of the newest activity. */
+let shownRecording = null
 
 // ---- parts -------------------------------------------------------------------
 
@@ -292,11 +293,24 @@ const zoneBar = (zones) => el("div", { class: "zones", role: "img", "aria-label"
 const average = (a) => number(a.heart.reduce((sum, r) => sum + r[1], 0) / a.heart.length)
 const when = (a) => { const d = dayOf(a.start, a.offset); return `${d === today() ? "Today" : day(d, "week")}, ${clock(a.start, a.offset)}` }
 
-function detail(a) {
-  const parts = [head(nameOf(a), when(a)).node, el("div", { class: "facts" },
+const recordings = (a) => [a, ...a.others]
+const keyOf = (r) => `${r.source} ${r.start} ${r.end}`
+/** The device alone. */
+const shortName = (source) => { const [app, device, kind] = source.split("/"); return kind === "manual" ? "Manual entry" : device || SOURCES[app] || app }
+/** With its app if two of all have the same name. */
+const nameAmong = (source, all, name) => new Set(all.filter((s) => name(s) === name(source))).size < 2 ? name(source)
+  : `${shortName(source)}, through ${SOURCES[source.split("/")[0]] ?? source.split("/")[0]}`
+
+/** The first recording has the best heart rate, and each of the others only its own. */
+function detail(workout, show) {
+  const all = recordings(workout), a = all.find((r) => keyOf(r) === shownRecording) ?? workout
+  const sources = [...all.map((r) => r.source), a.heartSource].filter(Boolean)
+  const parts = [head(nameOf(a), when(a)).node, all.length > 1 && el("p", { class: "soft" }, `Recorded by ${all.length} sources`),
+    all.length > 1 && el("div", { class: "switch", role: "group", "aria-label": "Recording" }, all.map((r) =>
+      el("button", { "aria-pressed": String(r === a), onclick: () => show(r) }, nameAmong(r.source, sources, shortName)))), el("div", { class: "facts" },
     el("div", {}, value(time(a.end - a.start)), el("p", { class: "soft" }, "Time")),
     el("div", {}, value(a.heart.length ? `${average(a)} bpm` : "none"), el("p", { class: "soft" }, "Average heart rate")))]
-  const from = `From ${sourceName(a.source)}${a.chosen ? `, which calls it “${a.title}”. You chose the type` : ""}.`
+  const from = `From ${nameAmong(a.source, sources, sourceName)}${a.chosen ? `, which calls it “${a.title}”. You chose the type` : ""}.`
   if (!a.heart.length) return card(...parts, el("p", { class: "soft" }, `No heart rate for this activity. ${from}`))
   const low = Math.min(...a.heart.map((r) => r[1])), high = Math.max(...a.heart.map((r) => r[1])), length = a.end - a.start, split = runs(a.heart)
   const title = head("Heart rate", `highest ${number(high)} bpm`)
@@ -310,19 +324,19 @@ function detail(a) {
       axis([[0, "0 min"], [wide / 2, time(length / 2)], [wide, time(length)]])
     }
   }), zoneBar(a.zones), el("div", { class: "keys soft" }, a.zones.map((z, i) => z > 0 && el("span", {}, dot(`--zone${i + 1}`, true), `Zone ${i + 1}: ${time(z)}`))),
-  el("p", { class: "soft" }, `${from} ${a.heartSource !== a.source ? `Heart rate from ${sourceName(a.heartSource)}. ` : ""}Zones for a highest heart rate of ${data.highest}.`))
+  el("p", { class: "soft" }, `${from} ${a.heartSource !== a.source ? `Heart rate from ${nameAmong(a.heartSource, sources, sourceName)}. ` : ""}Zones for a highest heart rate of ${data.highest}.`))
 }
 
 function activities() {
   const all = data.activities
   if (!all.length) return el("div", { id: "activities" }, el("div", { class: "bar" }, el("h2", {}, "Activities")), card(el("p", { class: "none" }, "No activities yet")))
-  shownActivity = Math.min(shownActivity, all.length - 1)
+  const shownActivity = Math.max(0, all.findIndex((a) => recordings(a).some((r) => keyOf(r) === shownRecording)))
   const LIST = 8, start = Math.max(0, Math.min(shownActivity - 3, all.length - LIST))
-  const show = (i) => { shownActivity = i; replace("activities", activities()); document.querySelector("#activities [aria-pressed=true]")?.focus() }
+  const show = (r, button) => { shownRecording = keyOf(r); replace("activities", activities()); document.querySelector(`#activities ${button}[aria-pressed=true]`)?.focus() }
   return el("div", { id: "activities" },
     el("div", { class: "bar" }, el("h2", {}, "Activities"), el("span", { class: "soft" }, `${data.moreActivities ? "the newest " : ""}${all.length}`)),
-    el("div", { class: "two" }, detail(all[shownActivity]), card(all.slice(start, start + LIST).map((a, i) =>
-      el("button", { class: "item", "aria-pressed": String(start + i === shownActivity), onclick: () => show(start + i) },
+    el("div", { class: "two" }, detail(all[shownActivity], (r) => show(r, ".switch ")), card(all.slice(start, start + LIST).map((a, i) =>
+      el("button", { class: "item", "aria-pressed": String(start + i === shownActivity), onclick: () => show(a, ".item") },
         head(nameOf(a), when(a)).node,
         el("div", { class: "head" }, el("span", { class: "soft" }, time(a.end - a.start)), el("span", {}, a.heart.length ? `${average(a)} bpm` : "No heart rate")),
         a.zones && zoneBar(a.zones))))))

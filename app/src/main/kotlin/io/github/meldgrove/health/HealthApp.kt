@@ -29,8 +29,10 @@ import io.github.meldgrove.health.core.Zones
 import io.github.meldgrove.health.core.againstUsual
 import io.github.meldgrove.health.core.dayOf
 import io.github.meldgrove.health.core.heartRateSource
+import io.github.meldgrove.health.core.ownHeartRateSource
 import io.github.meldgrove.health.core.nightValues
 import io.github.meldgrove.health.core.pickSource
+import io.github.meldgrove.health.core.timeActive
 import io.github.meldgrove.health.core.timePerDay
 import java.time.Instant
 import java.time.LocalDate
@@ -79,8 +81,12 @@ class Snapshot(
     val pulse = heartRate.lastOrNull()?.takeIf { dayOf(it.start, it.offset) == today }
 }
 
-/** [heartRateSource]: null without heart rate. [chosen]: what the person says it was, instead of its source. */
-class Activity(val source: String, val session: Session, val heartRate: List<Sample>, val heartRateSource: String?, val chosen: Sport?) {
+/**
+ * A workout, or one of its recordings alone. [others]: the same workout as other sources recorded it.
+ * [heartRateSource]: null without heart rate. [chosen]: what the person says it was, instead of its source.
+ */
+class Activity(val source: String, val session: Session, val heartRate: List<Sample>, val heartRateSource: String?, val chosen: Sport?, val others: List<Activity> = emptyList()) {
+    val recordings: List<Activity> get() = listOf(this) + others
     val name get() = chosen?.title ?: session.title
 }
 
@@ -148,7 +154,7 @@ class HealthApp : Application() {
     }
 
     /** Stores and sends what kind of activity it was. Null: what its source says. */
-    fun choose(activity: Activity, sport: Sport?) = keep { choose(activity.session, sport) }
+    fun choose(activity: Activity, sport: Sport?) = keep { choose(activity.recordings.map { it.session }, sport) }
 
     private fun keep(entry: Store.() -> Unit) {
         scope.launch {
@@ -212,6 +218,11 @@ class HealthApp : Application() {
         }
     }
 
+    /** Deletes one recording of a workout. The others stay, and so does what the person said it was. */
+    fun delete(workout: Activity, recording: Activity) = delete {
+        delete(recording.source, recording.session, workout.recordings.filter { it !== recording }.map { it.session }, workout.chosen)
+    }
+
     /** Which source counts, for every type. */
     private fun order() = store.order(LocalDate.now().minusDays(Order.DAYS - 1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli())
 
@@ -223,13 +234,12 @@ class HealthApp : Application() {
         val since = daysAgo(ALL)
         val order = order()
         val nights = Night.of(store.sessions(SessionType.SLEEP, since), order.of(SessionType.SLEEP))
-        val sessions = store.sessions(SessionType.ACTIVITY, since)
+        val workouts = store.workouts(since)
         val chosen = store.chosen()
         val asleep = nightValues(nights)
         val days = Measure.entries.associateWith { measure ->
-            asleep[measure] ?: pickSource(
+            if (measure == Measure.ACTIVITIES) timeActive(workouts.map { it.first() }) else asleep[measure] ?: pickSource(
                 when (measure) {
-                    Measure.ACTIVITIES -> timePerDay(sessions)
                     Measure.MINDFULNESS -> timePerDay(store.sessions(SessionType.MINDFULNESS, since))
                     Measure.HEART_RATE -> store.days(Metric.HEART_RATE, daysAgo(heartRateDays))
                     Measure.BREATHING, Measure.OXYGEN -> store.asleep(measure.metric!!, nights.values)
@@ -238,7 +248,7 @@ class HealthApp : Application() {
                     Measure.BLOOD_PRESSURE -> emptyList()
                     else -> store.days(measure.metric!!, since)
                 },
-                measure.metric?.let(order::of) ?: order.of(if (measure == Measure.MINDFULNESS) SessionType.MINDFULNESS else SessionType.ACTIVITY),
+                measure.metric?.let(order::of) ?: order.of(SessionType.MINDFULNESS),
             )
         }
         val bloodPressure = BloodPressure.pick(store.bloodPressure(since), order.of(Metric.SYSTOLIC))
@@ -249,16 +259,22 @@ class HealthApp : Application() {
         val from = minOf(evening, nights[today]?.start ?: evening)
         return Snapshot(
             today, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone),
-            sessions.take(ACTIVITIES).map { (source, it) -> activity(source, it, chosen[it.start]) }, sessions.size > ACTIVITIES,
+            workouts.take(ACTIVITIES).map { all -> activity(all, all.firstNotNullOfOrNull { chosen[it.second.start to it.second.end] }) }, workouts.size > ACTIVITIES,
             // One source per day, so an app that has stopped does not hide today's values of another.
             from, order.of(Metric.HEART_RATE).let { by -> store.heartRate(from, daysAgo(0), by) + store.heartRate(daysAgo(0), System.currentTimeMillis(), by) }, order,
         )
     }
 
-    private fun activity(source: String, session: Session, chosen: Sport?): Activity {
-        val readings = store.heartRates(session.start, session.end)
-        val best = heartRateSource(readings, source)
-        return Activity(source, session, readings[best].orEmpty(), best, chosen)
+    /** The first recording gets the best heart rate, the others only their own. */
+    private fun activity(recordings: List<Pair<String, Session>>, chosen: Sport?): Activity {
+        fun activity(source: String, session: Session, others: List<Activity>, pick: (Map<String, List<Sample>>) -> String?): Activity {
+            val readings = store.heartRates(session.start, session.end)
+            val best = pick(readings)
+            return Activity(source, session, readings[best].orEmpty(), best, chosen, others)
+        }
+        val others = recordings.drop(1).map { (source, session) -> activity(source, session, emptyList()) { ownHeartRateSource(it, source, store.recorders(session.start, session.end)) } }
+        val (source, session) = recordings.first()
+        return activity(source, session, others) { heartRateSource(it, source) }
     }
 
     private fun steps(days: Map<LocalDate, DayValue>, today: LocalDate, zone: ZoneId): StepTimes? {

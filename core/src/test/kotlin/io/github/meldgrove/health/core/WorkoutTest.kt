@@ -40,6 +40,8 @@ class WorkoutTest {
         val both = Combined(rower, listOf(band))
         assertEquals("never two kinds of calories from two devices", listOf("7,200 m", "2:05 /500 m", "24 steps/min", "400 kcal"), both.facts.map { it.value })
         assertEquals(mapOf("band" to listOf(Detail.CADENCE)), both.borrowed)
+        assertNull("the same time", Combined(workout(), listOf(rower)).speedTime)
+        assertEquals("over the time of the one that measured the distance", 30 * MINUTE, Combined(Workout("b", session.copy(end = 20 * MINUTE), emptyMap()), listOf(rower)).speedTime)
         assertEquals("no curve from another device than the distance", emptyList<Sample>(), both.readings(Metric.SPEED))
         assertEquals("in the units of the lead", listOf("8:20 /500 m"), Combined(workout(sport(Sport.ROWING)), listOf(Workout("band", session, mapOf(Metric.SPEED to listOf(sample(Metric.SPEED, 1, 1, 1.0)))))).facts.map { it.value })
     }

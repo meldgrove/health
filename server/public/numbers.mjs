@@ -26,6 +26,7 @@ export const CHOSEN_SPORTS = {
 // "app/Polar H10/strap" for a chest strap, "app//manual" for what was typed in there.
 export const appOf = (source) => source.split("/")[0]
 const isChestStrap = (source) => source.split("/")[2] === "strap"
+const isManual = (source) => source.split("/")[2] === "manual"
 
 export const rank = (source) => source === TYPED ? "0" : source.startsWith(OPEN_SCALE) ? `1${source}` : appOf(source) === GADGETBRIDGE ? `2${source}` : `3${source}`
 const byRank = (a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0)
@@ -46,6 +47,47 @@ export function heartRateSource(readings, recorder) {
   return [...readings.keys()].filter((source) => minutes.get(source) * 2 >= most).sort((a, b) =>
     isChestStrap(b) - isChestStrap(a) || readings.get(b).length - readings.get(a).length || (b === recorder) - (a === recorder) || byRank(a, b))[0]
 }
+
+/** The same for a recording shown alone: its own, or that of another device of its app, but not of one of the others. */
+export const ownHeartRateSource = (readings, recorder, others) => readings.has(recorder) ? recorder
+  : heartRateSource(new Map([...readings].filter(([source]) => appOf(source) === appOf(recorder) && !others.includes(source))), recorder)
+
+/** The kinds of value besides heart rate that make a recording a good one, with their types. */
+export const DETAILS = {
+  distance: ["distance", "speed"], power: ["power"], cadence: ["cycling_cadence", "step_cadence"], elevation: ["elevation_gained"], calories: ["active_calories", "total_calories"]
+}
+
+/**
+ * Several devices can record the same workout. Sessions of different sources are one if they
+ * share at least half of the longer one, each with each other. Newest first. In a workout the
+ * first recording is the one with the most kinds of details; a manual entry comes last.
+ */
+export function workouts(sessions, details) {
+  const shared = (a, b) => Math.min(a.end, b.end) - Math.max(a.start, b.start)
+  const same = (a, b) => shared(a, b) > 0 && shared(a, b) * 2 >= Math.max(a.end - a.start, b.end - b.start)
+  const done = []
+  let open = []
+  for (const session of [...sessions].sort((a, b) => a.start - b.start || byRank(a.source, b.source) || a.end - b.end)) {
+    const over = (group) => group.every((s) => s.end <= session.start)
+    done.push(...open.filter(over))
+    open = open.filter((group) => !over(group))
+    let best = null
+    for (const group of open) if (group.every((s) => s.source !== session.source && same(s, session)) && (!best || shared(group[0], session) > shared(best[0], session))) best = group
+    if (best) best.push(session)
+    else open.push([session])
+  }
+  return [...done, ...open].map((group) => {
+    if (group.length === 1) return group
+    const kinds = new Map(group.map((s) => [s, details(s)]))
+    return group.sort((a, b) => isManual(a.source) - isManual(b.source) || kinds.get(b) - kinds.get(a) || byRank(a.source, b.source))
+  }).sort((a, b) => b[0].end - a[0].end)
+}
+
+/**
+ * What the person said about an activity belongs to one that starts at the same time. If several
+ * do, it is the one that ends closest to the end it had then: a source may correct the end.
+ */
+export const meant = (end, ends) => ends.toSorted((a, b) => Math.abs(a - end) - Math.abs(b - end) || a - b)[0]
 
 export const dayOf = (time, offset) => Math.floor((time / 1000 + offset) / 86_400)
 
