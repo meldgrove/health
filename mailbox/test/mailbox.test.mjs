@@ -3,7 +3,7 @@
 import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { hash, newKey, readToken, seal, writeToken } from "../../server/crypto.mjs"
@@ -86,6 +86,18 @@ test("what the server cannot read is set aside, and read after an update", async
   const [left, ...others] = readdirSync(join(folder, "unreadable"))
   assert.equal(others.length, 0)
   assert.equal(store.meta("unreadable") > 0, true)
+  store.setMeta("arrived", null)
+  // A folder that cannot be listed is not an empty one.
+  retryUnreadable(config, store, join(folder, "unreadable", left))
+  assert.equal(store.meta("unreadable") > 0, true)
+  await put(seal(key, '{"version":9}'))
+  await fetchPackages(config, store, folder)
+  store.apply = () => {}
+  retryUnreadable(config, store, folder)
+  store.apply = apply
+  assert.equal(store.meta("arrived") > 0, true)
+  writeFileSync(join(folder, "unreadable", left), "damaged")
+  store.setMeta("unreadable", 1)
   rmSync(join(folder, "unreadable", left))
   retryUnreadable(config, store, folder)
   assert.equal(store.meta("unreadable"), null)

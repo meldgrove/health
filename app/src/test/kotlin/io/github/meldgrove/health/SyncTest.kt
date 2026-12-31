@@ -62,5 +62,13 @@ class SyncTest {
         repeat(2) { sync.send(190) {} }
         assertEquals(2, packages.size)
         assertTrue("60" in Box(key).open(packages.last())!!)
+
+        // The server may have missed that a value was deleted.
+        store.put(listOf(Record(GADGETBRIDGE, "a", emptyList())))
+        sync.send(190) {}
+        context.getSharedPreferences("sync", Context.MODE_PRIVATE).edit(commit = true) { remove("format") }
+        sync.send(190) {}
+        assertEquals(4, packages.size)
+        assertTrue("\"rows\":[]" in Box(key).open(packages.last())!!)
     }
 }

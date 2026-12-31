@@ -56,12 +56,15 @@ export async function fetchPackages(config, store, folder) {
 export function retryUnreadable(config, store, folder) {
   const place = join(folder, "unreadable")
   let files = []
-  try { files = readdirSync(place).filter((name) => name.endsWith(".bin")) } catch {}
+  try { files = readdirSync(place).filter((name) => name.endsWith(".bin")) } catch (e) {
+    if (e.code !== "ENOENT") return console.error(`${place} could not be read: ${e.message}`)
+  }
   let left = files.length
   for (const name of files) {
     const text = open(config.key, readFileSync(join(place, name)))
     if (text === null) continue
     try { store.apply(text) } catch { continue }
+    store.setMeta("arrived", Date.now())
     rmSync(join(place, name))
     left--
   }
