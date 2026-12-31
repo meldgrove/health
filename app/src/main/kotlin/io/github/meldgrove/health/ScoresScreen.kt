@@ -151,7 +151,7 @@ fun Vitals(data: Snapshot, onOpen: (Measure) -> Unit) {
                 there.isEmpty() -> "No values from last night"
                 there.all { it.range == null } -> "Your ranges show after ${Recovery.ENOUGH} nights"
                 out.isEmpty() -> "No sign of strain"
-                else -> "${out.size} of ${there.size} ${if (out.size == 1) "points" else "point"} to strain"
+                else -> "${out.size} of ${there.count { it.range != null }} ${if (out.size == 1) "points" else "point"} to strain"
             },
             // One alone is common. Several together are rare.
             14, Modifier.padding(top = 2.dp, bottom = 4.dp), if (out.size > 1) FontWeight.SemiBold else FontWeight.Normal, if (out.size > 1) palette.warn else palette.soft,
@@ -187,7 +187,7 @@ fun ScoreScreen(measure: Measure, data: Snapshot, app: HealthApp, period: Period
         if (value != null && usual != null) Meter(measure, value, usual.copy(min = 1.0, max = 100.0), Modifier.padding(top = 12.dp, bottom = 4.dp))
         Soft(
             when {
-                measure == Measure.RECOVERY && data.recoveryNights < Recovery.ENOUGH && value == null -> "Shows after ${Recovery.ENOUGH} nights with HRV and resting heart rate. So far: ${data.recoveryNights}"
+                measure == Measure.RECOVERY && data.recoveryNights < Recovery.ENOUGH && value == null -> "Shows after ${Recovery.ENOUGH} nights with HRV and resting heart rate from the same device. So far: ${data.recoveryNights}"
                 measure == Measure.EFFORT && value == null -> if (data.pulse == null) "No heart rate today" else "It needs your resting heart rate"
                 measure == Measure.EFFORT && data.effort?.enough == false -> "Measured for too short a time today to compare it"
                 value == null -> data.last(measure)

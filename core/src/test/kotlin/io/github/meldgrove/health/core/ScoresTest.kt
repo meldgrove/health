@@ -48,6 +48,14 @@ class ScoresTest {
         assertTrue("$even", even in 20.0..40.0)
     }
 
+    @Test
+    fun `after a change of device the nights are counted from anew`() {
+        val ring = (0L..2).associate { today.minusDays(it).let { day -> day to DayValue(day, "ring", 50.0) } }
+        assertEquals(40, Recovery.nights(hrv, resting, today))
+        assertEquals("two before the last one", 2, Recovery.nights(hrv + ring, resting + ring, today))
+        assertEquals(0, Recovery.nights(hrv, emptyMap(), today))
+    }
+
     // Sleep
 
     private fun at(day: LocalDate, hour: Double) = day.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli() + (hour * HOUR).toLong()
@@ -106,6 +114,17 @@ class ScoresTest {
         assertNull("the device does not tell when somebody was awake", plain.quality)
     }
 
+    @Test
+    fun `what the device does not tell apart counts as asleep, but never the time awake`() {
+        fun parts(vararg stages: Stage) = SleepParts.of(Night.of(listOf("a" to Session(SessionType.SLEEP, at(today, 0.0), at(today, 8.0), 0, stages = stages.toList()))), SleepParts.NEED).getValue(today)
+        val awake = Stage(StageKind.AWAKE, at(today, 2.0), at(today, 4.0))
+        assertEquals("only the time awake is told", .75, parts(awake).undisturbed!!, .001)
+        val partly = parts(Stage(StageKind.DEEP, at(today, 1.0), at(today, 2.0)), awake)
+        assertEquals(6 * HOUR, partly.asleep)
+        assertEquals("stages for a part of the night", .75, partly.undisturbed!!, .001)
+        assertNull("awake all the time", parts(Stage(StageKind.AWAKE, at(today, 0.0), at(today, 8.0))).undisturbed)
+    }
+
     // Effort
 
     private val effort = Effort(50.0, 190)
@@ -151,10 +170,41 @@ class ScoresTest {
     fun `while a chest strap measures, only that counts`() {
         val strap = day(today, 30).filter { it.start in at(today, 12.0) until at(today, 12.5) }.map { it.copy(value = 170.0) }
         val both = times(mapOf(today to mapOf("band" to day(today, 30), "app/Polar H10/strap" to strap)))
-        // The last reading of the strap ends its time, so the minute after it is the band's again.
         assertEquals(Effort.score(30 * effort.points(170.0)), both.days.getValue(today).value, 0.0)
         assertEquals("band", both.days.getValue(today).source)
         assertEquals("a day has no more minutes than it has", 24 * 60, both.measured)
+    }
+
+    @Test
+    fun `a reading of the band counts only until the strap starts`() {
+        val band = (0 until 288).map { at(today, 0.0) + (it * 5 - 2) * MINUTE }.drop(1).map { Sample(Metric.HEART_RATE, it, it, 0, 150.0) }
+        val strap = (720 until 750).map { at(today, 0.0) + it * MINUTE }.map { Sample(Metric.HEART_RATE, it, it, 0, 150.0) }
+        val alone = times(mapOf(today to mapOf("band" to band)))
+        val both = times(mapOf(today to mapOf("band" to band, "app/Polar H10/strap" to strap)))
+        // Minute 718 to 720 is the band's, and 748 to 753 is cut to the time after the strap.
+        assertEquals(alone.measured, both.measured)
+        assertEquals(alone.days.getValue(today).value, both.days.getValue(today).value, 0.0)
+    }
+
+    @Test
+    fun `a day without its morning is no comparison for a morning`() {
+        val late = (1..20).associate { today.minusDays(it.toLong()).let { day -> day to mapOf("band" to day(day, 30, from = 8)) } }
+        val times = times(late + (today to mapOf("band" to day(today, 30, 10))))
+        assertEquals("the whole days are measured long enough", 21, times.days.size)
+        assertNull(times.usual(times.until))
+        assertTrue(times.usual(24 * 60) != null)
+    }
+
+    @Test
+    fun `a day with a clock change is as long as it is`() {
+        fun changed(day: LocalDate, by: Int, measured: Int): Boolean {
+            // From midnight, at a reading per minute. The clock changes after two hours.
+            val readings = (0 until measured).map { (at(day, 0.0) + it * MINUTE).let { time -> Sample(Metric.HEART_RATE, time, time, if (it < 120) 0 else by * 3600, 70.0) } }
+            return day in times(mapOf(day to mapOf("band" to readings))).days
+        }
+        val day = today.minusDays(1)
+        assertEquals("two thirds of 23 hours are 920 minutes", listOf(false, true), listOf(919, 920).map { changed(day, 1, it) })
+        assertEquals("two thirds of 25 hours are 1000 minutes", listOf(false, true), listOf(999, 1000).map { changed(day, -1, it) })
     }
 
     @Test

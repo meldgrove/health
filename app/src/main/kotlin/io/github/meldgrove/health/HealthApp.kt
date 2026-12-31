@@ -88,8 +88,8 @@ class Snapshot(
 
     val check = DayCheck(values, today, steps, effort)
 
-    /** Nights with both parts of the recovery, up to [Recovery.ENOUGH] of which it needs. */
-    val recoveryNights = (1..Usual.DAYS).count { ago -> today.minusDays(ago).let { it in values.getValue(Measure.HRV) && it in values.getValue(Measure.RESTING) } }
+    /** How many nights the recovery has to compare with. */
+    val recoveryNights = Recovery.nights(days.getValue(Measure.HRV), days.getValue(Measure.RESTING), today)
 
     /** Those that any device has ever measured. */
     val vitals: List<VitalNow> = Vital.entries.filter { it.measure in arrived }.map { vital ->

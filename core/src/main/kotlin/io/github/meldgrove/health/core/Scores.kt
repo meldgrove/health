@@ -31,16 +31,25 @@ object Recovery {
     private const val EVEN_HRV = .03
     private const val EVEN_RESTING = 1.0
 
+    /** So many nights before [today] can be compared with the newest one, up to [ENOUGH] of which are needed. */
+    fun nights(hrv: Map<LocalDate, DayValue>, resting: Map<LocalDate, DayValue>, today: LocalDate): Int =
+        hrv.keys.filter { it <= today && pair(hrv, resting, it, it) != null }.maxOrNull()?.let { before(hrv, resting, today, it).size } ?: 0
+
     /** Only nights from the same devices are compared, because two devices do not measure the same. */
+    private fun before(hrv: Map<LocalDate, DayValue>, resting: Map<LocalDate, DayValue>, day: LocalDate, like: LocalDate) =
+        (1..Usual.DAYS).mapNotNull { pair(hrv, resting, day.minusDays(it), like) }
+
+    /** Both values of a night, if they are from the devices of the night [like]. */
+    private fun pair(hrv: Map<LocalDate, DayValue>, resting: Map<LocalDate, DayValue>, on: LocalDate, like: LocalDate): Pair<Double, Double>? {
+        val a = hrv[on]?.takeIf { it.source == hrv[like]?.source && it.value > 0 } ?: return null
+        val b = resting[on]?.takeIf { it.source == resting[like]?.source } ?: return null
+        // HRV grows in ratios: from 30 to 40 is as much as from 60 to 80.
+        return ln(a.value) to b.value
+    }
+
     fun of(hrv: Map<LocalDate, DayValue>, resting: Map<LocalDate, DayValue>): Map<LocalDate, DayValue> = hrv.keys.mapNotNull { day ->
-        fun pair(on: LocalDate): Pair<Double, Double>? {
-            val a = hrv[on]?.takeIf { it.source == hrv.getValue(day).source && it.value > 0 } ?: return null
-            val b = resting[on]?.takeIf { it.source == resting[day]?.source } ?: return null
-            // HRV grows in ratios: from 30 to 40 is as much as from 60 to 80.
-            return ln(a.value) to b.value
-        }
-        val now = pair(day) ?: return@mapNotNull null
-        val before = (1..Usual.DAYS).mapNotNull { pair(day.minusDays(it)) }
+        val now = pair(hrv, resting, day, day) ?: return@mapNotNull null
+        val before = before(hrv, resting, day, day)
         if (before.size < ENOUGH) return@mapNotNull null
         val (high, low) = before.unzip()
         val middle = high.average() to low.average()
@@ -86,24 +95,29 @@ data class SleepParts(
             val telling = nights.values.filter { night -> night.stages.any { it.kind == StageKind.AWAKE } }.mapTo(mutableSetOf()) { it.source }
             fun Night.clock(time: Long) = (time + offset * 1000L - day.toEpochDay() * 24 * HOUR).toDouble()
             return nights.mapValues { (day, night) ->
+                val sleep = night.sleep
                 val week = (1L..7).mapNotNull { nights[day.minusDays(it)] }
                 val short = if (week.size < 4) 0 else week.map { base - it.asleep }.average().toLong().coerceIn(0, LONGEST_CATCH_UP)
                 val before = (1L..14).mapNotNull { nights[day.minusDays(it)] }
                 val hours = if (before.size < Usual.ENOUGH) null else median(before.map { it.clock(it.fellAsleep) })!! to median(before.map { it.clock(it.wokeUp) })!!
                 val inHours = hours?.takeIf { (from, to) -> to > from }?.let { (from, to) ->
-                    night.sleep.sumOf { (start, end) -> (minOf(night.clock(end), to) - maxOf(night.clock(start), from)).coerceAtLeast(0.0) } / (to - from)
+                    sleep.sumOf { (start, end) -> (minOf(night.clock(end), to) - maxOf(night.clock(start), from)).coerceAtLeast(0.0) } / (to - from)
                 }
-                val whole = night.wokeUp - night.fellAsleep
-                val undisturbed = if (whole <= 0 || night.source !in telling && night.sessions.size == 1) null else night.sleep.sumOf { (start, end) -> end - start }.toDouble() / whole
+                val whole = if (sleep.isEmpty()) 0 else sleep.maxOf { it.second } - sleep.minOf { it.first }
+                val undisturbed = if (whole <= 0 || night.source !in telling && night.sessions.size == 1) null else sleep.sumOf { (start, end) -> end - start }.toDouble() / whole
                 SleepParts(night.asleep, base + short, short, hours.takeIf { inHours != null }, inHours, undisturbed)
             }
         }
     }
 }
 
-/** The stretches asleep. */
+/** The stretches asleep: all but the time awake, like [Night.asleep]. */
 private val Night.sleep: List<Pair<Long, Long>>
-    get() = stages.filter { it.kind != StageKind.AWAKE }.map { it.start to it.end }.ifEmpty { sessions.map { it.start to it.end } }
+    get() = sessions.flatMap { session ->
+        var from = session.start
+        val parts = stages.filter { it.kind == StageKind.AWAKE && it.end > session.start && it.start < session.end }.map { awake -> (from to awake.start).also { from = maxOf(from, awake.end) } }
+        (parts + (from to session.end)).filter { (start, end) -> end > start }
+    }
 
 /**
  * How much the heart had to do: each minute counts more, the closer the heart rate is to the
@@ -124,22 +138,39 @@ class Effort(private val resting: Double, private val highest: Int) {
  * The source of a day is the first one by [by]; while a chest strap measures, that counts instead.
  */
 class EffortTimes(readings: Map<LocalDate, Map<String, List<Sample>>>, effort: Effort, private val today: LocalDate, by: Comparator<String>) {
-    private class Day(val source: String, val points: DoubleArray, val measured: DoubleArray, val until: Int)
+    private class Day(val source: String, val points: DoubleArray, val measured: DoubleArray, val passed: IntArray, val until: Int)
 
     private val all: Map<LocalDate, Day> = readings.mapNotNull { (day, sources) ->
         val main = sources.filterValues { it.isNotEmpty() }.keys.let { some -> some.filterNot(::isChestStrap).ifEmpty { some } }.minWithOrNull(by) ?: return@mapNotNull null
         val strap = sources.keys.filter { it != main && isChestStrap(it) }.minWithOrNull(by)?.let(sources::getValue).orEmpty()
-        val worn = runs(strap, 2 * MINUTE).map { it.first().start..it.last().start }
-        val counted = strap.withLengths() + sources.getValue(main).withLengths().filter { (it, _) -> worn.none { time -> it.start in time } }
+        val worn = mutableListOf<LongArray>()
+        for ((it, length) in strap.withLengths()) {
+            val end = it.start + (length * MINUTE).toLong()
+            if (worn.isNotEmpty() && it.start <= worn.last()[1]) worn.last()[1] = maxOf(worn.last()[1], end) else worn += longArrayOf(it.start, end)
+        }
+        // Of a reading that lasts into the time of the strap only the rest counts, or that time would count twice.
+        val rest = sources.getValue(main).withLengths().map { (it, length) ->
+            val end = it.start + (length * MINUTE).toLong()
+            it to length - worn.sumOf { (from, to) -> (minOf(end, to) - maxOf(it.start, from)).coerceAtLeast(0) }.toDouble() / MINUTE
+        }
+        val counted = (strap.withLengths() + rest.filter { (_, length) -> length > 0 }).sortedBy { (it, _) -> it.start }
         val points = DoubleArray(DAY + 1)
         val measured = DoubleArray(DAY + 1)
+        // So many minutes have passed since midnight: an hour more or less than the clock says after it was changed.
+        val passed = IntArray(DAY + 1) { it }
+        val first = counted.first().first.offset
         for ((it, length) in counted) {
             val minute = Math.floorMod(it.start / MINUTE + it.offset / 60, DAY.toLong()).toInt() + 1
             measured[minute] += length
             points[minute] += length * effort.points(it.value)
+            passed[minute] = minute + (first - it.offset) / 60
         }
-        for (i in 1..DAY) { points[i] += points[i - 1]; measured[i] += measured[i - 1] }
-        day to Day(main, points, measured, counted.maxOf { (it, _) -> Math.floorMod(it.start / MINUTE + it.offset / 60, DAY.toLong()).toInt() } + 1)
+        for (i in 1..DAY) {
+            points[i] += points[i - 1]
+            measured[i] += measured[i - 1]
+            if (measured[i] == measured[i - 1]) passed[i] = passed[i - 1] + 1
+        }
+        day to Day(main, points, measured, passed, counted.maxOf { (it, _) -> Math.floorMod(it.start / MINUTE + it.offset / 60, DAY.toLong()).toInt() } + 1)
     }.toMap()
 
     /** The minute up to which today was measured. */
@@ -154,10 +185,10 @@ class EffortTimes(readings: Map<LocalDate, Map<String, List<Sample>>>, effort: E
     /** Whole days, and today up to now. A day that was measured for less than two thirds is left out: it would look calm. */
     val days: Map<LocalDate, DayValue> = all.filter { (day, it) -> day == today || it.enough(DAY) }.mapValues { (day, it) -> DayValue(day, it.source, Effort.score(it.points.last())) }
 
-    /** What is usual up to a [minute] of the day. */
-    fun usual(minute: Int): Usual? = Usual.of(all.filterValues { it.enough(DAY) }.mapValues { (_, it) -> Effort.score(it.points[minute]) }, today)
+    /** What is usual up to a [minute] of the day. Days on which the time before it was hardly measured are left out too. */
+    fun usual(minute: Int): Usual? = Usual.of(all.filterValues { it.enough(DAY) && it.enough(minute) }.mapValues { (_, it) -> Effort.score(it.points[minute]) }, today)
 
-    private fun Day.enough(minute: Int) = measured[minute] * 3 >= minute * 2
+    private fun Day.enough(minute: Int) = measured[minute] * 3 >= passed[minute] * 2
 
     private companion object {
         const val DAY = 24 * 60
