@@ -194,6 +194,16 @@ class SamplesActivity : Activity() {
                     PowerRecord.PowerRecordSample(Power.fromWatts(150 + 15 * sin(it / 90.0) + random.nextInt(12)), at(730) + Duration.ofSeconds(it.toLong()))
                 }).build()
             }
+            // The band recorded the rowing too, and a chest strap measured the heart rate.
+            if (rows) addPast(at(765)) {
+                ExerciseSessionRecord.Builder(meta("rowing-band", at(727)), at(727), at(765), ExerciseSessionType.EXERCISE_SESSION_TYPE_ROWING_MACHINE).setTitle("Rudern").build()
+            }
+            if (rows) addPast(at(765)) { ActiveCaloriesBurnedRecord.Builder(meta("active-band", at(727)), at(727), at(765), Energy.fromCalories(290_000.0)).build() }
+            if (rows) addPast(at(762)) {
+                HeartRateRecord.Builder(meta("hr-strap", at(730), CHEST), at(730), at(762), (2 until 32 * 60 step 5).map {
+                    HeartRateRecord.HeartRateSample(114L + minOf(it / 60, 12) * 3 + random.nextInt(4), at(730) + Duration.ofSeconds(it.toLong()))
+                }).build()
+            }
             // Without a title and other values, so the app has to name them itself.
             if (day.toEpochDay() % 5 == 0L) addPast(at(1025)) {
                 ExerciseSessionRecord.Builder(meta("intervals", at(1000)), at(1000), at(1025), ExerciseSessionType.EXERCISE_SESSION_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING).build()
@@ -245,6 +255,7 @@ class SamplesActivity : Activity() {
     private companion object {
         val STRAP: Device = Device.Builder().setManufacturer("Amazfit").setModel("Helio Strap").setType(Device.DEVICE_TYPE_FITNESS_BAND).build()
         val ROWER: Device = Device.Builder().setManufacturer("Concept2").setModel("PM5").build()
+        val CHEST: Device = Device.Builder().setManufacturer("Polar").setModel("H10").setType(Device.DEVICE_TYPE_CHEST_STRAP).build()
 
         val TYPES = listOf(
             SleepSessionRecord::class.java, HeartRateVariabilityRmssdRecord::class.java, RestingHeartRateRecord::class.java, HeartRateRecord::class.java,

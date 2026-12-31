@@ -81,7 +81,16 @@ class VectorsTest {
             }))
             put("heartRateSources", JsonArray(file["heartRateSources"]!!.jsonArray.map { it.jsonObject }.map {
                 val readings = it["times"]!!.jsonObject.mapValues { (_, times) -> times.jsonArray.map { time -> time.jsonPrimitive.long.let { at -> Sample(Metric.HEART_RATE, at, at, 0, 100.0) } } }
-                JsonObject(it + ("expected" to JsonPrimitive(heartRateSource(readings, it.text("recorder")))))
+                JsonObject(it + ("expected" to JsonPrimitive(it.text("recorder").let { by -> if ("others" in it) ownHeartRateSource(readings, by, it.texts("others").toSet()) else heartRateSource(readings, by) })))
+            }))
+            put("meant", JsonArray(file["meant"]!!.jsonArray.map { it.jsonObject }.map {
+                JsonObject(it + ("expected" to JsonPrimitive(meant(it.number("end"), it["ends"]!!.jsonArray.map { end -> end.jsonPrimitive.long }))))
+            }))
+            put("workouts", JsonArray(file["workouts"]!!.jsonArray.map { it.jsonObject }.map {
+                val given = it["given"]!!.jsonArray.map { it.jsonArray }
+                val details = given.associate { (source, start, _, details) -> (source.jsonPrimitive.content to start.jsonPrimitive.long) to details.jsonPrimitive.int }
+                val found = workouts(given.map { (source, start, end) -> source.jsonPrimitive.content to Session(SessionType.ACTIVITY, start.jsonPrimitive.long, end.jsonPrimitive.long, 0) }) { source, it -> details.getValue(source to it.start) }
+                JsonObject(it + ("expected" to JsonArray(found.map { group -> JsonArray(group.map { (source, it) -> JsonArray(listOf(JsonPrimitive(source), JsonPrimitive(it.start))) }) })))
             }))
             put("nights", obj("sessions" to sessions, "expected" to JsonArray(nights.values.sortedBy { it.day }.map {
                 obj(

@@ -148,6 +148,378 @@
     ]
    },
    "expected": "b.app"
+  },
+  {
+   "recorder": "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+   "others": [
+    "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+    "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap"
+   ],
+   "times": {
+    "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap": [
+     0
+    ],
+    "nodomain.freeyourgadget.gadgetbridge/Polar H10/strap": [
+     0,
+     60000,
+     120000
+    ]
+   },
+   "expected": "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap"
+  },
+  {
+   "recorder": "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+   "others": [
+    "com.example.watch",
+    "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5"
+   ],
+   "times": {
+    "com.example.watch": [
+     0,
+     60000,
+     120000
+    ],
+    "nodomain.freeyourgadget.gadgetbridge/Polar H10/strap": [
+     0,
+     60000,
+     120000
+    ]
+   },
+   "expected": "nodomain.freeyourgadget.gadgetbridge/Polar H10/strap"
+  },
+  {
+   "recorder": "com.example.watch",
+   "others": [
+    "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+    "com.example.watch"
+   ],
+   "times": {
+    "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5": [
+     0,
+     60000,
+     120000
+    ],
+    "nodomain.freeyourgadget.gadgetbridge/Polar H10/strap": [
+     0,
+     60000,
+     120000
+    ]
+   },
+   "expected": null
+  },
+  {
+   "recorder": "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+   "others": [
+    "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+    "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap"
+   ],
+   "times": {
+    "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5": [
+     0,
+     60000,
+     120000
+    ]
+   },
+   "expected": null
+  }
+ ],
+ "meant": [
+  {
+   "end": 5400000,
+   "ends": [
+    1200000,
+    5400000
+   ],
+   "expected": 5400000
+  },
+  {
+   "end": 3600000,
+   "ends": [
+    10800000
+   ],
+   "expected": 10800000
+  },
+  {
+   "end": 3600000,
+   "ends": [
+    4200000,
+    3000000
+   ],
+   "expected": 3000000
+  }
+ ],
+ "workouts": [
+  {
+   "given": [
+    [
+     "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+     480000,
+     2700000,
+     1
+    ],
+    [
+     "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+     600000,
+     2520000,
+     3
+    ],
+    [
+     "nodomain.freeyourgadget.gadgetbridge//manual",
+     600000,
+     2520000,
+     4
+    ],
+    [
+     "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+     6000000,
+     7800000,
+     0
+    ]
+   ],
+   "expected": [
+    [
+     [
+      "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+      6000000
+     ]
+    ],
+    [
+     [
+      "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+      600000
+     ],
+     [
+      "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+      480000
+     ],
+     [
+      "nodomain.freeyourgadget.gadgetbridge//manual",
+      600000
+     ]
+    ]
+   ]
+  },
+  {
+   "given": [
+    [
+     "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+     0,
+     6000000,
+     1
+    ],
+    [
+     "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+     0,
+     2940000,
+     3
+    ],
+    [
+     "com.example.watch",
+     3060000,
+     6000000,
+     3
+    ]
+   ],
+   "expected": [
+    [
+     [
+      "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+      0
+     ]
+    ],
+    [
+     [
+      "com.example.watch",
+      3060000
+     ]
+    ],
+    [
+     [
+      "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+      0
+     ]
+    ]
+   ]
+  },
+  {
+   "given": [
+    [
+     "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+     0,
+     3600000,
+     2
+    ],
+    [
+     "com.example.watch",
+     0,
+     3600000,
+     2
+    ],
+    [
+     "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+     3600000,
+     7200000,
+     0
+    ]
+   ],
+   "expected": [
+    [
+     [
+      "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+      3600000
+     ]
+    ],
+    [
+     [
+      "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+      0
+     ],
+     [
+      "com.example.watch",
+      0
+     ]
+    ]
+   ]
+  },
+  {
+   "given": [
+    [
+     "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+     0,
+     2400000,
+     1
+    ],
+    [
+     "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+     600000,
+     3000000,
+     1
+    ],
+    [
+     "com.example.watch",
+     1200000,
+     3600000,
+     1
+    ]
+   ],
+   "expected": [
+    [
+     [
+      "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+      600000
+     ],
+     [
+      "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+      0
+     ],
+     [
+      "com.example.watch",
+      1200000
+     ]
+    ]
+   ]
+  },
+  {
+   "given": [
+    [
+     "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+     0,
+     1800000,
+     1
+    ],
+    [
+     "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+     600000,
+     2400000,
+     1
+    ],
+    [
+     "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+     540000,
+     2460000,
+     0
+    ],
+    [
+     "com.example.watch",
+     1200000,
+     1200000,
+     0
+    ]
+   ],
+   "expected": [
+    [
+     [
+      "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+      600000
+     ]
+    ],
+    [
+     [
+      "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+      0
+     ],
+     [
+      "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+      540000
+     ]
+    ],
+    [
+     [
+      "com.example.watch",
+      1200000
+     ]
+    ]
+   ]
+  },
+  {
+   "given": [
+    [
+     "com.example.watch",
+     0,
+     3600000,
+     1
+    ],
+    [
+     "com.example.watch",
+     0,
+     1800000,
+     1
+    ],
+    [
+     "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+     0,
+     1800000,
+     0
+    ],
+    [
+     "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+     1800000,
+     3600000,
+     0
+    ]
+   ],
+   "expected": [
+    [
+     [
+      "com.example.watch",
+      0
+     ],
+     [
+      "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+      1800000
+     ]
+    ],
+    [
+     [
+      "com.example.watch",
+      0
+     ],
+     [
+      "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+      0
+     ]
+    ]
+   ]
   }
  ],
  "nights": {

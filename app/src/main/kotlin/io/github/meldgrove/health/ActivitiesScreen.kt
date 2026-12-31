@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +43,9 @@ import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.Zones
 import io.github.meldgrove.health.core.closest
 import io.github.meldgrove.health.core.dayOf
+import io.github.meldgrove.health.core.listed
+import io.github.meldgrove.health.core.shortText
+import io.github.meldgrove.health.core.sourceText
 import io.github.meldgrove.health.core.number
 import io.github.meldgrove.health.core.originText
 import io.github.meldgrove.health.core.runs
@@ -55,7 +59,7 @@ import kotlinx.coroutines.withContext
 private val WEEKDAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
 @Composable
-fun ActivitiesPage(data: Snapshot, store: Store, zones: Zones, appName: (String) -> String, onChoose: (Activity, Sport?) -> Unit, onDelete: (Activity) -> Unit) {
+fun ActivitiesPage(data: Snapshot, store: Store, zones: Zones, appName: (String) -> String, onChoose: (Activity, Sport?) -> Unit, onDelete: (Activity, Activity) -> Unit) {
     if (data.activities.isEmpty()) {
         Card {
             Label("No activities yet", 18, color = palette.soft)
@@ -63,15 +67,21 @@ fun ActivitiesPage(data: Snapshot, store: Store, zones: Zones, appName: (String)
         }
         return
     }
-    // Not the activity itself: it is another object after each reading and after a change.
-    var chosen by remember { mutableStateOf<Pair<String, Long>?>(null) }
-    val open = data.activities.find { it.source to it.session.start == chosen } ?: data.activities.first()
-    Detail(open, store, zones, data.today, appName, { onChoose(open, it) }) { onDelete(open) }
+    // Which recording is shown. Not the activity itself: it is another object after each reading and after a change.
+    var chosen by remember { mutableStateOf<Triple<String, Long, Long>?>(null) }
+    fun Activity.key() = Triple(source, session.start, session.end)
+    val open = data.activities.find { it.recordings.any { one -> one.key() == chosen } } ?: data.activities.first()
+    val shown = open.recordings.find { it.key() == chosen } ?: open
+    Detail(open, shown, store, zones, data.today, appName, { chosen = it.key() }, { onChoose(open, it) }) {
+        // What is left of the workout stays on the page.
+        chosen = open.recordings.find { it !== shown }?.key()
+        onDelete(open, shown)
+    }
     val others = data.activities.filter { it !== open }
     if (others.isNotEmpty()) Card {
         others.forEachIndexed { i, it ->
             if (i > 0) Hairline()
-            Item(it, zones, data.today) { chosen = it.source to it.session.start }
+            Item(it, zones, data.today) { chosen = it.key() }
         }
     }
     if (data.moreActivities) Note("The newest ${data.activities.size} activities.")
@@ -82,38 +92,64 @@ fun day(session: Session, today: LocalDate): String = dayOf(session.start, sessi
 private fun date(session: Session, today: LocalDate): String = day(session, today) + ", " + clock(session.start, session.offset)
 
 @Composable
-private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalDate, appName: (String) -> String, onChoose: (Sport?) -> Unit, onDelete: () -> Unit) = Card {
+private fun Detail(
+    workout: Activity, activity: Activity, store: Store, zones: Zones, today: LocalDate, appName: (String) -> String, onShow: (Activity) -> Unit, onChoose: (Sport?) -> Unit, onDelete: () -> Unit,
+) = Card {
     val session = activity.session
     val readings = activity.heartRate
-    val found by produceState<Combined?>(null, activity) { value = withContext(Dispatchers.IO) { store.workout(activity.source, session, activity.chosen) } }
+    val found by produceState<Combined?>(null, activity) { value = withContext(Dispatchers.IO) { store.workout(activity.recordings.map { it.source to it.session }, activity.chosen) } }
     // Until the new one is read, this is still the activity shown before.
-    val workout = found?.takeIf { it.session == session }
+    val measured = found?.takeIf { it.lead.source == activity.source && it.session == session }
     val touch = rememberTouch(activity)
     Head(activity.name, date(session, today))
+    if (workout.others.isNotEmpty()) Recordings(workout, activity, appName, onShow)
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Fact(time(session.end - session.start), "Time", Modifier.weight(1f))
         Fact(if (readings.isEmpty()) "none" else number(readings.map { it.value }.average()) + " bpm", "Average heart rate", Modifier.weight(1f))
     }
-    for (pair in workout?.facts.orEmpty().chunked(2)) Row(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+    for (pair in measured?.facts.orEmpty().chunked(2)) Row(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
         for (it in pair) Fact(it.value, it.name, Modifier.weight(1f))
         if (pair.size == 1) Spacer(Modifier.weight(1f))
     }
-    if (workout?.speedFromDistance == true) Soft("Average ${workout.sport.speedTitle}: distance divided by time, breaks included.", Modifier.padding(bottom = 10.dp), 13)
+    if (measured?.speedFromDistance == true) Soft("Average ${measured.sport.speedTitle}: distance divided by ${measured.speedTime?.let { "the ${time(it)} of its recording" } ?: "time"}, breaks included.", Modifier.padding(bottom = 10.dp), 13)
     if (readings.isEmpty()) Soft("No heart rate for this activity.") else Pulse(activity, zones, touch)
-    if (workout != null) {
-        val speed = workout.readings(Metric.SPEED)
-        val power = workout.readings(Metric.POWER)
-        val name = workout.sport.speedTitle.replaceFirstChar(Char::uppercase)
-        if (speed.size > 1) Curve(name, session, speed, palette.steps, touch, Modifier.padding(top = 16.dp), top = "fastest", shortestGap = REST, format = workout.sport::speed)
+    if (measured != null) {
+        val speed = measured.readings(Metric.SPEED)
+        val power = measured.readings(Metric.POWER)
+        val name = measured.sport.speedTitle.replaceFirstChar(Char::uppercase)
+        if (speed.size > 1) Curve(name, session, speed, palette.steps, touch, Modifier.padding(top = 16.dp), top = "fastest", shortestGap = REST, format = measured.sport::speed)
         if (power.size > 1) Curve("Power", session, power, palette.steps, touch, Modifier.padding(top = 16.dp), shortestGap = REST) { number(it) + " W" }
     }
-    if (workout != null) Soft(
-        originText(workout, activity.heartRateSource, appName) + if (activity.chosen == null) "" else " Recorded as “${session.title}”. You chose the type.",
+    if (measured != null) Soft(
+        originText(measured, activity.heartRateSource, appName) + if (activity.chosen == null) "" else " Recorded as “${session.title}”. You chose the type.",
         Modifier.padding(top = 8.dp), 13,
     )
-    val choices = workout?.let { Sport.choices(it.lead.own) }.orEmpty()
-    if (activity.chosen != null || choices.isNotEmpty()) SportButton(activity, choices, onChoose)
-    DeleteButton("this activity", "${activity.name}, ${date(session, today)}, ${time(session.end - session.start)}. The heart rate stays.", onDelete = onDelete)
+    // For the whole workout, so not where a single recording is shown: the first one may know the type.
+    if (activity === workout) {
+        val choices = measured?.let { Sport.choices(it.lead.own) }.orEmpty()
+        if (activity.chosen != null || choices.isNotEmpty()) SportButton(activity, choices, onChoose)
+    }
+    if (workout.others.isEmpty()) DeleteButton("this activity", "${activity.name}, ${date(session, today)}, ${time(session.end - session.start)}. The heart rate stays.", onDelete = onDelete)
+    else DeleteButton(
+        "this recording", "${activity.name} from ${sourceText(activity.source, appName = appName)}, ${date(session, today)}, ${time(session.end - session.start)}. " +
+            "The heart rate stays, and so does what ${listed(workout.recordings.filter { it !== activity }.map { sourceText(it.source, activity.source, appName) })} recorded.",
+        onDelete = onDelete,
+    )
+}
+
+/** The first one is filled up from the others, and each of these shows only what it recorded itself. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Recordings(workout: Activity, shown: Activity, appName: (String) -> String, onShow: (Activity) -> Unit) {
+    val all = workout.recordings
+    val names = all.map { shortText(it.source, appName) }
+    Soft("Recorded by ${all.size} sources", Modifier.padding(top = 6.dp), 13)
+    FlowRow(Modifier.padding(top = 8.dp).selectableGroup(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+        all.forEachIndexed { i, it ->
+            val name = if (names.count { it == names[i] } > 1) sourceText(it.source, appName = appName) else names[i]
+            Box(Modifier.clip(CircleShape).selectable(it === shown, role = Role.RadioButton) { onShow(it) }) { Chip(name, it === shown) }
+        }
+    }
 }
 
 /** For what the source does not know: the type at all, or which kind of strength training. */

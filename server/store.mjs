@@ -1,7 +1,7 @@
 // The copy on the server: every sheet as the phone last sent it.
 import { renameSync, rmSync, statSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
-import { bestSource, CHOSEN_SPORTS, decodeStages, heartRateSource, HOUR, inOrder, nights, TYPED } from "./public/numbers.mjs"
+import { bestSource, CHOSEN_SPORTS, decodeStages, DETAILS, heartRateSource, HOUR, inOrder, meant, nights, ownHeartRateSource, TYPED, workouts } from "./public/numbers.mjs"
 
 // Every type the phone sends: vectors/types.json. A package with any other is refused as a whole.
 export const SAMPLES = [
@@ -123,9 +123,11 @@ export class Store {
       .map((s) => ({ ...s, stages: decodeStages(s.stages, s.start) }))
   }
 
-  /** What the person says an activity was, by its start. */
+  /** What the person says an activity was, by its start and end. */
   chosenSports() {
-    return new Map(this.db.prepare("SELECT start, value FROM sample WHERE type = 'sport' AND source = ?").all(TYPED).map((r) => [r.start, CHOSEN_SPORTS[r.value]]))
+    const at = this.db.prepare("SELECT end FROM session WHERE type = 'activity' AND start = ?")
+    return new Map(this.db.prepare("SELECT start, end, value FROM sample WHERE type = 'sport' AND source = ?").all(TYPED)
+      .map((r) => [`${r.start} ${meant(r.end, at.all(r.start).map((s) => s.end)) ?? r.end}`, CHOSEN_SPORTS[r.value]]))
   }
 
   nights() { return nights(this.sessions("sleep"), this.order("sleep")) }
@@ -142,9 +144,22 @@ export class Store {
     return all.get(bestSource(all.keys(), this.order("heart_rate"))) ?? []
   }
 
-  /** What an activity shows, and where it comes from. */
-  heartDuring({ source, start, end }) {
-    const all = this.heartRates(start, end), best = heartRateSource(all, source)
+  /** The activities, each with its recordings. */
+  workouts() {
+    const types = Object.entries(DETAILS).flatMap(([kind, own]) => own.map((type) => [type, kind]))
+    const found = this.db.prepare(`SELECT DISTINCT type FROM sample WHERE type IN (${types.map(() => "?")}) AND source = ? AND start >= ? AND start < ? AND end <= ?`)
+    const kinds = new Map(types)
+    return workouts(this.sessions("activity"), ({ source, start, end }) => new Set(found.all(...kinds.keys(), source, start, end, end).map((r) => kinds.get(r.type))).size)
+  }
+
+  /** The sources with an activity of their own during a time. What they measured belongs to that. */
+  recorders(from, to) {
+    return this.db.prepare("SELECT DISTINCT source FROM session WHERE type = 'activity' AND start < ? AND end > ?").all(to, from).map((r) => r.source)
+  }
+
+  /** What an activity shows, and where it comes from. alone: only what belongs to this recording. */
+  heartDuring({ source, start, end }, alone) {
+    const all = this.heartRates(start, end), best = alone ? ownHeartRateSource(all, source, this.recorders(start, end)) : heartRateSource(all, source)
     return { heartSource: best ?? null, heart: all.get(best) ?? [] }
   }
 }

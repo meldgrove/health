@@ -21,17 +21,19 @@ const SHOWN = [
 /** Everything the page shows, except the heart rate of single days. */
 function summary(store, status) {
   const highest = store.meta("highest") ?? 190
-  const activities = store.sessions("activity"), chosen = store.chosenSports()
+  const activities = store.workouts(), chosen = store.chosenSports()
   return {
     status: status(), highest,
     days: Object.fromEntries(SHOWN.map((type) => [type, store.days(type)])),
     nights: [...store.nights().values()],
-    activities: activities.slice(-ACTIVITIES).reverse().map(({ source, start, end, offset, title }) => {
-      const { heartSource, heart } = store.heartDuring({ source, start, end })
-      return {
-        source, start, end, offset, title, chosen: chosen.get(start), heartSource, heart,
-        zones: heart.length ? zoneTimes(heart, end, highest) : null
-      }
+    // The first recording gets the best heart rate, the others only their own.
+    activities: activities.slice(0, ACTIVITIES).map((recordings) => {
+      const sport = recordings.map((r) => chosen.get(`${r.start} ${r.end}`)).find(Boolean)
+      const [first, ...others] = recordings.map(({ source, start, end, offset, title }, i) => {
+        const { heartSource, heart } = store.heartDuring({ source, start, end }, i > 0)
+        return { source, start, end, offset, title, chosen: sport, heartSource, heart, zones: heart.length ? zoneTimes(heart, end, highest) : null }
+      })
+      return { ...first, others }
     }),
     moreActivities: activities.length > ACTIVITIES
   }

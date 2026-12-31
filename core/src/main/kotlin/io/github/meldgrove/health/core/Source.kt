@@ -40,6 +40,10 @@ fun sourceText(source: String, beside: String? = null, appName: (String) -> Stri
     return if (beside != null && appOf(beside) == appOf(source)) device else "$device, through $app"
 }
 
+/** The same in as few words as possible, for a choice between sources. */
+fun shortText(source: String, appName: (String) -> String): String =
+    if (isManual(source)) "Manual entry" else source.substringAfter('/', "").substringBefore('/').ifEmpty { appName(appOf(source)) }
+
 /** Decides between two sources as long as nothing else does, always in the same way. */
 fun rank(source: String): String = when {
     source == TYPED -> "0"
@@ -71,7 +75,7 @@ class Order(val lists: Map<String, List<String>> = emptyMap()) {
             Metric.HEART_RATE, Metric.RESTING_HEART_RATE, Metric.HRV, Metric.STEPS, Metric.RESPIRATORY_RATE, Metric.OXYGEN_SATURATION,
             Metric.SKIN_TEMPERATURE, Metric.VO2_MAX, Metric.SYSTOLIC, Metric.WEIGHT, Metric.BODY_FAT,
         )
-        val SESSIONS = SessionType.entries
+        val SESSIONS = listOf(SessionType.SLEEP, SessionType.MINDFULNESS)
 
         /** openScale first, because it is read directly, then the source with values on the most days. */
         fun automatic(days: Map<String, Map<String, Int>>) = Order(
@@ -97,6 +101,10 @@ fun heartRateSource(readings: Map<String, List<Sample>>, recorder: String): Stri
     return readings.keys.filter { minutes.getValue(it) * 2 >= most }
         .minWithOrNull(compareBy({ !isChestStrap(it) }, { -readings.getValue(it).size }, { it != recorder }, ::rank))
 }
+
+/** The same for a recording shown alone: its own, or that of another device of its app, but not of one of the [others]. */
+fun ownHeartRateSource(readings: Map<String, List<Sample>>, recorder: String, others: Set<String>): String? =
+    if (recorder in readings) recorder else heartRateSource(readings.filterKeys { appOf(it) == appOf(recorder) && it !in others }, recorder)
 
 /** The line below an activity: where it comes from, and what was measured by something else. */
 fun originText(activity: Combined, heartRate: String?, appName: (String) -> String): String {
