@@ -435,7 +435,7 @@ class StoreTest {
         weigh(26)
         assertEquals(listOf("weight 1 1", "weight 0 0"), send())
         store.sendAll()
-        assertEquals(listOf("weight 1 1"), send())
+        assertEquals(listOf("weight 1 1", "weight 0 0"), send())
         store.setPerson(people[0], people)
         assertEquals(listOf("weight 1 1", "weight 0 1"), send())
     }

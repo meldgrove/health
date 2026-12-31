@@ -24,7 +24,8 @@ test("opens what the phone sealed, and nothing else", () => {
   assert.notEqual(readToken(key), write)
   const sealed = Buffer.from(fromPhone, "base64")
   assert.equal(open(key, sealed), text)
-  assert.equal(sealed.length, 28 + 4096)
+  assert.equal(sealed.length, 29 + 4096)
+  assert.equal(open(key, Buffer.concat([Buffer.from([1]), sealed.subarray(1)])), null)
   assert.equal(open(newKey(), sealed), null)
   sealed[20] ^= 1
   assert.equal(open(key, sealed), null)

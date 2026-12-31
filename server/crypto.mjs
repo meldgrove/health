@@ -2,7 +2,10 @@
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto"
 import { gunzipSync, gzipSync } from "node:zlib"
 
-const LABEL = Buffer.from("meldgrove-health package 1")
+// The format of a package, its first byte. It stands for one algorithm with a
+// key of its own, so another algorithm is a new number.
+const FORMAT = 2
+const LABEL = Buffer.from(`meldgrove-health package ${FORMAT}`)
 const BLOCK = 4096
 const MAX_TEXT = 50_000_000
 
@@ -21,13 +24,14 @@ export const readToken = (key) => derive(key, "read").toString("base64url")
 /** What the mailbox knows instead of the tokens. */
 export const hash = (token) => createHash("sha256").update(token).digest("hex")
 
-/** The text of a package, or null if it was not made with this key. */
+/** The text of a package, or null if it was not made with this key or has another format. */
 export function open(key, sealed) {
+  if (sealed[0] !== FORMAT) return null
   try {
-    const decipher = createDecipheriv("aes-256-gcm", derive(key, "packages"), sealed.subarray(0, 12), { authTagLength: 16 })
+    const decipher = createDecipheriv("aes-256-gcm", derive(key, `packages ${FORMAT}`), sealed.subarray(1, 13), { authTagLength: 16 })
     decipher.setAAD(LABEL)
     decipher.setAuthTag(sealed.subarray(-16))
-    const plain = Buffer.concat([decipher.update(sealed.subarray(12, -16)), decipher.final()])
+    const plain = Buffer.concat([decipher.update(sealed.subarray(13, -16)), decipher.final()])
     return gunzipSync(plain.subarray(4, 4 + plain.readUInt32BE(0)), { maxOutputLength: MAX_TEXT }).toString()
   } catch {
     return null
@@ -40,7 +44,7 @@ export function seal(key, text, nonce = randomBytes(12)) {
   const plain = Buffer.alloc(Math.ceil((4 + zipped.length) / BLOCK) * BLOCK)
   plain.writeUInt32BE(zipped.length)
   zipped.copy(plain, 4)
-  const cipher = createCipheriv("aes-256-gcm", derive(key, "packages"), nonce)
+  const cipher = createCipheriv("aes-256-gcm", derive(key, `packages ${FORMAT}`), nonce)
   cipher.setAAD(LABEL)
-  return Buffer.concat([nonce, cipher.update(plain), cipher.final(), cipher.getAuthTag()])
+  return Buffer.concat([Buffer.from([FORMAT]), nonce, cipher.update(plain), cipher.final(), cipher.getAuthTag()])
 }

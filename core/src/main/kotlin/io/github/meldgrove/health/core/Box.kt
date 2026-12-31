@@ -17,7 +17,7 @@ class Box(key: String) {
     private val secret = hmac(ByteArray(32), Base64.getUrlDecoder().decode(key).also { require(it.size == 32) { "Not a key" } })
     private fun derive(purpose: String) = hmac(secret, "meldgrove-health $purpose".toByteArray() + 1)
 
-    private val packages = SecretKeySpec(derive("packages"), "AES")
+    private val packages = SecretKeySpec(derive("packages $FORMAT"), "AES")
 
     /** Lets the phone put packages into the mailbox. The mailbox itself only knows its hash. */
     val writeToken: String = Base64.getUrlEncoder().withoutPadding().encodeToString(derive("write"))
@@ -27,12 +27,13 @@ class Box(key: String) {
         return encrypt(pad(zipped), null)
     }
 
-    /** Null if it was not made with this key. */
+    /** Null if it was not made with this key or has another format. */
     fun open(sealed: ByteArray): String? = try {
+        require(sealed.firstOrNull() == FORMAT.toByte())
         val cipher = Cipher.getInstance(AES)
-        cipher.init(Cipher.DECRYPT_MODE, packages, GCMParameterSpec(128, sealed, 0, 12))
+        cipher.init(Cipher.DECRYPT_MODE, packages, GCMParameterSpec(128, sealed, 1, 12))
         cipher.updateAAD(LABEL)
-        val padded = cipher.doFinal(sealed, 12, sealed.size - 12)
+        val padded = cipher.doFinal(sealed, 13, sealed.size - 13)
         GZIPInputStream(ByteArrayInputStream(padded, 4, ByteBuffer.wrap(padded).int)).readBytes().decodeToString()
     } catch (_: java.security.GeneralSecurityException) {
         null
@@ -45,16 +46,18 @@ class Box(key: String) {
         val cipher = Cipher.getInstance(AES)
         if (nonce == null) cipher.init(Cipher.ENCRYPT_MODE, packages) else cipher.init(Cipher.ENCRYPT_MODE, packages, GCMParameterSpec(128, nonce))
         cipher.updateAAD(LABEL)
-        return cipher.iv + cipher.doFinal(plain)
+        return byteArrayOf(FORMAT.toByte()) + cipher.iv + cipher.doFinal(plain)
     }
 
-    internal companion object {
+    companion object {
+        /** The first byte of a package. It stands for one algorithm with a key of its own. */
+        const val FORMAT = 2
         private const val AES = "AES/GCM/NoPadding"
         private const val BLOCK = 4096
-        private val LABEL = "meldgrove-health package 1".toByteArray()
+        private val LABEL = "meldgrove-health package $FORMAT".toByteArray()
 
         /** The length, the content, and zeros up to a multiple of [BLOCK], so the size says little. */
-        fun pad(content: ByteArray): ByteArray =
+        internal fun pad(content: ByteArray): ByteArray =
             ByteBuffer.allocate((4 + content.size + BLOCK - 1) / BLOCK * BLOCK).putInt(content.size).put(content).array()
 
         private fun hmac(key: ByteArray, data: ByteArray): ByteArray =

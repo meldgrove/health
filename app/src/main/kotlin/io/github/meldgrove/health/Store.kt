@@ -329,8 +329,9 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         "SELECT name, count(*), max(end) FROM $table $FROM_SOURCE WHERE type = ? GROUP BY source ORDER BY 3 DESC", type,
     ) { Delivered(getString(0), getInt(1), getLong(2)) }
 
-    /** Everything has to be sent, because the copy starts from nothing. */
+    /** Everything has to be sent, because the copy starts from nothing or may have missed something, also that values were deleted. */
     fun sendAll() = inTransaction { db ->
+        db.execSQL("INSERT OR REPLACE INTO waiting (kind, type, source, day) SELECT kind, type, source, day FROM sent")
         db.execSQL("DELETE FROM sent")
         for ((table, kind) in TABLES) db.execSQL("INSERT OR REPLACE INTO waiting (kind, type, source, day) SELECT DISTINCT $kind, type, name, start / $DAY FROM $table $FROM_SOURCE")
     }
