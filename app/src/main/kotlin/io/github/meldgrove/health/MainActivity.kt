@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,9 +24,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,7 +39,10 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.Group
@@ -49,13 +55,17 @@ import io.github.meldgrove.health.core.sourceText
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-private enum class Tab(val title: String, val sign: Sign) { TODAY("Today", Sign.SUN), ALL("All data", Sign.GRID), CONNECTIONS("Connections", Sign.LINK) }
+private enum class Tab(val title: String, val sign: Sign) { TODAY("Today", Sign.SUN), JOURNAL("Journal", Sign.BOOK), INSIGHTS("Insights", Sign.CHART), DATA("Data", Sign.GRID) }
 
+private const val SETTINGS = "SETTINGS"
 private const val SOURCES = "SOURCES"
+private const val SCORES = "SCORE_SETTINGS"
 private const val ASKED = "ASKED"
 
 /** Followed by the day, and what to begin with if something was chosen. */
 private const val TYPE = "TYPE"
+
+/** Followed by the morning. */
 private const val JOURNAL = "JOURNAL"
 private const val QUESTIONS = "QUESTIONS"
 
@@ -129,7 +139,7 @@ class MainActivity : ComponentActivity() {
         app.read()
     }
 
-    /** Pages are opened on top of a tab: the name of a value, [SOURCES], [TYPE], [ASKED], [JOURNAL] or [QUESTIONS]. */
+    /** Pages are opened on top of a tab: the name of a value, or one of the names above. */
     @Composable
     private fun Content() = Column(Modifier.fillMaxSize().background(palette.ground).statusBarsPadding()) {
         var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
@@ -142,11 +152,16 @@ class MainActivity : ComponentActivity() {
         fun open(page: String) { path += "/$page" }
         fun open(measure: Measure) = open(measure.name)
         fun type(day: LocalDate, first: Measure? = null) = open("$TYPE:${day.toEpochDay()}:${first?.name.orEmpty()}")
+        fun write(morning: LocalDate) = open("$JOURNAL:${morning.toEpochDay()}")
+        val settings = { open(SETTINGS) }
+        var adding by rememberSaveable { mutableStateOf(false) }
         fun choose(next: Tab) {
             while (path.isNotEmpty()) leave()
             tab = next
         }
         LaunchedEffect(toSources) {
+            // The question must not wait behind the sheet.
+            if (toSources) adding = false
             if (toSources && page != SOURCES) open(SOURCES)
             toSources = false
         }
@@ -171,23 +186,36 @@ class MainActivity : ComponentActivity() {
             ) else if (data != null) states.SaveableStateProvider("$tab$path") {
                 val measure = Measure.entries.find { it.name == page }
                 when {
-                    page == JOURNAL -> JournalScreen(app, data.today, Journal.morning(LocalDateTime.now()), { open(QUESTIONS) }, ::leave)
+                    page == SETTINGS -> SettingsScreen(app, { open(SOURCES) }, { open(SCORES) }, { open(QUESTIONS) }, { open(ASKED) }, ::leave)
+                    page == SCORES -> ScoreSettingsScreen(app, ::leave)
+                    page.startsWith(JOURNAL) -> JournalScreen(app, data.today, LocalDate.ofEpochDay(page.substringAfter(':').toLong()), { open(QUESTIONS) }, ::leave)
                     page == QUESTIONS -> QuestionsScreen(app, ::leave) { choose(Tab.TODAY) }
                     page == ASKED -> AskedScreen(app.asked, app::ask, ::leave)
                     page.startsWith(TYPE) -> page.split(':').let { (_, day, first) ->
                         TypeScreen(data, app, Measure.entries.find { it.name == first }, LocalDate.ofEpochDay(day.toLong()), { open(ASKED) }, ::leave)
                     }
-                    measure == Measure.SLEEP -> SleepScreen(data, app, ::sourceName, ::open, { choose(Tab.CONNECTIONS) }, ::leave)
-                    measure?.group == Group.SCORES -> ScoreScreen(measure, data, app, period, { period = it }, { leave(); open(it) }, ::open, { open(SOURCES) }, { open(QUESTIONS) }, ::leave)
+                    measure == Measure.SLEEP -> SleepScreen(data, app, ::sourceName, ::open, { choose(Tab.INSIGHTS) }, ::leave)
+                    measure?.group == Group.SCORES -> ScoreScreen(measure, data, app, period, { period = it }, { leave(); open(it) }, ::open, { open(SCORES) }, { open(QUESTIONS) }, ::leave)
                     measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, ::appName, { period = it }, { leave(); open(it) }, ::type, ::leave)
-                    tab == Tab.TODAY -> TodayScreen(data, app, maxOf(now, LocalDateTime.now()), notice(data), { open(SOURCES) }, { choose(Tab.ALL) }, { type(data.today) }, { open(JOURNAL) }, { open(QUESTIONS) }, ::open)
-                    tab == Tab.ALL -> AllDataScreen(data, { open(SOURCES) }, ::open)
-                    else -> ConnectionsScreen(data)
+                    tab == Tab.TODAY -> TodayScreen(data, app, maxOf(now, LocalDateTime.now()), notice(data), settings, { open(SOURCES) }, { type(data.today) }, { write(Journal.morning(LocalDateTime.now())) }, { open(QUESTIONS) }, ::open)
+                    tab == Tab.JOURNAL -> JournalTab(app, Journal.morning(maxOf(now, LocalDateTime.now())), ::write, { open(QUESTIONS) }, settings)
+                    tab == Tab.INSIGHTS -> InsightsScreen(data, settings)
+                    else -> DataScreen(data, settings, ::open)
                 }
             }
         }
         // The keyboard or the button to save needs the room.
-        if (!page.startsWith(TYPE) && page != JOURNAL) Tabs(tab, ::choose)
+        if (!page.startsWith(TYPE) && !page.startsWith(JOURNAL)) Tabs(tab, ::choose) {
+            // Without a journal there is only one thing to add.
+            if (app.journal.on == true) adding = true else app.snapshot?.let { type(it.today) }
+        }
+        val today = app.snapshot?.today
+        if (adding && today != null) Sheet("Add", { adding = false }) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Way("Journal", "This morning") { adding = false; write(Journal.morning(LocalDateTime.now())) }
+                Way("Measurement", "Weight, waist and more") { adding = false; type(today) }
+            }
+        }
     }
 
     /** Why there is nothing to see. Null when all is well. */
@@ -214,17 +242,26 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Tabs(chosen: Tab, onChoose: (Tab) -> Unit) = SideBySideText {
+private fun Tabs(chosen: Tab, onChoose: (Tab) -> Unit, onAdd: () -> Unit) = SideBySideText {
     Column(Modifier.background(palette.card)) {
         Hairline()
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup()) {
-            for (tab in Tab.entries) Column(
-                Modifier.weight(1f).heightIn(min = 60.dp).selectable(tab == chosen, role = Role.Tab) { onChoose(tab) }.padding(vertical = 8.dp),
-                Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
-            ) {
-                val color = if (tab == chosen) palette.ink else palette.soft
-                Icon(tab.sign, color, 22.dp)
-                Label(tab.title, 12, weight = if (tab == chosen) FontWeight.SemiBold else FontWeight.Medium, color = color)
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            for (tab in Tab.entries) {
+                // In the middle, where both thumbs reach it.
+                if (tab.ordinal == Tab.entries.size / 2) Box(Modifier.weight(1f), Alignment.Center) {
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).background(palette.ink).clickable(role = Role.Button, onClick = onAdd).semantics { contentDescription = "Add" },
+                        Alignment.Center,
+                    ) { Icon(Sign.PLUS, palette.card) }
+                }
+                Column(
+                    Modifier.weight(1f).heightIn(min = 60.dp).selectable(tab == chosen, role = Role.Tab) { onChoose(tab) }.padding(vertical = 8.dp),
+                    Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+                ) {
+                    val color = if (tab == chosen) palette.ink else palette.soft
+                    Icon(tab.sign, color, 22.dp)
+                    Label(tab.title, 12, weight = if (tab == chosen) FontWeight.SemiBold else FontWeight.Medium, color = color)
+                }
             }
         }
     }

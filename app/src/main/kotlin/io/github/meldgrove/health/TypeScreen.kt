@@ -131,7 +131,7 @@ fun TypeScreen(data: Snapshot, app: HealthApp, first: Measure?, start: LocalDate
                 for (site in shown) key(site) { SiteCard(site, measures(site), data, day, ::text, { measure, text -> texts[measure.name] = text }, { checked && wrong(site, it) }, fields, order) }
                 if (shown.size < Site.entries.size) QuietButton("More values: ${listed(rest.map { it.title.lowercase() })}") { more = true }
                 if (shown.any { it != Site.WEIGHT }) Note(EVERY_TAPE)
-                if (app.sync.state == null) Note("What you type is only on this phone and is deleted with the app. To keep a copy, turn on the encrypted copy under Sources.")
+                if (app.sync.state == null) Note("What you type is only on this phone and is deleted with the app. To keep a copy, turn on the encrypted copy in the settings.")
                 Link("Choose what is asked", onChoose)
             }
         }

@@ -86,7 +86,7 @@ const commands = {
       for (let column = -4; column < code.getModuleCount() + 4; column++) line += " ▄▀█"[(dark(row, column) ? 2 : 0) + (dark(row + 1, column) ? 1 : 0)]
       console.log(`\x1b[30;107m${line}\x1b[0m`)
     }
-    console.log(`\n${link}\n\nWhoever has this can read your health data. Scan the code with the phone's camera,\nor copy the link and paste it in Health > Sources > Encrypted copy.`)
+    console.log(`\n${link}\n\nWhoever has this can read your health data. Scan the code with the phone's camera,\nor copy the link and paste it in Health > Settings > Sources and encrypted copy.`)
   },
 
   async fetch() {

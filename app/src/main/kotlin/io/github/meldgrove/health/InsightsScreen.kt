@@ -33,8 +33,8 @@ import kotlin.random.Random
 
 /** What happens on the same days. It shows what goes along with what, and never says why. */
 @Composable
-fun ConnectionsScreen(data: Snapshot) = Screen {
-    Title("Connections", "What happens on the same days")
+fun InsightsScreen(data: Snapshot, onSettings: () -> Unit) = Screen {
+    Title("Insights", "What happens on the same days") { SettingsButton(onSettings) }
     SideBySide(data)
     Card {
         Heading("Two kinds of days")

@@ -6,26 +6,19 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,8 +56,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.Measure
@@ -314,35 +305,21 @@ private fun Handle(measure: Measure, tiles: Tiles, drag: Drag, onArrange: (Tiles
 
 /** Every value in its group. A tap adds it as a tile or takes it away. */
 @Composable
-private fun AddSheet(data: Snapshot, tiles: Tiles, onArrange: (Tiles) -> Unit, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-    Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = onClose), Alignment.BottomCenter) {
-        Column(
-            Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(top = 96.dp).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(palette.ground)
-                // A tap between the rows does not close it.
-                .pointerInput(Unit) { detectTapGestures {} },
-        ) {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Heading("Add a tile")
-                IconButton(Sign.CLOSE, "Close", onClick = onClose)
-            }
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
-                for (group in Group.entries) {
-                    Label(group.title, 14, Modifier.padding(start = 4.dp, top = 12.dp, bottom = 6.dp), FontWeight.SemiBold, palette.soft)
-                    Column(Modifier.clip(RoundedCornerShape(18.dp)).background(palette.card)) {
-                        data.shown(group.measures).forEachIndexed { i, measure ->
-                            if (i > 0) Hairline()
-                            val on = measure in tiles
-                            Row(
-                                Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) { onArrange(if (on) tiles.remove(measure) else tiles.add(measure)) }.heightIn(min = 52.dp).padding(horizontal = 14.dp),
-                                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-                            ) {
-                                Icon(measure.sign, palette.of(measure))
-                                Label(measure.title, 16, Modifier.weight(1f), FontWeight.Medium)
-                                Box(Modifier.size(30.dp).clip(CircleShape).background(if (on) palette.steps else palette.band), Alignment.Center) {
-                                    Icon(if (on) Sign.CHECK else Sign.PLUS, if (on) palette.card else palette.ink, 18.dp)
-                                }
-                            }
-                        }
+private fun AddSheet(data: Snapshot, tiles: Tiles, onArrange: (Tiles) -> Unit, onClose: () -> Unit) = Sheet("Add a tile", onClose) {
+    for (group in Group.entries) {
+        Label(group.title, 14, Modifier.padding(start = 4.dp, top = 12.dp, bottom = 6.dp), FontWeight.SemiBold, palette.soft)
+        Column(Modifier.clip(RoundedCornerShape(18.dp)).background(palette.card)) {
+            data.shown(group.measures).forEachIndexed { i, measure ->
+                if (i > 0) Hairline()
+                val on = measure in tiles
+                Row(
+                    Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) { onArrange(if (on) tiles.remove(measure) else tiles.add(measure)) }.heightIn(min = 52.dp).padding(horizontal = 14.dp),
+                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                ) {
+                    Icon(measure.sign, palette.of(measure))
+                    Label(measure.title, 16, Modifier.weight(1f), FontWeight.Medium)
+                    Box(Modifier.size(30.dp).clip(CircleShape).background(if (on) palette.steps else palette.band), Alignment.Center) {
+                        Icon(if (on) Sign.CHECK else Sign.PLUS, if (on) palette.card else palette.ink, 18.dp)
                     }
                 }
             }

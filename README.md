@@ -5,7 +5,7 @@ and activities from your own devices on one phone, for Android without Google
 services. No account. The data stays on the phone, unless you turn on an encrypted
 copy to a server of your own.
 
-![Today, the recovery score, all data, and the connections in dark mode](docs/screenshots.png)
+![Today, the recovery score, the data, and the insights in dark mode](docs/screenshots.png)
 
 The pictures show invented data.
 
@@ -17,12 +17,12 @@ The pictures show invented data.
 | --- | --- |
 | Today | Three scores from 1 to 100: recovery, sleep and effort. The wide part of each arc is your usual range, the dot is today. Below them what was measured during the night, and your tiles: choose, move and resize them with "Edit". |
 | A score | Tap it for what it is made of, its history, what it can't see, and after 90 mornings with the journal whether it fits how you feel. |
-| All data | Every value in five groups: scores, sleep, heart, movement and body. For today, or as 4 weeks, 3 months or a year. |
+| Data | Every value in five groups: scores, sleep, heart, movement and body. For today, or as 4 weeks, 3 months or a year. |
 | A value | Tap it anywhere for its history, compared with the time before. Sleep also shows single nights, and activities their heart rate zones and what the source measured of distance, pace or speed, power, cadence, elevation and calories. If the source does not know the type of an activity, you can choose it, and for strength training the kind, such as powerlifting. |
-| Connections | Values side by side on the same days, and what they were like after an activity, a late or a short night. |
-| Add measurement | "+" on Today: type in your weight, waist, chest, hips, upper arm and thigh, one side or both. A drawing shows where the tape goes. You choose how often each value is asked for; Today reminds you of what is due. |
-| Journal | Off until you start it on Today. Each morning it asks how you feel, from 1 to 10, and what the day before was like, such as alcohol, the last caffeine or stress. You choose from 30 questions. Until you save or skip, Today does not show your values, so that they don't change your answer. You can answer or correct any day later. |
-| Sources | What the app may read, what has arrived from which app, which device counts first for each type, the encrypted copy, how much sleep you need, and your highest heart rate for effort and zones. |
+| Insights | Values side by side on the same days, and what they were like after an activity, a late or a short night. |
+| Add measurement | "+" below: type in your weight, waist, chest, hips, upper arm and thigh, one side or both. A drawing shows where the tape goes. You choose how often each value is asked for; Today reminds you of what is due. |
+| Journal | Off until you start it. Each morning it asks how you feel, from 1 to 10, and what the day before was like, such as alcohol, the last caffeine or stress. You choose from 30 questions. Until you save or skip, Today does not show your values, so that they don't change your answer. You can answer or correct any day later: the page Journal lists the last two weeks. |
+| Settings | At the top of each page. Sources: what the app may read, what has arrived from which app, which device counts first for each type, and the encrypted copy. Also how much sleep you need, your highest heart rate for effort and zones, the questions of the journal, and how often you are asked to measure. |
 
 Hold a finger on a chart to see single values. A missing value is shown as
 missing, never as 0. The app gives no advice.
@@ -132,8 +132,9 @@ always on, with Linux and Node.js 22.13 or newer.
 
 3. `node health.mjs link` shows a code. Scan it with the phone's camera and open
    it with Health. The camera of GrapheneOS first shows the link as text, with a
-   button "Open with". Or copy the link on the phone and use Sources > Encrypted
-   copy > Paste link. **Whoever has the code can read your health data.**
+   button "Open with". Or copy the link on the phone and use Settings >
+   Sources and encrypted copy > Paste link. **Whoever has the code can read your
+   health data.**
 4. On the phone, tap "Allow in the background", so that new data is sent while the
    app is closed.
 

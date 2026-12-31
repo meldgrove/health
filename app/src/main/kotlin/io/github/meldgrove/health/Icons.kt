@@ -21,7 +21,9 @@ import io.github.meldgrove.health.core.Measure
 enum class Sign(val path: String) {
     SUN("M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"),
     GRID("M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"),
-    LINK("M10.4 8a3.4 3.4 0 1 1-6.8 0a3.4 3.4 0 1 1 6.8 0M20.4 16a3.4 3.4 0 1 1-6.8 0a3.4 3.4 0 1 1 6.8 0M9.6 10.2l4.8 3.6"),
+    BOOK("M6 4h12v16H6zM9 9h6M9 13h6"),
+    CHART("M4 5v14h16M7 15l4-5l3 3l5-7"),
+    SETTINGS("M4 7h9M17 7h3M4 17h3M11 17h9M17 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0M11 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0"),
     MOON("M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"),
     BED("M3 6v12M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5"),
     WAKE("M4 18h16M7 18a5 5 0 0 1 10 0M12 5v4M5.5 9.5L7 11M18.5 9.5L17 11"),
@@ -51,7 +53,6 @@ enum class Sign(val path: String) {
     GAUGE("M5.600 18.400a9 9 0 1 1 12.800 0M12 12l4-4"),
     BATTERY("M4 8h14v8H4zM21 11v2M7 11v2M10 11v2M13 11v2"),
     FLAME("M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.500 2-4.500c.5 1.500 1.500 2 2.500 2C10.500 8 10.500 5.500 12 3z"),
-    SOURCES("M12 3v11M8 10l4 4l4-4M5 17v3h14v-3"),
 }
 
 val Measure.sign

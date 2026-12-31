@@ -9,7 +9,7 @@
   column `values_json`; its older columns come back empty.
 - **Weight and body measurements can be typed in.** A tape shows small changes better
   than the body fat most scales work out from weight, height and age. So waist is
-  a main value and body fat and muscle are not: they stay under "All data".
+  a main value and body fat and muscle are not: they stay under "Data".
 - **One typed value per type and day.** Typing again replaces it, an empty field deletes
   it. So correcting needs no page of its own.
 - **The journal asks for amounts and times, not for agreement.** Half a glass and a bottle of wine
@@ -94,6 +94,9 @@
   only two or more together are pointed out.
 - **The scores are only in the app,** not on the server's page yet, until they have proven themselves.
 - **Today shows no past days.** They are one tap away.
+- **Four pages and "+" at the bottom.** Today is the look in the morning, Journal is what the person
+  says, Insights is what the app finds out, Data is everything it has. What is set once is in the
+  settings at the top, so that it takes no place below.
 - **Steps and effort are compared with the same time of day,** or every morning would look
   like a day with too few. The time is that of the last reading, not of the clock,
   because a watch may not have passed on its steps yet.

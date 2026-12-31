@@ -1,17 +1,8 @@
 package io.github.meldgrove.health
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,13 +11,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.DayCheck
@@ -49,7 +37,7 @@ fun clock(time: Long, offset: Int? = null): String = CLOCK.format(
 
 /** First the scores and vitals, then what the person has chosen. [now] can be a day after the values, until they are read again. */
 @Composable
-fun TodayScreen(data: Snapshot, app: HealthApp, now: LocalDateTime, notice: String?, onSources: () -> Unit, onAll: () -> Unit, onType: () -> Unit, onJournal: () -> Unit, onQuestions: () -> Unit, onOpen: (Measure) -> Unit) {
+fun TodayScreen(data: Snapshot, app: HealthApp, now: LocalDateTime, notice: String?, onSettings: () -> Unit, onSources: () -> Unit, onType: () -> Unit, onJournal: () -> Unit, onQuestions: () -> Unit, onOpen: (Measure) -> Unit) {
     val scroll = rememberScrollState()
     val page = remember { arrayOf(Rect.Zero) }
     val hides = app.journal.hides(now, app.answers, app.journalDone)
@@ -60,7 +48,7 @@ fun TodayScreen(data: Snapshot, app: HealthApp, now: LocalDateTime, notice: Stri
     Box(Modifier.onGloballyPositioned { page[0] = it.boundsInRoot() }) {
         Screen(scroll = scroll) {
             Title("Today", today.format(LONG_DAY)) {
-                IconButton(Sign.PLUS, "Add measurement", Modifier.background(palette.card, CircleShape), onClick = onType)
+                SettingsButton(onSettings)
             }
             if (notice != null) Card {
                 Label(notice, 16)
@@ -70,30 +58,13 @@ fun TodayScreen(data: Snapshot, app: HealthApp, now: LocalDateTime, notice: Stri
             if (hides) return@Screen key(today) { CheckIn(app, today) }
             if (!data.empty) Scores(data, onOpen)
             JournalCard(app, data.today, onJournal, onQuestions)
-            if (data.empty) return@Screen JournalWay(app, onJournal, onQuestions)
+            if (data.empty) return@Screen
             Missing(data)
             Overdue(data, app.asked, onType)
             Vitals(data, onOpen)
             YourTiles(data, app.tiles, app.zones, scroll, { page[0] }, app::arrange, onOpen)
-            Way("All data", "${data.shown(Measure.entries).size} values", onAll)
-            JournalWay(app, onJournal, onQuestions)
         }
     }
-}
-
-@Composable
-private fun JournalWay(app: HealthApp, onJournal: () -> Unit, onQuestions: () -> Unit) =
-    if (app.journal.on == true) Way("Journal", "", onJournal) else Way("Journal", "Off", onQuestions)
-
-/** Leads to another page. */
-@Composable
-private fun Way(title: String, right: String, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(palette.band).clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp),
-    Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
-) {
-    Label(title, 16, Modifier.weight(1f), FontWeight.SemiBold)
-    if (right.isNotEmpty()) Soft(right)
-    Icon(Sign.NEXT, size = 18.dp)
 }
 
 /** What was there on most of the last days, but not today. */
