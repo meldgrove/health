@@ -37,7 +37,7 @@ class Sync(private val context: Context, private val store: Store) {
         get() = saved.getString("mailbox", null)?.let { Mailbox(it, saved.getString("key", null)!!) }
 
     val state: SyncState?
-        get() = mailbox?.let { SyncState(it.host, time("sent"), time("fetched"), saved.getString("error", null)) }
+        get() = mailbox?.let { SyncState(it.host, time("sent"), time("fetched"), if (networkAllowed) saved.getString("error", null) else NO_NETWORK) }
 
     /** Always true on most phones. GrapheneOS lets the person decide, and an update that asks for it first starts without it. */
     val networkAllowed get() = context.checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
@@ -63,9 +63,9 @@ class Sync(private val context: Context, private val store: Store) {
 
     /** Sends until nothing is left. What fails stays on the list for the next time. */
     fun send(highestHeartRate: Int, onProgress: () -> Unit) {
-        val mailbox = mailbox ?: return
+        val mailbox = mailbox?.takeIf { networkAllowed } ?: return
         val box = Box(mailbox.key)
-        val error = if (!networkAllowed) NO_NETWORK else try {
+        val error = try {
             var fetched = call(mailbox, box, "status", null)
             while (true) {
                 val sheets = store.waiting(PACKAGE)
