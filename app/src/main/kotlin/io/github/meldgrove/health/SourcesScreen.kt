@@ -7,13 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -27,15 +25,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import io.github.meldgrove.health.core.HOUR
-import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Order
 import io.github.meldgrove.health.core.Sheet
-import io.github.meldgrove.health.core.SleepParts
 import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.OPEN_SCALE
 import io.github.meldgrove.health.core.records
@@ -65,7 +59,7 @@ fun SourcesScreen(
     offered: Offer?, pasteProblem: String?, onPaste: () -> Unit, onAnswer: (Boolean) -> Unit, onBack: () -> Unit,
 ) = Screen(offered) {
     val change by app.changes.collectAsState()
-    Title("Sources") { TextButton("Done", onBack) }
+    PageTitle("Sources", "Where your values come from", onBack)
     if (offered != null) Card {
         Label("Send your health data to ${offered.mailbox.host}?", 18, weight = FontWeight.SemiBold)
         Label("Everything stored in this app and everything new goes there, encrypted. Whoever made the link can read it.", 16, Modifier.padding(top = 6.dp))
@@ -166,30 +160,6 @@ fun SourcesScreen(
             QuietButton("Turn off", Modifier.padding(top = 12.dp), app::turnSyncOff)
         }
     }
-
-    Heading("Scores and heart rate zones")
-    Card {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Label("Sleep you need", 16, Modifier.weight(1f))
-            RoundButton("−", "Less", app.sleepNeed > SleepParts.NEEDS.first) { app.needSleep(app.sleepNeed - 15 * MINUTE) }
-            Label("%d:%02d".format(Locale.ENGLISH, app.sleepNeed / HOUR, app.sleepNeed % HOUR / MINUTE), 18, Modifier.width(52.dp), FontWeight.SemiBold, align = TextAlign.Center)
-            RoundButton("+", "More", app.sleepNeed < SleepParts.NEEDS.last) { app.needSleep(app.sleepNeed + 15 * MINUTE) }
-        }
-        Soft("Hours in a night when the ones before were long enough. Counts for the sleep score.", Modifier.padding(top = 4.dp))
-    }
-    Card {
-        key(app.zones) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Label("Highest heart rate", 16, Modifier.weight(1f))
-                RoundButton("−", "Lower") { app.setHighestHeartRate(app.zones.highest - 1) }
-                Label("${app.zones.highest}", 18, Modifier.width(44.dp), FontWeight.SemiBold, align = TextAlign.Center)
-                RoundButton("+", "Higher") { app.setHighestHeartRate(app.zones.highest + 1) }
-            }
-        }
-        Soft("Zones 2 to 5 start at 60, 70, 80 and 90 percent of it. Counts for the effort too.", Modifier.padding(top = 4.dp))
-    }
-
-    Note("Health ${BuildConfig.VERSION_NAME}. " + if (sync == null) "The data stays on this phone. The app connects to nothing." else "The app connects only to ${sync.host}.")
 }
 
 private const val NOTHING = "Nothing yet"

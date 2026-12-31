@@ -45,13 +45,13 @@ fun Trend.lastDays(count: Int) = copy(points = points.takeLast(count))
 
 /** Every value of the app in its group: today, or the average of a period. */
 @Composable
-fun AllDataScreen(data: Snapshot, onSources: () -> Unit, onOpen: (Measure) -> Unit) {
+fun DataScreen(data: Snapshot, onSettings: () -> Unit, onOpen: (Measure) -> Unit) {
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val places = remember { mutableMapOf<Group, Int>() }
     var period by rememberSaveable { mutableStateOf<Period?>(null) }
     Screen(scroll = scroll) {
-        Title("All data", "${data.shown(Measure.entries).size} values in ${Group.entries.size} groups")
+        Title("Data", "${data.shown(Measure.entries).size} values in ${Group.entries.size} groups") { SettingsButton(onSettings) }
         Switch(listOf<Pair<Period?, String>>(null to "Today") + Period.entries.map { it to it.title }, period) { period = it }
         SideBySideText {
             // With large text they take a second row, so that no word breaks.
@@ -73,16 +73,6 @@ fun AllDataScreen(data: Snapshot, onSources: () -> Unit, onOpen: (Measure) -> Un
             for (measure in data.shown(group.measures)) {
                 Hairline()
                 Line(data, measure, period) { onOpen(measure) }
-            }
-        }
-        Card(onClick = onSources) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
-                Icon(Sign.SOURCES)
-                Column(Modifier.weight(1f)) {
-                    Label("Sources", 16, weight = FontWeight.SemiBold)
-                    Soft("What the app may read, and what has arrived")
-                }
-                Icon(Sign.NEXT, size = 18.dp)
             }
         }
     }

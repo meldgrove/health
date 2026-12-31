@@ -1,5 +1,6 @@
 package io.github.meldgrove.health
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -39,6 +41,7 @@ import io.github.meldgrove.health.core.Journal
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Question
 import io.github.meldgrove.health.core.Topic
+import io.github.meldgrove.health.core.number
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -114,7 +117,52 @@ private fun Option(answer: Answer, chosen: Double?, about: String, modifier: Mod
     ) { Chip(answer.text, on, Modifier.widthIn(min = 48.dp)) }
 }
 
-/** The page for later, for other days and for corrections. */
+/** The last mornings, to answer or correct them. */
+@Composable
+fun JournalTab(app: HealthApp, onOpen: (LocalDate) -> Unit, onChoose: () -> Unit, onSettings: () -> Unit) = Screen {
+    val journal = app.journal
+    Title("Journal", "Your mornings") { SettingsButton(onSettings) }
+    if (journal.on != true) Card {
+        Label(if (journal.on == null) "Keep a journal?" else "The journal is off", 16, weight = FontWeight.SemiBold)
+        Soft("Each morning: how you feel, and a few questions about the day before, such as alcohol, late meals or stress.", Modifier.padding(top = 2.dp))
+        Button("Choose questions", Modifier.padding(top = 12.dp), onClick = onChoose)
+    }
+    // Answers stay when the journal is turned off, and can still be corrected.
+    if (journal.on != true && app.answers.values.all { it.isEmpty() }) return@Screen
+    val newest = Journal.morning(LocalDateTime.now())
+    Card {
+        for (ago in 0L until SHOWN) {
+            val morning = newest.minusDays(ago)
+            if (ago > 0) Hairline()
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(morning) }.heightIn(min = 56.dp).padding(vertical = 8.dp),
+                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+            ) {
+                val feeling = app.answers[Metric.FEELING]?.get(morning)
+                val about = Question.entries.count { app.answers[it.metric]?.containsKey(morning.minusDays(1)) == true }
+                Column(Modifier.weight(1f)) {
+                    Label(morning.format(LONG_DAY), 16, weight = FontWeight.Medium)
+                    Soft(
+                        when {
+                            feeling == null && about == 0 -> "Not answered"
+                            about == 0 -> "Nothing about the day before"
+                            else -> "$about ${if (about == 1) "answer" else "answers"} about the day before"
+                        },
+                        size = 13,
+                    )
+                }
+                if (feeling != null) Label("${number(feeling)} of 10", 16, weight = FontWeight.SemiBold)
+                Icon(Sign.NEXT, size = 18.dp)
+            }
+        }
+    }
+    if (journal.on == true) Way("Journal questions", "${journal.asked.size} chosen", onChoose)
+}
+
+/** Two weeks. Further back nobody remembers. */
+private const val SHOWN = 14L
+
+/** The page for one morning, also for corrections. */
 @Composable
 fun JournalScreen(app: HealthApp, today: LocalDate, start: LocalDate, onChoose: () -> Unit, onDone: () -> Unit) {
     // The day itself, so that it stays the same after midnight.
@@ -160,7 +208,7 @@ fun QuestionsScreen(app: HealthApp, onBack: () -> Unit, onToday: () -> Unit) {
                     }
                 }
                 Note(
-                    if (app.sync.state == null) "Your answers are only on this phone and are deleted with the app. To keep a copy, turn on the encrypted copy under Sources."
+                    if (app.sync.state == null) "Your answers are only on this phone and are deleted with the app. To keep a copy, turn on the encrypted copy in the settings."
                     else "Your answers are part of the encrypted copy. On your own server they are not encrypted.",
                 )
                 if (journal.on == true) QuietButton("Turn the journal off") { app.set(journal.copy(on = false)); onToday() }
