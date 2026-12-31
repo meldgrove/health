@@ -55,6 +55,11 @@ class Sync(private val context: Context, private val store: Store) {
         SyncJob.schedule(context, true)
     }
 
+    /** Android drops the job for good when the person stops the app in Android's settings. */
+    fun restoreJob() {
+        if (mailbox != null) SyncJob.schedule(context, true)
+    }
+
     /** What was sent stays where it is. */
     fun turnOff() {
         saved.edit(commit = true) { for (name in listOf("mailbox", "key", "sent", "fetched", "error", "settings")) remove(name) }

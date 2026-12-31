@@ -117,6 +117,7 @@ class HealthApp : Application() {
         zones = Zones(settings.getInt("highest_heart_rate", Zones.DEFAULT))
         tiles = settings.getString("tiles", null)?.let(Tiles::decode) ?: Tiles.DEFAULT
         asked = Asked.decode(settings.getString("asked", "")!!)
+        sync.restoreJob()
         scope.launch {
             changes.collectLatest {
                 // Two years of heart rate take a moment, and Today does not need them.
