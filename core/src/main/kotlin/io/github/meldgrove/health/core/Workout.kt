@@ -99,16 +99,29 @@ enum class Sport(val id: Int, val title: String, private val pacePer: Int? = nul
     fun distance(meters: Double): String = if (inMeters || meters < 1000) number(meters) + " m" else number(meters / 1000, 2) + " km"
 
     companion object {
-        /** What the person can choose from for an activity that its source calls one of these. */
         val OF_STRENGTH = listOf(STRENGTH, BODYBUILDING, POWERLIFTING, WEIGHTLIFTING, FUNCTIONAL_TRAINING)
+
+        /** All that can be chosen: strength first, then by name. */
+        val CHOICES = OF_STRENGTH + (entries - OF_STRENGTH - OTHER - SWIMMING).sortedBy { it.title }
+
+        /** What the person can choose from, by what the source says. Where that says enough, nothing. */
+        fun choices(own: Sport): List<Sport> = when (own) {
+            OTHER -> CHOICES
+            in OF_STRENGTH -> OF_STRENGTH
+            else -> emptyList()
+        }
     }
 }
 
 /** What the source of an activity measured during it, besides heart rate. */
-class Workout(val session: Session, private val samples: Map<Metric, List<Sample>>) {
+class Workout(val session: Session, private val samples: Map<Metric, List<Sample>>, chosen: Sport? = null) {
     data class Fact(val name: String, val value: String)
 
-    val sport: Sport = samples[Metric.SPORT]?.firstOrNull()?.let { kind -> Sport.entries.find { it.id == kind.value.toInt() } } ?: Sport.OTHER
+    /** What the source says it was. */
+    val own: Sport = samples[Metric.SPORT]?.firstOrNull()?.let { kind -> Sport.entries.find { it.id == kind.value.toInt() } } ?: Sport.OTHER
+
+    /** What it counts as: a run counts in pace, also if only the person says that it was one. */
+    val sport: Sport = chosen ?: own
 
     fun readings(metric: Metric): List<Sample> = samples[metric].orEmpty()
 

@@ -84,7 +84,7 @@ private fun date(session: Session, today: LocalDate): String = day(session, toda
 private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalDate, source: String, onChoose: (Sport?) -> Unit, onDelete: () -> Unit) = Card {
     val session = activity.session
     val readings = activity.heartRate
-    val found by produceState<Workout?>(null, activity) { value = withContext(Dispatchers.IO) { store.workout(activity.source, session) } }
+    val found by produceState<Workout?>(null, activity) { value = withContext(Dispatchers.IO) { store.workout(activity.source, session, activity.chosen) } }
     // Until the new one is read, this is still the activity shown before.
     val workout = found?.takeIf { it.session == session }
     val touch = rememberTouch(activity)
@@ -107,21 +107,24 @@ private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalD
         if (power.size > 1) Curve("Power", session, power, palette.steps, touch, Modifier.padding(top = 16.dp), shortestGap = REST) { number(it) + " W" }
     }
     Soft(if (activity.chosen == null) "From $source." else "From $source, which calls it “${session.title}”. You chose the type.", Modifier.padding(top = 8.dp), 13)
-    if (activity.chosen != null || workout?.sport in Sport.OF_STRENGTH) SportButton(activity, onChoose)
+    val choices = workout?.let { Sport.choices(it.own) }.orEmpty()
+    if (activity.chosen != null || choices.isNotEmpty()) SportButton(activity, choices, onChoose)
     DeleteButton("this activity", "${activity.name}, ${date(session, today)}, ${time(session.end - session.start)}. The heart rate stays.", onDelete = onDelete)
 }
 
-/** Sources only know strength training and weightlifting, so the person can say more. */
+/** For what the source does not know: the type at all, or which kind of strength training. */
 @Composable
-private fun SportButton(activity: Activity, onChoose: (Sport?) -> Unit) {
+private fun SportButton(activity: Activity, choices: List<Sport>, onChoose: (Sport?) -> Unit) {
     var asking by remember(activity.source, activity.session.start) { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { asking = true }, Alignment.CenterStart) {
         Label("Change type", 15, weight = FontWeight.Medium)
     }
-    if (asking) Question("What kind of training was it?", { asking = false }) {
+    if (asking) Question("What kind of activity was it?", { asking = false }) {
         fun choose(sport: Sport?) { asking = false; onChoose(sport) }
+        // First, because the list can be long.
+        if (activity.chosen != null) QuietButton("Back to “${activity.session.title}”") { choose(null) }
         Column(Modifier.selectableGroup()) {
-            Sport.OF_STRENGTH.forEachIndexed { i, it ->
+            choices.forEachIndexed { i, it ->
                 val on = it == activity.chosen
                 if (i > 0) Hairline()
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(on, role = Role.RadioButton) { choose(it) }, verticalAlignment = Alignment.CenterVertically) {
@@ -130,7 +133,6 @@ private fun SportButton(activity: Activity, onChoose: (Sport?) -> Unit) {
                 }
             }
         }
-        if (activity.chosen != null) QuietButton("Back to “${activity.session.title}”") { choose(null) }
     }
 }
 
