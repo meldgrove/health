@@ -14,7 +14,7 @@ salt makes three from it:
 
 | Info text | Use |
 | --- | --- |
-| `meldgrove-health packages` | encrypts the packages, AES-256-GCM |
+| `meldgrove-health packages 2` | encrypts the packages in format 2, AES-256-GCM |
 | `meldgrove-health write` | the phone's token: put packages in, ask for the state |
 | `meldgrove-health read` | the server's token: list, fetch and delete packages |
 
@@ -50,12 +50,25 @@ A **package** holds many sheets as JSON:
   activities and mindfulness the title and the stages (seconds since the start).
 - `number` always grows. The server ignores a sheet with a lower number than the one
   it has, so an old package cannot bring back old values.
-- Encrypted: 12 bytes nonce, the encrypted text, 16 bytes tag; the additional data is
-  `meldgrove-health package 1`. The text is its zipped length (4 bytes), the zipped
+- Encrypted: the format (one byte, 2), 12 bytes nonce, the encrypted text, 16 bytes
+  tag; the additional data is `meldgrove-health package 2`. The text is its zipped length (4 bytes), the zipped
   JSON, and zeros up to a multiple of 4096 bytes, which hides the exact amount.
 
 `vectors/sealed.json` is an example. The database remembers which days changed and a
 hash of what was sent, so values that were only read again are not sent again.
+
+## Another algorithm
+
+The format stands for one algorithm with a key of its own. To replace the algorithm,
+give `FORMAT` in `Box.kt` and `server/crypto.mjs` the next number, change both, and
+write `vectors/sealed.json` again (`VectorsTest.kt`). There is one format at a time, so
+nobody can make the server take a weaker one. The key and the link stay: the updated app
+notices the new number and sends everything once more.
+
+App and server then have to be updated both, best the app first. The server keeps what it
+cannot read yet in `unreadable` and reads it after its own update. With the server first,
+packages of the old app stay in that folder. The updated app has sent their content
+again, so delete them and restart the server.
 
 ## When
 
@@ -65,8 +78,8 @@ hash of what was sent, so values that were only read again are not sent again.
 - The mailbox holds up to 5000 packages or 500 MB. If the server is off for longer,
   the phone waits and says so.
 - A package the server cannot read goes to its folder `unreadable` and is tried again
-  after a restart, because an update may help. So update the server before the app: it
-  refuses packages with types it does not know (`vectors/types.json`).
+  after a restart, because an update may help. Otherwise update the server before the app:
+  it refuses packages with types it does not know (`vectors/types.json`).
 
 ## What others can see
 

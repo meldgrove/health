@@ -33,7 +33,7 @@ export async function fetchPackages(config, store, folder) {
       const sealed = Buffer.from(await (await call(config, `packages/${seq}`)).arrayBuffer())
       try {
         const text = open(config.key, sealed)
-        if (text === null) throw new Error("This package was made with another key or is damaged.")
+        if (text === null) throw new Error("This package was made with another key or by another version of the app, or is damaged.")
         store.apply(text)
         store.setMeta("arrived", Date.now())
         stored++
@@ -52,15 +52,18 @@ export async function fetchPackages(config, store, folder) {
   return stored
 }
 
-/** After an update, the server may understand what it could not read before. */
+/** After an update, the server may understand what it could not read before. With nothing left, the dashboard stops saying so. */
 export function retryUnreadable(config, store, folder) {
   const place = join(folder, "unreadable")
   let files = []
   try { files = readdirSync(place).filter((name) => name.endsWith(".bin")) } catch {}
+  let left = files.length
   for (const name of files) {
     const text = open(config.key, readFileSync(join(place, name)))
     if (text === null) continue
     try { store.apply(text) } catch { continue }
     rmSync(join(place, name))
+    left--
   }
+  if (!left) store.setMeta("unreadable", null)
 }

@@ -1,0 +1,66 @@
+package io.github.meldgrove.health
+
+import android.Manifest
+import android.app.Application
+import android.content.Context
+import androidx.core.content.edit
+import androidx.test.core.app.ApplicationProvider
+import com.sun.net.httpserver.HttpServer
+import io.github.meldgrove.health.core.Box
+import io.github.meldgrove.health.core.GADGETBRIDGE
+import io.github.meldgrove.health.core.Mailbox
+import io.github.meldgrove.health.core.Metric
+import io.github.meldgrove.health.core.Record
+import io.github.meldgrove.health.core.Sample
+import java.net.InetSocketAddress
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class SyncTest {
+    private val context = ApplicationProvider.getApplicationContext<Application>()
+    private val store = Store(context, null)
+    private val sync = Sync(context, store)
+    private val packages = mutableListOf<ByteArray>()
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        createContext("/api/") { call ->
+            val body = call.requestBody.readBytes()
+            if (body.isNotEmpty()) packages += body
+            val answer = """{"fetched":null}""".toByteArray()
+            call.sendResponseHeaders(200, answer.size.toLong())
+            call.responseBody.use { it.write(answer) }
+        }
+        start()
+    }
+    private val key = "A".repeat(43)
+
+    @After
+    fun close() {
+        server.stop(0)
+        store.close()
+    }
+
+    @Test
+    fun `an update with another format sends everything once more`() {
+        shadowOf(context).grantPermissions(Manifest.permission.INTERNET)
+        store.put(listOf(Record(GADGETBRIDGE, "a", listOf(Sample(Metric.HEART_RATE, 0, 0, 0, 60.0)))))
+        sync.turnOn(Mailbox("http://127.0.0.1:${server.address.port}", key))
+        repeat(2) { sync.send(190) {} }
+        assertNull(sync.state!!.error)
+        assertEquals(1, packages.size)
+
+        // As the version before formats left it.
+        context.getSharedPreferences("sync", Context.MODE_PRIVATE).edit(commit = true) { remove("format") }
+        repeat(2) { sync.send(190) {} }
+        assertEquals(2, packages.size)
+        assertTrue("60" in Box(key).open(packages.last())!!)
+    }
+}

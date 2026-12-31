@@ -349,7 +349,7 @@ function showStatus({ error, arrivedAt, unreadableAt }) {
   const old = arrivedAt && Date.now() - arrivedAt > 26 * HOUR
   state.textContent = [
     error, arrivedAt ? `Newest data from the phone: ${moment(arrivedAt)}.` : "Nothing from the phone yet.", old && "The phone has not sent anything for more than a day.",
-    unreadableAt && `Some data could not be read (${moment(unreadableAt)}). An update of the server may help.`
+    unreadableAt && `Some data could not be read (${moment(unreadableAt)}). Update the server and the app.`
   ].filter(Boolean).join(" ")
   state.classList.toggle("warn", Boolean(error || old || unreadableAt))
 }

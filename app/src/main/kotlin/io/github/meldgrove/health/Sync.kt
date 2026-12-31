@@ -50,6 +50,7 @@ class Sync(private val context: Context, private val store: Store) {
             for (name in listOf("sent", "fetched", "error")) remove(name)
             putString("mailbox", mailbox.address)
             putString("key", mailbox.key)
+            putInt("format", Box.FORMAT)
         }
         store.sendAll()
         SyncJob.schedule(context, true)
@@ -65,6 +66,11 @@ class Sync(private val context: Context, private val store: Store) {
     fun send(highestHeartRate: Int, onProgress: () -> Unit) {
         val mailbox = mailbox?.takeIf { networkAllowed } ?: return
         val box = Box(mailbox.key)
+        // An update has replaced the format: the server may not have read what is still on its way.
+        if (saved.getInt("format", 1) != Box.FORMAT) {
+            store.sendAll()
+            saved.edit(commit = true) { putInt("format", Box.FORMAT) }
+        }
         val error = try {
             var fetched = call(mailbox, box, "status", null)
             while (true) {

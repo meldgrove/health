@@ -46,6 +46,8 @@ class VectorsTest {
         assertEquals(file.text("text"), box.open(Base64.getDecoder().decode(fromPhone)))
         assertEquals("ä".repeat(9000), box.open(box.seal("ä".repeat(9000))))
         assertNull(Box("A".repeat(43)).open(box.seal("x")))
+        assertNull(box.open(box.seal("x").also { it[0] = 1 }))
+        assertNull(box.open(ByteArray(0)))
     }
 
     @Test

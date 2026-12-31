@@ -83,7 +83,12 @@ test("what the server cannot read is set aside, and read after an update", async
   store.apply = () => {}
   retryUnreadable(config, store, folder)
   store.apply = apply
-  assert.equal(readdirSync(join(folder, "unreadable")).length, 1)
+  const [left, ...others] = readdirSync(join(folder, "unreadable"))
+  assert.equal(others.length, 0)
+  assert.equal(store.meta("unreadable") > 0, true)
+  rmSync(join(folder, "unreadable", left))
+  retryUnreadable(config, store, folder)
+  assert.equal(store.meta("unreadable"), null)
 })
 
 test("when storing fails, the package stays in the mailbox", async () => {
