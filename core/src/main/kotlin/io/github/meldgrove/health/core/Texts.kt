@@ -91,6 +91,9 @@ enum class Measure(
     /** Measured with a tape, about once a week or less. */
     val tape get() = unit == " cm"
 
+    /** So many values the period before needs to be compared with. */
+    fun enough(period: Period): Int = if (tape) 1 else period.days / 4
+
     /** Grows until midnight, so today is not over yet. */
     val running get() = this == STEPS || this == HEART_RATE || sessions
 

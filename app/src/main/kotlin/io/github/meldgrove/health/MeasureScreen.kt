@@ -52,7 +52,7 @@ private const val MORE = 10
 @Composable
 fun MeasureScreen(
     measure: Measure, data: Snapshot, app: HealthApp, period: Period, sourceName: (String) -> String,
-    onPeriod: (Period) -> Unit, onSwitch: (Measure) -> Unit, onType: (LocalDate, Site?) -> Unit, onBack: () -> Unit,
+    onPeriod: (Period) -> Unit, onSwitch: (Measure) -> Unit, onType: (LocalDate, Measure?) -> Unit, onBack: () -> Unit,
 ) = Screen {
     PageTitle(measure.title, data.today.format(LONG_DAY), onBack)
     Siblings(measure, data.shown(measure.group.measures), onSwitch)
@@ -70,7 +70,7 @@ fun MeasureScreen(
             Readings(data, sourceName) { app.delete { delete(it) } }
             return@Screen
         }
-        else -> ValueToday(measure, data, app) { onType(data.today, Site.of(measure)) }
+        else -> ValueToday(measure, data, app) { onType(data.today, measure) }
     }
     explanation(measure)?.let { Note(it) }
     if (measure == Measure.STEPS && data.steps != null) Card {

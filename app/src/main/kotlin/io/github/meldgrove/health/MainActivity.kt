@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Period
-import io.github.meldgrove.health.core.Site
 import io.github.meldgrove.health.core.TYPED
 import java.time.LocalDate
 
@@ -131,7 +130,7 @@ class MainActivity : ComponentActivity() {
         fun leave() { states.removeState("$tab$path"); path = path.substringBeforeLast('/', "") }
         fun open(page: String) { path += "/$page" }
         fun open(measure: Measure) = open(measure.name)
-        fun type(day: LocalDate, site: Site? = null) = open("$TYPE:${day.toEpochDay()}:${site?.name.orEmpty()}")
+        fun type(day: LocalDate, first: Measure? = null) = open("$TYPE:${day.toEpochDay()}:${first?.name.orEmpty()}")
         fun choose(next: Tab) {
             while (path.isNotEmpty()) leave()
             tab = next
@@ -155,8 +154,8 @@ class MainActivity : ComponentActivity() {
                 val measure = Measure.entries.find { it.name == page }
                 when {
                     page == ASKED -> AskedScreen(app.asked, app::ask, ::leave)
-                    page.startsWith(TYPE) -> page.split(':').let { (_, day, site) ->
-                        TypeScreen(data, app, Site.entries.find { it.name == site }, LocalDate.ofEpochDay(day.toLong()), { open(ASKED) }, ::leave)
+                    page.startsWith(TYPE) -> page.split(':').let { (_, day, first) ->
+                        TypeScreen(data, app, Measure.entries.find { it.name == first }, LocalDate.ofEpochDay(day.toLong()), { open(ASKED) }, ::leave)
                     }
                     measure == Measure.SLEEP -> SleepScreen(data, app, ::sourceName, ::open, { choose(Tab.CONNECTIONS) }, ::leave)
                     measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, { period = it }, { leave(); open(it) }, ::type, ::leave)

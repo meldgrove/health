@@ -36,14 +36,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.Asked
@@ -74,28 +77,32 @@ private val TEXTS = mapSaver<SnapshotStateMap<String, String>>(
  * empty field changes nothing, unless there was a value: then it deletes that.
  */
 @Composable
-fun TypeScreen(data: Snapshot, app: HealthApp, first: Site?, start: LocalDate, onChoose: () -> Unit, onDone: () -> Unit) {
-    var ago by rememberSaveable { mutableLongStateOf(data.today.toEpochDay() - start.toEpochDay()) }
-    val day = data.today.minusDays(ago)
+fun TypeScreen(data: Snapshot, app: HealthApp, first: Measure?, start: LocalDate, onChoose: () -> Unit, onDone: () -> Unit) {
+    // The day itself, so that it stays the same after midnight.
+    var on by rememberSaveable { mutableLongStateOf(start.toEpochDay()) }
+    val day = LocalDate.ofEpochDay(on)
+    val ago = data.today.toEpochDay() - on
     val texts = rememberSaveable(saver = TEXTS) { mutableStateMapOf() }
     var more by rememberSaveable { mutableStateOf(false) }
     var checked by rememberSaveable { mutableStateOf(false) }
     val asked = app.asked
 
-    fun measures(site: Site) = site.measures.filter { it in asked.measures(site) || data.typed(it, day) != null }
+    // What was chosen or is being typed stays in sight, whatever is asked.
+    fun shows(measure: Measure) = measure == first || measure.name in texts || data.typed(measure, day) != null
+    fun measures(site: Site) = site.measures.filter { it in asked.measures(site) || shows(it) }.sortedBy { it != first }
     fun text(measure: Measure) = texts[measure.name] ?: data.typed(measure, day)?.let(::plain) ?: ""
     fun wrong(site: Site, measure: Measure) = text(measure).isNotBlank() && site.parse(text(measure)) == null
-    fun move(by: Int) {
-        ago += by
-        // A number goes along to the right day. An empty field would delete the value there.
-        texts.values.removeAll { it.isBlank() }
+    fun move(by: Long) {
+        on += by
+        // A number goes along to the right day, but never over or away with the value there.
+        texts.entries.removeAll { (name, text) -> text.isBlank() || data.typed(Measure.valueOf(name), day.plusDays(by)) != null }
     }
     // Decided once per day, so that nothing jumps while somebody is typing.
     val now = remember(day, asked) {
-        Site.entries.filter { site -> site == first || asked.due(site, day) { data.newest(it, day) } || site.measures.any { data.typed(it, day) != null } }.sortedBy { it != first }
+        Site.entries.filter { site -> asked.due(site, day) { data.newest(it, day) } || site.measures.any(::shows) }.sortedBy { first !in it.measures }
     }
     val rest = Site.entries - now.toSet()
-    val shown = if (more || now.isEmpty()) now + rest else now
+    val shown = if (more) now + rest else now
     val changed = Site.entries.flatMap { site -> site.measures.map { site to it } }.filter { (site, it) ->
         it.name in texts && (wrong(site, it) || site.parse(text(it)) != data.typed(it, day))
     }
@@ -116,10 +123,11 @@ fun TypeScreen(data: Snapshot, app: HealthApp, first: Site?, start: LocalDate, o
             Screen {
                 PageTitle("Add measurement", "Leave out what you have not measured", onDone)
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    IconButton(Sign.BACK, "Day before", enabled = ago < DAYS_BACK) { move(1) }
+                    IconButton(Sign.BACK, "Day before", enabled = ago < DAYS_BACK) { move(-1) }
                     Label(if (ago == 0L) "Today" else day.format(LONG_DAY), 15, Modifier.weight(1f), FontWeight.SemiBold, align = TextAlign.Center)
-                    IconButton(Sign.NEXT, "Next day", enabled = ago > 0) { move(-1) }
+                    IconButton(Sign.NEXT, "Next day", enabled = ago > 0) { move(1) }
                 }
+                if (shown.isEmpty()) Note("Nothing is due. You can still add a value.")
                 for (site in shown) key(site) { SiteCard(site, measures(site), data, day, ::text, { measure, text -> texts[measure.name] = text }, { checked && wrong(site, it) }, fields, order) }
                 if (shown.size < Site.entries.size) QuietButton("More values: ${listed(rest.map { it.title.lowercase() })}") { more = true }
                 if (shown.any { it != Site.WEIGHT }) Note(EVERY_TAPE)
@@ -173,12 +181,17 @@ private fun before(data: Snapshot, measure: Measure, day: LocalDate): String {
     return "Last ${measure.text(value.value)}, " + if (last == data.today) "today" else last.format(DAY_MONTH)
 }
 
+@Suppress("DEPRECATION") // Its successor keeps the text itself, but the page owns the texts of all fields.
 @Composable
 private fun Field(measure: Measure, unit: String, text: String, wrong: Boolean, next: FocusRequester?, modifier: Modifier, onText: (String) -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    var selection by remember { mutableStateOf(TextRange.Zero) }
+    // A new number replaces the one before.
+    LaunchedEffect(focused) { if (focused) selection = TextRange(0, text.length) }
     val shape = RoundedCornerShape(14.dp)
     BasicTextField(
-        text, onText, modifier.width(132.dp).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = "${measure.title} in $unit" },
+        TextFieldValue(text, selection), { selection = it.selection; if (it.text != text) onText(it.text) },
+        modifier.width(132.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = "${measure.title} in $unit" },
         textStyle = style(22, FontWeight.SemiBold, palette.ink, TextAlign.End), singleLine = true, cursorBrush = SolidColor(palette.ink),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = if (next == null) ImeAction.Done else ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { next?.requestFocus() }),
@@ -212,7 +225,7 @@ fun Overdue(data: Snapshot, asked: Asked, onType: () -> Unit) {
     if (sites.isEmpty()) return
     Card {
         Label("Time to measure: ${listed(sites.map { it.title.lowercase() })}", 16, weight = FontWeight.SemiBold)
-        val last = sites.flatMap { it.measures }.mapNotNull(data::newest).min()
+        val last = sites.flatMap(asked::measures).mapNotNull(data::newest).min()
         Soft(if (sites.size == 1) "Last measured on ${last.format(DAY_MONTH)}" else "The oldest value is from ${last.format(DAY_MONTH)}")
         Button("Add measurement", Modifier.padding(top = 12.dp), onClick = onType)
     }

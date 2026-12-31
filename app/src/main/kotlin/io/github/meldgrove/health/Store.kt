@@ -131,8 +131,6 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
                 db.drop(id)
                 continue
             }
-            // Typed again after it was deleted.
-            db.execSQL("UPDATE record SET state = $LIVE WHERE id = ?", arrayOf<Any>(id))
             db.execSQL("INSERT OR REPLACE INTO sample VALUES (?, ?, ?, ?, ?, ?, ?)", arrayOf<Any>(metric.id, time, source, time, offset, value, id))
         }
     }

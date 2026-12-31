@@ -16,7 +16,7 @@ class SitesTest {
     @Test
     fun `numbers with a point or a comma, and no typing mistakes`() {
         assertEquals(listOf(82.0, 82.5, 82.5, 82.0), listOf("82", "82.5", " 82,5 ", "82,").map(Site.WAIST::parse))
-        for (text in listOf("", "8.2", "820", "-82", "82.555", "8 2", "1e2", "NaN", "82d")) assertNull(text, Site.WAIST.parse(text))
+        for (text in listOf("", "8.2", "820", "-82", "82.555", "8 2", "1e2", "NaN", "82d", "٨٢")) assertNull(text, Site.WAIST.parse(text))
         assertEquals("33 cm is an arm, but no waist", listOf(33.0, null), listOf(Site.UPPER_ARM, Site.WAIST).map { it.parse("33") })
     }
 
@@ -26,6 +26,7 @@ class SitesTest {
             assertEquals(site, Site.of(measure))
             assertTrue(measure.text(50.0), measure.text(50.0).endsWith(" ${site.unit}"))
             assertEquals(site != Site.WEIGHT, measure.tape)
+            assertEquals("one tape value before is enough to compare with", if (measure.tape) 1 else 7, measure.enough(Period.MONTH))
         }
         assertNull(Site.of(Measure.MUSCLE))
     }
@@ -60,8 +61,9 @@ class SitesTest {
     @Test
     fun `reminds only of what somebody measures`() {
         assertEquals("nobody who only looks is asked to measure", emptyList<Site>(), Asked().overdue(today, newest()))
-        val some = newest(Measure.WEIGHT to 9, Measure.WAIST to 9, Measure.CHEST to 9, Measure.LEFT_THIGH to 40)
+        val some = newest(Measure.WEIGHT to 9, Measure.WAIST to 9, Measure.CHEST to 9, Measure.RIGHT_THIGH to 40, Measure.LEFT_UPPER_ARM to 40)
         assertEquals("not of what is asked every time", listOf(Site.WAIST, Site.THIGH), Asked().overdue(today, some))
+        assertEquals("only the side that is measured", emptyList<Site>(), Asked().set(Site.UPPER_ARM, side = Side.BOTH).overdue(today, newest(Measure.RIGHT_UPPER_ARM to 1)))
         assertEquals(listOf(Site.WEIGHT, Site.THIGH), Asked().set(Site.WEIGHT, Rhythm.WEEKLY).set(Site.WAIST, Rhythm.NEVER).overdue(today, some))
     }
 

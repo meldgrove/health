@@ -28,7 +28,7 @@ enum class Site(val title: String, val measures: List<Measure>, val rhythm: Rhyt
     fun parse(text: String): Double? = text.trim().takeIf(NUMBER::matches)?.replace(',', '.')?.toDouble()?.takeIf { it in low.toDouble()..high.toDouble() }
 
     companion object {
-        private val NUMBER = Regex("""\d{1,3}([.,]\d{0,2})?""")
+        private val NUMBER = Regex("[0-9]{1,3}([.,][0-9]{0,2})?")
 
         fun of(measure: Measure): Site? = entries.find { measure in it.measures }
     }
@@ -53,9 +53,9 @@ data class Asked(private val all: Map<Site, Pair<Rhythm, Side>> = emptyMap()) {
         return measures(site).any { measure -> newest(measure).let { it == null || ChronoUnit.DAYS.between(it, day) >= days } }
     }
 
-    /** What Today reminds of. Not what is asked every time anyway, and nothing the person has never measured. */
+    /** What Today reminds of. Not what is asked every time anyway, and nothing the person has never measured, also not the other arm. */
     fun overdue(day: LocalDate, newest: (Measure) -> LocalDate?): List<Site> =
-        Site.entries.filter { site -> rhythm(site) != Rhythm.ALWAYS && site.measures.any { newest(it) != null } && due(site, day, newest) }
+        Site.entries.filter { site -> rhythm(site) != Rhythm.ALWAYS && measures(site).any { newest(it) != null } && due(site, day) { newest(it) ?: day } }
 
     fun encode(): String = all.entries.joinToString(",") { (site, it) -> "${site.name}:${it.first.name}:${it.second.name}" }
 

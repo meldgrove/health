@@ -153,7 +153,7 @@ class StoreTest {
         assertEquals(emptyList<Double>() to listOf(84.0), typed(Metric.WEIGHT) to typed(Metric.WAIST))
         assertEquals("openScale's own stays", 1, count(Metric.WEIGHT))
 
-        store.delete(store.measurements(day).first { it.source == TYPED })
+        type(33, Metric.WAIST to null)
         assertEquals(emptyList<Double>(), typed(Metric.WAIST))
         type(34, Metric.WAIST to 83.0)
         assertEquals("deleted is not forbidden", listOf(83.0), typed(Metric.WAIST))
