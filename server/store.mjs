@@ -1,7 +1,7 @@
 // The copy on the server: every sheet as the phone last sent it.
 import { renameSync, rmSync, statSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
-import { bestSource, decodeStages, HOUR, nights } from "./public/numbers.mjs"
+import { bestSource, CHOSEN_SPORTS, decodeStages, HOUR, nights, TYPED } from "./public/numbers.mjs"
 
 // Every type the phone sends: vectors/types.json. A package with any other is refused as a whole.
 export const SAMPLES = [
@@ -111,6 +111,11 @@ export class Store {
   sessions(type) {
     return this.db.prepare("SELECT source, start, end, offset_s AS offset, title, stages FROM session WHERE type = ? ORDER BY start").all(type)
       .map((s) => ({ ...s, stages: decodeStages(s.stages, s.start) }))
+  }
+
+  /** What the person says an activity was, by its start. */
+  chosenSports() {
+    return new Map(this.db.prepare("SELECT start, value FROM sample WHERE type = 'sport' AND source = ?").all(TYPED).map((r) => [r.start, CHOSEN_SPORTS[r.value]]))
   }
 
   nights() { return nights(this.sessions("sleep")) }

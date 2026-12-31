@@ -35,5 +35,12 @@
   "sleep",
   "activity",
   "mindfulness"
- ]
+ ],
+ "chosenSports": {
+  "2": "Strength training",
+  "62": "Bodybuilding",
+  "63": "Powerlifting",
+  "14": "Weightlifting",
+  "64": "Functional training"
+ }
 }

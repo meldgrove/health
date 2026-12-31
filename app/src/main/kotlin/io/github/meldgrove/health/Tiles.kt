@@ -217,7 +217,7 @@ private fun Content(data: Snapshot, tile: Tile, zones: Zones) {
         }
         measure == Measure.ACTIVITIES -> {
             val newest = data.activities.firstOrNull() ?: return Missing("None so far")
-            Label(newest.session.title, 24, weight = FontWeight.SemiBold)
+            Label(newest.name, 24, weight = FontWeight.SemiBold)
             if (newest.heartRate.isNotEmpty()) ZoneBar(zones.times(newest.heartRate, newest.session.end))
             Soft("${day(newest.session, data.today)}, ${time(newest.session.end - newest.session.start)}", size = 13)
         }

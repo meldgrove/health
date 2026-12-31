@@ -99,7 +99,7 @@ fun PulseChart(data: Snapshot, height: Dp, touch: Touch?, usual: List<Usual?>? =
 fun Snapshot.reading(touch: Offset): String {
     val time = chartFrom + (touch.x * (midnight + 24 * HOUR - chartFrom)).toLong()
     if (time > System.currentTimeMillis()) return "${clock(time)} · later today"
-    val during = activities.find { time >= it.session.start && time < it.session.end }?.session?.title
+    val during = activities.find { time >= it.session.start && time < it.session.end }?.name
         ?: nights[today]?.stages?.find { time >= it.start && time < it.end }?.kind?.title
     return listOfNotNull(clock(time), closest(runs(heartRate), time)?.let { number(it.value) + " bpm" } ?: "no value", during).joinToString(" · ")
 }

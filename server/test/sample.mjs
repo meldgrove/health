@@ -41,6 +41,10 @@ function sheetsOf(day, ago, now) {
   if (ago % 7 === 2) add("waist", HAND, [[at(435), at(435), offset, 84 + Math.round(ago / 10) / 2 + r(10) / 10]])
   if (ago % 28 === 2) for (const [type, size] of [["chest", 101], ["hips", 97], ["right_upper_arm", 33], ["right_thigh", 56]]) add(type, HAND, [[at(435), at(435), offset, size + r(10) / 10]])
   if (rows) add("activity", BAND, [[at(730), at(762), offset, "Rowing", ""]])
+  if (ago % 3 === 1) {
+    add("activity", BAND, [[at(1080), at(1130), offset, "Krafttraining", ""]])
+    add("sport", HAND, [[at(1080), at(1130), offset, 63]])
+  }
   return sheets
 }
 

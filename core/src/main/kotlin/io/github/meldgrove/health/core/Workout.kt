@@ -3,7 +3,11 @@ package io.github.meldgrove.health.core
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** The kinds of activity this app knows by name. [id] is what the database holds and never changes. */
+/**
+ * The kinds of activity this app knows by name: all that Health Connect tells apart, and
+ * kinds of strength training that only the person can choose.
+ * [id] is what the database holds and never changes.
+ */
 enum class Sport(val id: Int, val title: String, private val pacePer: Int? = null, private val inMeters: Boolean = false) {
     OTHER(0, "Activity"),
     ROWING(1, "Rowing", 500, true),
@@ -12,8 +16,74 @@ enum class Sport(val id: Int, val title: String, private val pacePer: Int? = nul
     RUNNING(4, "Running", 1000),
     CYCLING(5, "Cycling"),
     HIKING(6, "Hiking", 1000),
+
+    /** Only from earlier versions, which did not store where somebody swam. */
     SWIMMING(7, "Swimming", 100, true),
-    YOGA(8, "Yoga");
+    YOGA(8, "Yoga"),
+    ROWING_MACHINE(9, "Rowing machine", 500, true),
+    TREADMILL(10, "Treadmill", 1000),
+    INDOOR_CYCLING(11, "Indoor cycling"),
+    POOL_SWIMMING(12, "Pool swimming", 100, true),
+    OPEN_WATER_SWIMMING(13, "Open water swimming", 100, true),
+    WEIGHTLIFTING(14, "Weightlifting"),
+
+    INTERVAL_TRAINING(15, "Interval training (HIIT)"),
+    ELLIPTICAL(16, "Elliptical"),
+    STAIR_CLIMBING(17, "Stair climbing"),
+    STAIR_MACHINE(18, "Stair machine"),
+    CALISTHENICS(19, "Calisthenics"),
+    BOOT_CAMP(20, "Boot camp"),
+    EXERCISE_CLASS(21, "Exercise class"),
+    STRETCHING(22, "Stretching"),
+    GYMNASTICS(23, "Gymnastics"),
+    PILATES(24, "Pilates"),
+    DANCING(25, "Dancing"),
+    GUIDED_BREATHING(26, "Guided breathing"),
+    WHEELCHAIR(27, "Wheelchair"),
+
+    SOCCER(28, "Soccer"),
+    BASKETBALL(29, "Basketball"),
+    VOLLEYBALL(30, "Volleyball"),
+    HANDBALL(31, "Handball"),
+    RUGBY(32, "Rugby"),
+    AMERICAN_FOOTBALL(33, "American football"),
+    AUSTRALIAN_FOOTBALL(34, "Australian football"),
+    BASEBALL(35, "Baseball"),
+    SOFTBALL(36, "Softball"),
+    CRICKET(37, "Cricket"),
+    ICE_HOCKEY(38, "Ice hockey"),
+    ROLLER_HOCKEY(39, "Roller hockey"),
+    WATER_POLO(40, "Water polo"),
+    FRISBEE(41, "Frisbee"),
+
+    TENNIS(42, "Tennis"),
+    TABLE_TENNIS(43, "Table tennis"),
+    BADMINTON(44, "Badminton"),
+    SQUASH(45, "Squash"),
+    RACQUETBALL(46, "Racquetball"),
+
+    BOXING(47, "Boxing"),
+    MARTIAL_ARTS(48, "Martial arts"),
+    FENCING(49, "Fencing"),
+
+    PADDLING(50, "Paddling"),
+    SAILING(51, "Sailing"),
+    SURFING(52, "Surfing"),
+    SCUBA_DIVING(53, "Scuba diving"),
+
+    SKIING(54, "Skiing"),
+    SNOWBOARDING(55, "Snowboarding"),
+    SNOWSHOEING(56, "Snowshoeing", 1000),
+    ICE_SKATING(57, "Ice skating"),
+    SKATING(58, "Skating"),
+
+    ROCK_CLIMBING(59, "Rock climbing"),
+    GOLF(60, "Golf"),
+    PARAGLIDING(61, "Paragliding"),
+
+    BODYBUILDING(62, "Bodybuilding"),
+    POWERLIFTING(63, "Powerlifting"),
+    FUNCTIONAL_TRAINING(64, "Functional training");
 
     val speedTitle get() = if (pacePer == null) "speed" else "pace"
 
@@ -27,6 +97,11 @@ enum class Sport(val id: Int, val title: String, private val pacePer: Int? = nul
     }
 
     fun distance(meters: Double): String = if (inMeters || meters < 1000) number(meters) + " m" else number(meters / 1000, 2) + " km"
+
+    companion object {
+        /** What the person can choose from for an activity that its source calls one of these. */
+        val OF_STRENGTH = listOf(STRENGTH, BODYBUILDING, POWERLIFTING, WEIGHTLIFTING, FUNCTIONAL_TRAINING)
+    }
 }
 
 /** What the source of an activity measured during it, besides heart rate. */

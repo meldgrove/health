@@ -21,7 +21,7 @@ const SHOWN = [
 /** Everything the page shows, except the heart rate of single days. */
 function summary(store, status) {
   const highest = store.meta("highest") ?? 190
-  const activities = store.sessions("activity")
+  const activities = store.sessions("activity"), chosen = store.chosenSports()
   return {
     status: status(), highest,
     days: Object.fromEntries(SHOWN.map((type) => [type, store.days(type)])),
@@ -29,7 +29,7 @@ function summary(store, status) {
     activities: activities.slice(-ACTIVITIES).reverse().map(({ source, start, end, offset, title }) => {
       const heart = store.heart(start, end, source)
       return {
-        source, start, end, offset, title, heart,
+        source, start, end, offset, title, chosen: chosen.get(start), heart,
         zones: heart.length ? zoneTimes(heart, end, highest) : null
       }
     }),

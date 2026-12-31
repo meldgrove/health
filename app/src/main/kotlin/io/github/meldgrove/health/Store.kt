@@ -16,6 +16,7 @@ import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
 import io.github.meldgrove.health.core.Sheet
+import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.SlotValue
 import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.Workout
@@ -122,18 +123,31 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
      * number replaces the one before, and null deletes it.
      */
     fun type(day: LocalDate, time: Long, offset: Int, values: Map<Metric, Double?>) = inTransaction { db ->
-        val source = db.idOf("SELECT id FROM source WHERE name = ?", "INSERT INTO source (name) VALUES (?)", TYPED)
-        for ((metric, value) in values) {
-            val name = "${metric.id} ${day.toEpochDay()}"
-            val id = db.idOf("SELECT id FROM record WHERE record_id = ? AND source = ?", "INSERT INTO record (record_id, source) VALUES (?, ?)", name, source)
-            db.clear(id)
-            if (value == null) {
-                db.drop(id)
-                continue
-            }
-            db.execSQL("INSERT OR REPLACE INTO sample VALUES (?, ?, ?, ?, ?, ?, ?)", arrayOf<Any>(metric.id, time, source, time, offset, value, id))
-        }
+        for ((metric, value) in values) db.type("${metric.id} ${day.toEpochDay()}", value?.let { Sample(metric, time, time, offset, it) })
     }
+
+    /** One record of what the person entered. Null deletes it. */
+    private fun SQLiteDatabase.type(name: String, sample: Sample?) {
+        val source = idOf("SELECT id FROM source WHERE name = ?", "INSERT INTO source (name) VALUES (?)", TYPED)
+        val id = idOf("SELECT id FROM record WHERE record_id = ? AND source = ?", "INSERT INTO record (record_id, source) VALUES (?, ?)", name, source)
+        if (sample == null) return drop(id)
+        clear(id)
+        execSQL("INSERT OR REPLACE INTO sample VALUES (?, ?, ?, ?, ?, ?, ?)", arrayOf<Any>(sample.metric.id, sample.start, source, sample.end, sample.offset, sample.value, id))
+    }
+
+    /**
+     * What kind of activity it was, as the person says. It belongs to the time the activity
+     * starts, and what its source says stays as it is. Null takes the choice back.
+     */
+    fun choose(activity: Session, sport: Sport?) = inTransaction { it.choose(activity, sport) }
+
+    private fun SQLiteDatabase.choose(activity: Session, sport: Sport?) =
+        type("${Metric.SPORT.id} at ${activity.start}", sport?.let { Sample(Metric.SPORT, activity.start, activity.end, activity.offset, it.id.toDouble()) })
+
+    /** The choices of the person, by the start of the activity. */
+    fun chosen(): Map<Long, Sport> = readableDatabase.rows("SELECT start, value FROM sample $FROM_SOURCE WHERE type = ? AND name = ?", Metric.SPORT.id, TYPED) {
+        getLong(0) to Sport.entries.first { it.id == getInt(1) }
+    }.toMap()
 
     /**
      * Keeps what the source has deleted. Only a record whose time another one
@@ -148,12 +162,16 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
 
     /** Deletes sessions for good: their records are remembered, so reading them again does not bring them back. */
     fun delete(source: String, sessions: List<Session>) = inTransaction { db ->
-        for (it in sessions) db.forget(
-            db.rows(
-                "SELECT record FROM session JOIN source ON source.id = source WHERE name = ? AND type = ? AND start = ? AND end = ? AND title = ?",
-                source, it.type.id, it.start, it.end, it.title,
-            ) { getLong(0) },
-        )
+        for (it in sessions) {
+            db.forget(
+                db.rows(
+                    "SELECT record FROM session JOIN source ON source.id = source WHERE name = ? AND type = ? AND start = ? AND end = ? AND title = ?",
+                    source, it.type.id, it.start, it.end, it.title,
+                ) { getLong(0) },
+            )
+            // Another app may have recorded the same activity.
+            if (it.type == SessionType.ACTIVITY && db.rows("SELECT 1 FROM session WHERE type = ? AND start = ?", it.type.id, it.start) {}.isEmpty()) db.choose(it, null)
+        }
     }
 
     /** The same for one measurement of the body. */
