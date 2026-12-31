@@ -87,11 +87,8 @@ class StepTimes(days: Map<LocalDate, List<Sample>>, private val today: LocalDate
 data class SlotValue(val day: LocalDate, val source: String, val slot: Int, val value: Double)
 
 /** What is usual at each time of the day, with one source per day. */
-fun usualByTime(values: List<SlotValue>, slots: Int, today: LocalDate): List<Usual?> {
-    val picked = values.groupBy { it.day }.values.flatMap { sameDay ->
-        val best = sameDay.minOf { rank(it.source) }
-        sameDay.filter { rank(it.source) == best }
-    }.groupBy { it.slot }
+fun usualByTime(values: List<SlotValue>, slots: Int, today: LocalDate, by: Comparator<String> = compareBy(::rank)): List<Usual?> {
+    val picked = values.groupBy { it.day }.values.flatMap { sameDay -> sameDay.fromBest(by) { it.source } }.groupBy { it.slot }
     return List(slots) { slot -> Usual.of(picked[slot].orEmpty().associate { it.day to it.value }, today) }
 }
 

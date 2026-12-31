@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.Measure
+import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.Site
 import io.github.meldgrove.health.core.TYPED
@@ -51,7 +52,7 @@ private const val MORE = 10
 /** One value: today, over time, and what else belongs to it. */
 @Composable
 fun MeasureScreen(
-    measure: Measure, data: Snapshot, app: HealthApp, period: Period, sourceName: (String) -> String,
+    measure: Measure, data: Snapshot, app: HealthApp, period: Period, sourceName: (String) -> String, appName: (String) -> String,
     onPeriod: (Period) -> Unit, onSwitch: (Measure) -> Unit, onType: (LocalDate, Measure?) -> Unit, onBack: () -> Unit,
 ) = Screen {
     PageTitle(measure.title, data.today.format(LONG_DAY), onBack)
@@ -60,7 +61,7 @@ fun MeasureScreen(
         Measure.HEART_RATE -> PulseToday(data, app)
         Measure.ACTIVITIES -> {
             Row { PinButton(measure, app.tiles, app::arrange) }
-            ActivitiesPage(data, app.store, app.zones, sourceName, app::choose) { app.delete { delete(it.source, listOf(it.session)) } }
+            ActivitiesPage(data, app.store, app.zones, appName, app::choose) { app.delete { delete(it.source, listOf(it.session)) } }
             return@Screen
         }
         Measure.BLOOD_PRESSURE -> {
@@ -83,7 +84,7 @@ fun MeasureScreen(
     TrendCard(data, measure, period)
     if (period != Period.MONTH && !measure.tape) YearCard(data.values.getValue(measure), measure, data.today)
     if (measure.group == Group.BODY) Measurements(measure, data, app.store, sourceName, { onType(it, null) }) { app.delete { delete(it) } }
-    data.days.getValue(measure).maxByOrNull { it.key }?.let { Note("From ${sourceName(it.value.source)}.") }
+    data.newest(measure)?.let { Note("From ${sourceName(data.days.getValue(measure).getValue(it).source)}.") }
 }
 
 /** What the name alone does not tell. */
@@ -136,7 +137,7 @@ private fun PulseToday(data: Snapshot, app: HealthApp) = Card {
     val usual by produceState<List<Usual?>?>(null, data) {
         value = withContext(Dispatchers.IO) {
             val since = data.today.minusDays(Usual.DAYS).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            usualByTime(app.store.heartRateByTime(since, USUAL_DAY_SLOT), 24 * 60 / USUAL_DAY_SLOT, data.today)
+            usualByTime(app.store.heartRateByTime(since, USUAL_DAY_SLOT), 24 * 60 / USUAL_DAY_SLOT, data.today, data.order.of(Metric.HEART_RATE))
         }
     }
     val touch = rememberTouch(data)

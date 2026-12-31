@@ -41,13 +41,15 @@ type `sport` with the source `io.github.meldgrove.health`.
 A **package** holds many sheets as JSON:
 
 ```json
-{"version":1,"number":1800000000000,"highestHeartRate":190,"sheets":[
+{"version":1,"number":1800000000000,"highestHeartRate":190,"order":{"weight":["com.health.openscale"]},"sheets":[
   {"type":"weight","source":"com.health.openscale","day":20833,"rows":[[1800000000000,1800000000000,3600,75.5]]},
   {"type":"sleep","source":"example","day":20833,"rows":[[1800000000000,1800003600000,3600,"","L0-1800,D1800-3600"]]}]}
 ```
 
 - A row is start, end, offset from UTC in seconds, then the value; for sleep,
   activities and mindfulness the title and the stages (seconds since the start).
+- `order` says for each type which source counts first, so the dashboard shows the same.
+  When only this or `highestHeartRate` has changed, a package without sheets is sent.
 - `number` always grows. The server ignores a sheet with a lower number than the one
   it has, so an old package cannot bring back old values.
 - Encrypted: the format (one byte, 2), 12 bytes nonce, the encrypted text, 16 bytes

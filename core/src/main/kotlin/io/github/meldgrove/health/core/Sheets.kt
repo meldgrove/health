@@ -3,6 +3,9 @@ package io.github.meldgrove.health.core
 import java.net.URI
 import java.net.URISyntaxException
 import java.net.URLDecoder
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * All values of one type and source that begin on one UTC day: what is sent when
@@ -33,13 +36,15 @@ data class Sheet(val type: String, val source: String, val day: Long, val rows: 
         /** 62 instead of 62.0: heart rate is most of the data. */
         private fun short(value: Double) = if (value == Math.rint(value) && value < 1e9) value.toLong().toString() else value.toString()
 
-        private fun quote(text: String) = kotlinx.serialization.json.JsonPrimitive(text).toString()
+        private fun quote(text: String) = JsonPrimitive(text).toString()
     }
 }
 
 /** The content of a package. [number] grows with every package, so an old one never replaces a newer one. */
-fun packageText(number: Long, highestHeartRate: Int, sheets: List<String>): String =
-    "{\"version\":1,\"number\":$number,\"highestHeartRate\":$highestHeartRate,\"sheets\":[${sheets.joinToString(",")}]}"
+fun packageText(number: Long, highestHeartRate: Int, order: Order, sheets: List<String>): String {
+    val lists = JsonObject(order.lists.mapValues { (_, sources) -> JsonArray(sources.map(::JsonPrimitive)) })
+    return "{\"version\":1,\"number\":$number,\"highestHeartRate\":$highestHeartRate,\"order\":$lists,\"sheets\":[${sheets.joinToString(",")}]}"
+}
 
 /** Where the copy goes. The link that carries it: `meldgrove-health://pair?mailbox=https%3A%2F%2F…&key=…`. */
 data class Mailbox(val address: String, val key: String) {

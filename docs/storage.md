@@ -5,8 +5,11 @@ A SQLite database in the app's private storage. The code is
 
 ## Rules
 
-- Every value keeps its **source**: the package name of the app that wrote it.
-  Values from two sources stay side by side and are never added up.
+- Every value keeps its **source**: the package name of the app that wrote it, and
+  the device behind it if the app names one, such as
+  `nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap`.
+  [`Source.kt`](../core/src/main/kotlin/io/github/meldgrove/health/core/Source.kt) has the
+  whole form. Values from two sources stay side by side and are never added up, even if one app wrote both.
 - Reading the same data twice changes nothing.
 - What a source deletes stays here. Only the person deletes values, in the app, and
   then they stay away even if the source still has them.
@@ -18,7 +21,7 @@ A SQLite database in the app's private storage. The code is
 
 | Table | One row is |
 | --- | --- |
-| `source` | an app that wrote data; for openScale also whose measurements these are |
+| `source` | an app that wrote data, or one of its devices; for openScale also whose measurements these are |
 | `record` | a record with the id its app gave it, and its state: there, deleted by its source, or deleted in this app |
 | `sample` | one number at one time, or for a stretch of time. The types and their units are in [`Data.kt`](../core/src/main/kotlin/io/github/meldgrove/health/core/Data.kt) |
 | `session` | something with a beginning and an end: sleep with its stages, an activity, or mindfulness |
@@ -57,15 +60,21 @@ A SQLite database in the app's private storage. The code is
 
 ## Which source is shown
 
-One source per type and day: what was typed first, then openScale, then
-Gadgetbridge, then the others by name. An activity is the exception: its heart rate
-comes from the app that recorded it, if that app has any.
+One source per type and day: what was typed first, then openScale, then the source
+with values of this type on the most of the last 90 days.
+
+An activity is the exception. Its heart rate comes from a chest strap, otherwise from
+the source with the most readings during it. A source that covers less than half of the
+time another one covers does not count. The rest comes from the device that recorded
+the activity, and what that did not measure from another device of the same app.
 
 ## Reading
 
 - **Health Connect:** everything once, then only changes, with one token per type.
   A token expires after 30 days without use; then everything is read again. The
-  same happens when access to past data is allowed later.
+  same happens when access to past data is allowed later, and once after the update that
+  brought the devices. A record keeps its id then and moves to its device. What Health
+  Connect no longer has stays under the app alone.
   In a list of changes, deletions come first: a record that was deleted and written
   again under its id is in both lists.
 - **openScale:** reports no changes, so its list is read in full each time.

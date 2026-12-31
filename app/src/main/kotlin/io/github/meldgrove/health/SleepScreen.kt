@@ -33,7 +33,9 @@ import io.github.meldgrove.health.core.DayCheck
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.Measure
+import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Night
+import io.github.meldgrove.health.core.Order
 import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.StageKind
@@ -85,7 +87,7 @@ fun SleepScreen(data: Snapshot, app: HealthApp, sourceName: (String) -> String, 
     } else {
         NightCard(night, check)
         Parts(data.shown(PARTS), check, onOpen)
-        PulseCard(night, app.store)
+        PulseCard(night, app.store, data.order)
         Along(data, onConnections)
     }
     Row(Modifier.fillMaxWidth(), Arrangement.Center) { PinButton(Measure.SLEEP, app.tiles, app::arrange) }
@@ -214,8 +216,8 @@ private fun hours(night: Night, wide: Float): List<Pair<Float, String>> {
 }
 
 @Composable
-private fun PulseCard(night: Night, store: Store) {
-    val readings by produceState<List<Sample>?>(null, night) { value = withContext(Dispatchers.IO) { store.heartRate(night.start, night.end) } }
+private fun PulseCard(night: Night, store: Store, order: Order) {
+    val readings by produceState<List<Sample>?>(null, night, order) { value = withContext(Dispatchers.IO) { store.heartRate(night.start, night.end, order.of(Metric.HEART_RATE)) } }
     val all = readings ?: return
     Card {
         Heading("Heart rate asleep")

@@ -22,9 +22,30 @@ export const CHOSEN_SPORTS = {
   40: "Water polo", 27: "Wheelchair", 8: "Yoga"
 }
 
-export const rank = (source) => source === TYPED ? "0" : source.startsWith(OPEN_SCALE) ? "1" : source === GADGETBRIDGE ? "2" : `3${source}`
+// A source is an app, or an app with the device behind it: "app", "app/Amazfit Helio Strap",
+// "app/Polar H10/strap" for a chest strap, "app//manual" for what was typed in there.
+export const appOf = (source) => source.split("/")[0]
+const isChestStrap = (source) => source.split("/")[2] === "strap"
+
+export const rank = (source) => source === TYPED ? "0" : source.startsWith(OPEN_SCALE) ? `1${source}` : appOf(source) === GADGETBRIDGE ? `2${source}` : `3${source}`
 const byRank = (a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0)
-export const bestSource = (sources) => [...sources].sort(byRank)[0]
+/** Which source counts first. list: the order the phone sent for this type. */
+export const inOrder = (list = []) => {
+  const place = (source) => source === TYPED ? -1 : list.includes(source) ? list.indexOf(source) : list.length
+  return (a, b) => place(a) - place(b) || byRank(a, b)
+}
+export const bestSource = (sources, by = byRank) => [...sources].sort(by)[0]
+
+/**
+ * Whose heart rate an activity shows: a chest strap's, otherwise that with the most readings,
+ * if it covers at least half of the minutes the best one covers. readings: Map of source to [time, value].
+ */
+export function heartRateSource(readings, recorder) {
+  const minutes = new Map([...readings].map(([source, own]) => [source, new Set(own.map((r) => Math.floor(r[0] / MINUTE))).size]))
+  const most = Math.max(...minutes.values())
+  return [...readings.keys()].filter((source) => minutes.get(source) * 2 >= most).sort((a, b) =>
+    isChestStrap(b) - isChestStrap(a) || readings.get(b).length - readings.get(a).length || (b === recorder) - (a === recorder) || byRank(a, b))[0]
+}
 
 export const dayOf = (time, offset) => Math.floor((time / 1000 + offset) / 86_400)
 
@@ -41,7 +62,7 @@ export const total = (night, kind) => night.stages.reduce((sum, s) => sum + (s.k
 const GAP = 90 * MINUTE
 
 /** One night per day: the longest one of the best source. sessions: { source, start, end, offset, stages }. */
-export function nights(sessions) {
+export function nights(sessions, by) {
   const bySource = Map.groupBy(sessions, (s) => s.source)
   const all = []
   for (const [source, own] of bySource) {
@@ -63,7 +84,7 @@ export function nights(sessions) {
   }
   const result = new Map()
   for (const [day, same] of Map.groupBy(all, (n) => n.day)) {
-    const best = bestSource(same.map((n) => n.source))
+    const best = bestSource(same.map((n) => n.source), by)
     result.set(day, same.filter((n) => n.source === best).reduce((a, b) => (b.asleep > a.asleep ? b : a)))
   }
   return result

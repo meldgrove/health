@@ -35,6 +35,11 @@
   knows this, GrapheneOS only lets it look as if there was no connection.
 - **Android's own parts for sending:** `HttpURLConnection` and `JobScheduler`. Libraries
   would add code and permissions for little.
+- **A device is a source of its own.** Somebody can wear a band and a chest strap that
+  write through the same app. As one source they would overwrite each other's readings
+  and add up their steps. Which source counts is worked out per type, because the
+  best device for sleep need not be the best one for workouts.
+- **A manual entry in another app is a source too,** so it never looks measured.
 - **A copy on the phone.** Health Connect can be set to delete old data and lets apps read
   only 30 days without a second permission. The copy also makes the screens fast.
   [How it is kept](storage.md).
@@ -84,8 +89,8 @@
   shown is listed. A day with several readings is averaged in the trend only.
 - **New metrics stay hidden until their first value,** so nobody looks at rows for
   devices they don't have.
-- **Workout details come only from the app that wrote the activity.** Another
-  device may have counted other steps or meters. A total and its parts are not
+- **Workout details come only from the app that wrote the activity,** and every other
+  device behind a value is named. Another app may have counted other steps or meters. A total and its parts are not
   added up. Average power counts breaks as 0; average cadence leaves them out,
   as sports devices do.
 - **The kinds of activity are those of Health Connect,** all 60, because nothing else can

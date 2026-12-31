@@ -113,15 +113,33 @@ enum class Sport(val id: Int, val title: String, private val pacePer: Int? = nul
     }
 }
 
-/** What the source of an activity measured during it, besides heart rate. */
-class Workout(val session: Session, private val samples: Map<Metric, List<Sample>>, chosen: Sport? = null) {
-    data class Fact(val name: String, val value: String)
+/** What belongs together and is only shown from one source. */
+enum class Detail(val title: String, val metrics: List<Metric>) {
+    DISTANCE("distance", listOf(Metric.DISTANCE, Metric.SPEED)),
+    POWER("power", listOf(Metric.POWER)),
+    CADENCE("cadence", listOf(Metric.CYCLING_CADENCE, Metric.STEP_CADENCE)),
+    ELEVATION("elevation", listOf(Metric.ELEVATION_GAINED)),
+    CALORIES("calories", listOf(Metric.ACTIVE_CALORIES, Metric.TOTAL_CALORIES));
+
+    companion object {
+        fun of(metric: Metric) = entries.first { metric in it.metrics }
+    }
+}
+
+/** What one source measured during an activity, besides heart rate. */
+class Workout(val source: String, val session: Session, private val samples: Map<Metric, List<Sample>>, chosen: Sport? = null) {
+    data class Fact(val detail: Detail, val name: String, val value: String)
 
     /** What the source says it was. */
     val own: Sport = samples[Metric.SPORT]?.firstOrNull()?.let { kind -> Sport.entries.find { it.id == kind.value.toInt() } } ?: Sport.OTHER
 
     /** What it counts as: a run counts in pace, also if only the person says that it was one. */
     val sport: Sport = chosen ?: own
+
+    /** The same, in the units of another sport. */
+    fun of(sport: Sport) = Workout(source, session, samples, sport)
+
+    val details: Set<Detail> = Detail.entries.filterTo(mutableSetOf()) { detail -> detail.metrics.any { !samples[it].isNullOrEmpty() } }
 
     fun readings(metric: Metric): List<Sample> = samples[metric].orEmpty()
 
@@ -132,19 +150,37 @@ class Workout(val session: Session, private val samples: Map<Metric, List<Sample
 
     /** Only what was measured: nothing here stands for a missing value. */
     val facts: List<Fact> = buildList {
-        fun put(name: String, value: Double?, text: (Double) -> String) { if (value != null) add(Fact(name, text(value))) }
-        put("Distance", distance, sport::distance)
+        fun put(detail: Detail, name: String, value: Double?, text: (Double) -> String) { if (value != null) add(Fact(detail, name, text(value))) }
+        put(Detail.DISTANCE, "Distance", distance, sport::distance)
         val speed = if (speedFromDistance) distance!! / ((session.end - session.start) / 1000.0) else average(Metric.SPEED)
-        put("Average ${sport.speedTitle}", speed, sport::speed)
-        put("Average power", average(Metric.POWER)) { number(it) + " W" }
-        put("Average cadence", average(Metric.CYCLING_CADENCE)) { number(it) + " rpm" }
-        put("Average cadence", average(Metric.STEP_CADENCE)) { number(it) + " steps/min" }
-        put("Elevation gained", total(readings(Metric.ELEVATION_GAINED))) { number(it) + " m" }
-        put("Active calories", total(readings(Metric.ACTIVE_CALORIES))) { number(it) + " kcal" }
-        put("Total calories", total(readings(Metric.TOTAL_CALORIES))) { number(it) + " kcal" }
+        put(Detail.DISTANCE, "Average ${sport.speedTitle}", speed, sport::speed)
+        put(Detail.POWER, "Average power", average(Metric.POWER)) { number(it) + " W" }
+        put(Detail.CADENCE, "Average cadence", average(Metric.CYCLING_CADENCE)) { number(it) + " rpm" }
+        put(Detail.CADENCE, "Average cadence", average(Metric.STEP_CADENCE)) { number(it) + " steps/min" }
+        put(Detail.ELEVATION, "Elevation gained", total(readings(Metric.ELEVATION_GAINED))) { number(it) + " m" }
+        put(Detail.CALORIES, "Active calories", total(readings(Metric.ACTIVE_CALORIES))) { number(it) + " kcal" }
+        put(Detail.CALORIES, "Total calories", total(readings(Metric.TOTAL_CALORIES))) { number(it) + " kcal" }
     }
 
     private fun average(metric: Metric): Double? = readings(metric).ifEmpty { null }?.map { it.value }?.average()
+}
+
+/** An activity as its [lead] measured it. What that did not measure comes from the first of the others that did. */
+class Combined(val lead: Workout, others: List<Workout> = emptyList()) {
+    private val from: Map<Detail, Workout> = buildMap {
+        for (it in listOf(lead) + others.map { it.of(lead.sport) }) for (detail in it.details) putIfAbsent(detail, it)
+    }
+
+    val session get() = lead.session
+    val sport get() = lead.sport
+    val facts: List<Workout.Fact> = Detail.entries.flatMap { detail -> from[detail]?.facts.orEmpty().filter { it.detail == detail } }
+    val speedFromDistance get() = from[Detail.DISTANCE]?.speedFromDistance == true
+
+    /** Within the time of the lead, because all curves have the same axis. */
+    fun readings(metric: Metric): List<Sample> = from[Detail.of(metric)]?.readings(metric).orEmpty().filter { it.start >= session.start && it.start <= session.end }
+
+    /** What other sources measured. */
+    val borrowed: Map<String, List<Detail>> = from.entries.filter { it.value.source != lead.source }.groupBy({ it.value.source }, { it.key })
 }
 
 /**

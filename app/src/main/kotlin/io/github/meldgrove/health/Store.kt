@@ -5,12 +5,14 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import io.github.meldgrove.health.core.BloodPressure
+import io.github.meldgrove.health.core.Combined
 import io.github.meldgrove.health.core.DayValue
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.OPEN_SCALE
+import io.github.meldgrove.health.core.Order
 import io.github.meldgrove.health.core.Record
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
@@ -20,15 +22,18 @@ import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.SlotValue
 import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.Workout
+import io.github.meldgrove.health.core.appOf
 import io.github.meldgrove.health.core.decodeStages
 import io.github.meldgrove.health.core.encode
-import io.github.meldgrove.health.core.rank
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.Base64
 
-/** Where reading one type continues. [history]: whether data older than 30 days was allowed. */
-data class Progress(val token: String?, val readAt: Long, val history: Boolean, val error: String?)
+/**
+ * Where reading one type continues. [history]: whether data older than 30 days was allowed.
+ * [again]: whether an update of this app needs everything read once more.
+ */
+data class Progress(val token: String?, val readAt: Long, val history: Boolean, val error: String?, val again: Boolean = false)
 
 /** What one source has delivered of one type. */
 data class Delivered(val source: String, val count: Int, val newest: Long)
@@ -46,7 +51,7 @@ data class Person(val id: Long, val name: String) {
 class Waiting internal constructor(val sheet: Sheet, internal val mark: Long, internal val kind: Long, internal val type: Long)
 
 /** The database. How and why: docs/storage.md. A null [name] keeps it in memory, for tests. */
-class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(context, name, null, 3) {
+class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(context, name, null, 4) {
     init {
         setWriteAheadLoggingEnabled(true)
     }
@@ -71,6 +76,11 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             db.execSQL("UPDATE progress SET history = 0")
         }
         if (old < 3) db.prepareSending()
+        if (old < 4) {
+            // The devices are not known yet. Reading everything once more tells them, and puts each record under its device.
+            db.execSQL("ALTER TABLE progress ADD COLUMN again INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE progress SET again = 1")
+        }
     }
 
     private fun SQLiteDatabase.run(statements: String) = statements.split(";").map { it.trim() }.filter { it.isNotEmpty() }.forEach(::execSQL)
@@ -99,12 +109,14 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     fun put(records: List<Record>) = inTransaction { db ->
         for (record in records) {
             val source = db.idOf("SELECT id FROM source WHERE name = ?", "INSERT INTO source (name) VALUES (?)", record.source)
-            val id = db.idOf(
-                "SELECT id FROM record WHERE record_id = ? AND source = ?", "INSERT INTO record (record_id, source) VALUES (?, ?)",
-                record.recordId, source,
+            // Under another device of the same app it is still the same record: also those from before this app knew devices.
+            val id = db.rows(
+                "SELECT record.id FROM record JOIN source ON source.id = record.source WHERE record_id = ? AND $SAME_APP", record.recordId, *sameApp(record.source),
+            ) { getLong(0) }.firstOrNull() ?: db.idOf(
+                "SELECT id FROM record WHERE record_id = ? AND source = ?", "INSERT INTO record (record_id, source) VALUES (?, ?)", record.recordId, source,
             )
             if (db.rows("SELECT state FROM record WHERE id = ?", id) { getInt(0) }.single() == DELETED) continue
-            db.execSQL("UPDATE record SET state = $LIVE WHERE id = ? AND state != $LIVE", arrayOf<Any>(id))
+            db.execSQL("UPDATE record SET state = $LIVE, source = ? WHERE id = ? AND (state != $LIVE OR source != ?)", arrayOf<Any>(source, id, source))
             db.clear(id)
             for (it in record.samples) db.execSQL(
                 "INSERT OR REPLACE INTO sample VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -149,14 +161,17 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         getLong(0) to Sport.entries.first { it.id == getInt(1) }
     }.toMap()
 
-    /**
-     * Keeps what the source has deleted. Only a record whose time another one
-     * from the same source covers goes: that is a correction, and both together
-     * would count twice.
-     */
+    /** Keeps what the source has deleted; see [corrected]. */
     fun gone(recordIds: List<String>) = inTransaction { db ->
-        val ids = recordIds.flatMap { db.rows("SELECT id FROM record WHERE record_id = ? AND state = $LIVE", it) { getLong(0) } }
-        for (id in ids) db.execSQL("UPDATE record SET state = $GONE WHERE id = ?", arrayOf<Any>(id))
+        for (it in recordIds) db.execSQL("UPDATE record SET state = $GONE WHERE record_id = ? AND state = $LIVE", arrayOf<Any>(it))
+    }
+
+    /**
+     * Of what the source has deleted, only a record whose time another one from the same
+     * source covers goes: that is a correction, and both together would count twice.
+     */
+    fun corrected(recordIds: List<String>) = inTransaction { db ->
+        val ids = recordIds.flatMap { db.rows("SELECT id FROM record WHERE record_id = ? AND state = $GONE", it) { getLong(0) } }
         for (id in ids) if (db.overlapping(id, LIVE).isNotEmpty()) db.drop(id)
     }
 
@@ -230,14 +245,17 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     private fun aside(person: Person) = "$OPEN_SCALE$ASIDE${person.id} ${person.name}"
 
     fun progress(path: String): Progress? =
-        readableDatabase.rows("SELECT token, read_at, history, error FROM progress WHERE path = ?", path) {
-            Progress(getString(0), getLong(1), getInt(2) == 1, getString(3))
+        readableDatabase.rows("SELECT token, read_at, history, error, again FROM progress WHERE path = ?", path) {
+            Progress(getString(0), getLong(1), getInt(2) == 1, getString(3), getInt(4) == 1)
         }.firstOrNull()
 
     fun save(path: String, progress: Progress) = writableDatabase.execSQL(
-        "INSERT OR REPLACE INTO progress VALUES (?, ?, ?, ?, ?)",
-        arrayOf<Any?>(path, progress.token, progress.readAt, if (progress.history) 1 else 0, progress.error),
+        "INSERT OR REPLACE INTO progress VALUES (?, ?, ?, ?, ?, ?)",
+        arrayOf<Any?>(path, progress.token, progress.readAt, if (progress.history) 1 else 0, progress.error, if (progress.again) 1 else 0),
     )
+
+    /** Measured at night: what comes after 18:00 belongs to the next day. */
+    private fun shift(metric: Metric) = if (metric in AT_NIGHT) 6 * HOUR / 1000 else 0
 
     /** One value per day and source: steps added up, HRV averaged, otherwise the last value of the day. */
     fun days(metric: Metric, since: Long): List<DayValue> {
@@ -246,8 +264,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             Metric.HEART_RATE, in AT_NIGHT -> "avg(value)"
             else -> "value"
         }
-        // Measured at night: what comes after 18:00 belongs to the next day.
-        val shift = if (metric in AT_NIGHT) 6 * HOUR / 1000 else 0
+        val shift = shift(metric)
         return readableDatabase.rows(
             "SELECT (start / 1000 + offset_s + $shift) / 86400 AS day, name, $value, max(start) " +
                 "FROM sample $FROM_SOURCE WHERE type = ? AND start >= ? GROUP BY day, source",
@@ -276,17 +293,20 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         Metric.DIASTOLIC.id, Metric.SYSTOLIC.id, since,
     ) { BloodPressure(getString(0), getLong(1), getInt(2), getDouble(3), getDouble(4)) }
 
-    /** Only from the [source] of the activity: another device may have counted something else. */
-    fun workout(source: String, session: Session, chosen: Sport? = null): Workout = Workout(
-        session,
-        readableDatabase.rows(
-            "SELECT type, start, end, offset_s, value FROM sample $FROM_SOURCE " +
-                "WHERE type IN (${IN_WORKOUTS.ids()}) AND start >= ? AND start <= ? AND end <= ? AND name = ? ORDER BY start",
-            session.start, session.end, session.end, source,
-        ) { Metric.entries.first { it.id == getInt(0) }.let { it to Sample(it, getLong(1), getLong(2), getInt(3), getDouble(4)) } }
-            .groupBy({ it.first }, { it.second }),
-        chosen,
-    )
+    /**
+     * Only from the app that wrote the activity: another one may have counted something
+     * else. Its [source] comes first, and other devices of the app only add what that has not.
+     */
+    fun workout(source: String, session: Session, chosen: Sport? = null): Combined {
+        val all = readableDatabase.rows(
+            "SELECT name, type, start, end, offset_s, value FROM sample $FROM_SOURCE " +
+                "WHERE type IN (${IN_WORKOUTS.ids()}) AND start >= ? AND start <= ? AND end <= ? AND $SAME_APP ORDER BY start",
+            session.start, session.end, session.end, *sameApp(source),
+        ) { getString(0) to Metric.entries.first { it.id == getInt(1) }.let { Sample(it, getLong(2), getLong(3), getInt(4), getDouble(5)) } }
+            .groupBy({ it.first }, { it.second })
+        fun workout(name: String) = Workout(name, session, all[name].orEmpty().groupBy { it.metric }, chosen)
+        return Combined(workout(source), (all.keys - source).sorted().map(::workout))
+    }
 
     /** Every record of steps since a time, with its source. */
     fun steps(since: Long): List<Pair<String, Sample>> = readableDatabase.rows(
@@ -306,15 +326,32 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         Metric.HEART_RATE.id, since,
     ) { SlotValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getInt(2), getDouble(3)) }
 
-    /**
-     * Heart rate in a stretch of time, from one source. For an activity it is the [recorder]'s own:
-     * a chest strap measures it every second, while a wristband may only do so every minute.
-     */
-    fun heartRate(from: Long, to: Long, recorder: String? = null): List<Sample> = readableDatabase.rows(
+    /** Heart rate in a stretch of time, from the best source. */
+    fun heartRate(from: Long, to: Long, by: Comparator<String>): List<Sample> = heartRates(from, to).let { all -> all[all.keys.minWithOrNull(by)] }.orEmpty()
+
+    /** The same from each source. */
+    fun heartRates(from: Long, to: Long): Map<String, List<Sample>> = readableDatabase.rows(
         "SELECT name, start, end, offset_s, value FROM sample $FROM_SOURCE WHERE type = ? AND start >= ? AND start < ? ORDER BY start",
         Metric.HEART_RATE.id, from, to,
     ) { getString(0) to Sample(Metric.HEART_RATE, getLong(1), getLong(2), getInt(3), getDouble(4)) }
-        .groupBy({ it.first }, { it.second }).let { all -> all[recorder] ?: all.minByOrNull { rank(it.key) }?.value }.orEmpty()
+        .groupBy({ it.first }, { it.second })
+
+    /** Which source counts for each type: the one with values on the most days since a time. */
+    fun order(since: Long): Order {
+        fun days(table: String, type: Int, time: String, shift: Long = 0) = readableDatabase.rows(
+            // Not the coming night, which begins at 18:00.
+            "SELECT name, count(DISTINCT ($time / 1000 + offset_s + $shift) / 86400) FROM $table $FROM_SOURCE " +
+                "WHERE type = ? AND $time >= ? AND ($time / 1000 + offset_s + $shift) / 86400 <= ? GROUP BY source",
+            type, since - shift * 1000, LocalDate.now().toEpochDay(),
+        ) { getString(0) to getInt(1) }.toMap()
+        val nights = sessions(SessionType.SLEEP, since).groupBy { it.first }.mapValues { (_, own) -> Night.of(own).size }
+        // First also on days before that time, even if it has nothing newer.
+        val scales = readableDatabase.rows("SELECT name FROM source WHERE name LIKE '$OPEN_SCALE%' AND $SHOWN") { getString(0) to 0 }.toMap()
+        return Order.automatic(
+            Order.METRICS.associate { Sheet.typeOf(it) to (if (it in BODY) scales else emptyMap()) + days("sample", it.id, "start", shift(it)) } +
+                Order.SESSIONS.associate { Sheet.typeOf(it) to if (it == SessionType.SLEEP) nights else days("session", it.id, "start") },
+        )
+    }
 
     /** Newest first, with their sources. */
     fun sessions(type: SessionType, since: Long, limit: Int = -1): List<Pair<String, Session>> = readableDatabase.rows(
@@ -463,6 +500,10 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         const val ASIDE = "#"
         const val SHOWN = "name NOT LIKE '%$ASIDE%'"
         const val FROM_SOURCE = "JOIN source ON source.id = source AND $SHOWN"
+
+        /** The app itself or one of its devices; needs [sameApp]. */
+        const val SAME_APP = "(name = ? OR substr(name, 1, ?) = ?)"
+        fun sameApp(source: String): Array<Any> = appOf(source).let { arrayOf(it, it.length + 1, "$it/") }
         val BODY = Group.BODY.measures.mapNotNull { it.metric }
         val AT_NIGHT = setOf(Metric.HRV, Metric.HRV_SDNN)
 
@@ -507,7 +548,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             );
             CREATE INDEX session_time ON session (type, end);
             CREATE TABLE progress (
-              path TEXT PRIMARY KEY, token TEXT, read_at INTEGER NOT NULL, history INTEGER NOT NULL, error TEXT
+              path TEXT PRIMARY KEY, token TEXT, read_at INTEGER NOT NULL, history INTEGER NOT NULL, error TEXT, again INTEGER NOT NULL DEFAULT 0
             ) WITHOUT ROWID
         """
     }

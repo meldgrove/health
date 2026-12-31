@@ -11,9 +11,9 @@ data class DayValue(val day: LocalDate, val source: String, val value: Double)
 /** The day of a time, on the clock of that place and moment. */
 fun dayOf(time: Long, offset: Int): LocalDate = LocalDate.ofEpochDay(Math.floorDiv(time / 1000 + offset, 86_400L))
 
-/** One source per day; see [rank]. */
-fun pickSource(values: List<DayValue>): Map<LocalDate, DayValue> =
-    values.groupBy { it.day }.mapValues { (_, sameDay) -> sameDay.minBy { rank(it.source) } }
+/** One source per day; see [Order]. */
+fun pickSource(values: List<DayValue>, by: Comparator<String> = compareBy(::rank)): Map<LocalDate, DayValue> =
+    values.groupBy { it.day }.mapValues { (_, sameDay) -> sameDay.fromBest(by) { it.source }.first() }
 
 /** The time of all sessions that begin on a day, per source. */
 fun timePerDay(sessions: List<Pair<String, Session>>): List<DayValue> = sessions
@@ -40,11 +40,9 @@ data class BloodPressure(val source: String, val time: Long, val offset: Int, va
     companion object {
         fun text(upper: Double, lower: Double) = "${number(upper)}/${number(lower)} mmHg"
 
-        /** All readings of one source per day; see [rank]. */
-        fun pick(readings: List<BloodPressure>): List<BloodPressure> = readings.groupBy { it.day }.values.flatMap { sameDay ->
-            val best = sameDay.minOf { rank(it.source) }
-            sameDay.filter { rank(it.source) == best }
-        }
+        /** All readings of one source per day; see [Order]. */
+        fun pick(readings: List<BloodPressure>, by: Comparator<String> = compareBy(::rank)): List<BloodPressure> =
+            readings.groupBy { it.day }.values.flatMap { sameDay -> sameDay.fromBest(by) { it.source } }
 
         fun average(readings: List<BloodPressure>, part: (BloodPressure) -> Double): Map<LocalDate, Double> =
             readings.groupBy { it.day }.mapValues { (_, sameDay) -> sameDay.map(part).average() }
@@ -75,14 +73,11 @@ data class Night(val source: String, val start: Long, val end: Long, val offset:
         const val GAP = 90 * MINUTE
 
         /** The longest night per day: a nap in the afternoon is not the night. */
-        fun of(sessions: List<Pair<String, Session>>): Map<LocalDate, Night> = sessions
+        fun of(sessions: List<Pair<String, Session>>, by: Comparator<String> = compareBy(::rank)): Map<LocalDate, Night> = sessions
             .groupBy({ it.first }, { it.second })
             .flatMap { (source, own) -> join(source, own.sortedBy { it.start }) }
             .groupBy { it.day }
-            .mapValues { (_, nights) ->
-                val best = nights.minOf { rank(it.source) }
-                nights.filter { rank(it.source) == best }.maxBy { it.asleep }
-            }
+            .mapValues { (_, nights) -> nights.fromBest(by) { it.source }.maxBy { it.asleep } }
 
         private fun join(source: String, sessions: List<Session>): List<Night> {
             val groups = mutableListOf<MutableList<Session>>()

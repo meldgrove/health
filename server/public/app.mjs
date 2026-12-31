@@ -30,7 +30,13 @@ const LANES = ["A", "R", "L", "D"]
 const SOURCES = { "nodomain.freeyourgadget.gadgetbridge": "Gadgetbridge", "com.health.openscale": "openScale", [TYPED]: "your own entries" }
 
 const color = (name) => `var(${name})`
-const sourceName = (source) => SOURCES[source] || source
+/** "Amazfit Helio Strap, through Gadgetbridge". An app without a known name is left out if there is a device. */
+function sourceName(source) {
+  const [app, device, kind] = source.split("/")
+  if (kind === "manual") return `a manual entry in ${SOURCES[app] ?? app}`
+  const name = device || (kind === "strap" ? "a chest strap" : "")
+  return name ? [name, SOURCES[app]].filter(Boolean).join(", through ") : SOURCES[app] ?? app
+}
 const utc = (options) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options })
 const formats = { day: utc({ day: "numeric", month: "short" }), long: utc({ weekday: "long", day: "numeric", month: "long" }), week: utc({ weekday: "short", day: "numeric", month: "short" }), month: utc({ month: "short", year: "2-digit" }), clock: utc({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) }
 const day = (d, kind = "day") => formats[kind].format(d * DAY)
@@ -98,11 +104,12 @@ function tile(name) {
 
 function heartToday() {
   const night = data.nights.get(today())
-  const midnight = today() * DAY - here(Date.now()) * 1000
-  const from = Math.min(midnight - 2 * HOUR, night?.start ?? Infinity), until = midnight + DAY
+  const midnight = new Date().setHours(0, 0, 0, 0)
+  const from = Math.min(midnight - 2 * HOUR, night?.start ?? Infinity), until = new Date(midnight + 1.5 * DAY).setHours(0, 0, 0, 0)
   const title = head("Heart rate", `since ${local(from)}, bpm`)
   const box = card(title.node)
-  fetchJson(`api/heart?from=${from}&to=${until}`).then((readings) => {
+  // One source each for the evening before and today, as in the app: one that has stopped does not hide the other.
+  Promise.all([[from, midnight], [midnight, until]].map(([a, b]) => fetchJson(`api/heart?from=${a}&to=${b}`))).then((both) => both.flat()).then((readings) => {
     const split = runs(readings), now = Date.now()
     box.append(chart({
       label: readings.length ? `Heart rate since ${local(from)}, last value ${readings.at(-1)[1]} at ${local(readings.at(-1)[0])}` : "No heart rate yet",
@@ -303,7 +310,7 @@ function detail(a) {
       axis([[0, "0 min"], [wide / 2, time(length / 2)], [wide, time(length)]])
     }
   }), zoneBar(a.zones), el("div", { class: "keys soft" }, a.zones.map((z, i) => z > 0 && el("span", {}, dot(`--zone${i + 1}`, true), `Zone ${i + 1}: ${time(z)}`))),
-  el("p", { class: "soft" }, `${from} Zones for a highest heart rate of ${data.highest}.`))
+  el("p", { class: "soft" }, `${from} ${a.heartSource !== a.source ? `Heart rate from ${sourceName(a.heartSource)}. ` : ""}Zones for a highest heart rate of ${data.highest}.`))
 }
 
 function activities() {
