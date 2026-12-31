@@ -121,7 +121,7 @@ private fun ValueToday(measure: Measure, data: Snapshot, app: HealthApp, onType:
     } else {
         Value(measure.text(value), size = 46)
         val word = data.word(measure)
-        if (word != null) Label(word, 15, weight = FontWeight.SemiBold, color = if (data.differs(measure)) palette.warn else palette.soft)
+        if (word != null) Label(word, 15, weight = FontWeight.SemiBold, color = palette.of(measure, data.check.state(measure)))
         data.check.usual(measure)?.let { Meter(measure, value, it, Modifier.padding(top = 14.dp, bottom = 4.dp)) }
         Soft(data.usually(measure))
     }
