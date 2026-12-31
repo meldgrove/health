@@ -5,7 +5,7 @@ and activities from your own devices on one phone, for Android without Google
 services. No account. The data stays on the phone, unless you turn on an encrypted
 copy to a server of your own.
 
-![Today, all data, a night, and the connections in dark mode](docs/screenshots.png)
+![Today, the recovery score, all data, and the connections in dark mode](docs/screenshots.png)
 
 The pictures show invented data.
 
@@ -15,16 +15,32 @@ The pictures show invented data.
 
 | | |
 | --- | --- |
-| Today | Only what differs from your usual range, the middle 70 percent of the last 60 days. Below it your tiles: choose, move and resize them with "Edit". |
-| All data | Every value in four groups: sleep, heart, movement and body. For today, or as 4 weeks, 3 months or a year. |
+| Today | Three scores from 1 to 100: recovery, sleep and effort. The wide part of each arc is your usual range, the dot is today. Below them what was measured during the night, and your tiles: choose, move and resize them with "Edit". |
+| A score | Tap it for what it is made of, its history, what it can't see, and after 90 mornings with the journal whether it fits how you feel. |
+| All data | Every value in five groups: scores, sleep, heart, movement and body. For today, or as 4 weeks, 3 months or a year. |
 | A value | Tap it anywhere for its history, compared with the time before. Sleep also shows single nights, and activities their heart rate zones and what the source measured of distance, pace or speed, power, cadence, elevation and calories. If the source does not know the type of an activity, you can choose it, and for strength training the kind, such as powerlifting. |
 | Connections | Values side by side on the same days, and what they were like after an activity, a late or a short night. |
 | Add measurement | "+" on Today: type in your weight, waist, chest, hips, upper arm and thigh, one side or both. A drawing shows where the tape goes. You choose how often each value is asked for; Today reminds you of what is due. |
 | Journal | Off until you start it on Today. Each morning it asks how you feel, from 1 to 10, and what the day before was like, such as alcohol, the last caffeine or stress. You choose from 30 questions. Until you save or skip, Today does not show your values, so that they don't change your answer. You can answer or correct any day later. |
-| Sources | What the app may read, what has arrived from which app, which device counts first for each type, the encrypted copy, and your highest heart rate for the zones. |
+| Sources | What the app may read, what has arrived from which app, which device counts first for each type, the encrypted copy, how much sleep you need, and your highest heart rate for effort and zones. |
 
 Hold a finger on a chart to see single values. A missing value is shown as
-missing, never as 0. There are no scores and no advice.
+missing, never as 0. The app gives no advice.
+
+### The scores
+
+The app works them out itself, only from your own values. A score without enough
+data stays empty.
+
+- **Recovery:** last night's HRV and resting heart rate, half each, compared with your
+  last 60 nights. 50 is your middle. Needs 14 nights.
+- **Sleep:** long enough, at your usual hours, undisturbed. The lowest of the three
+  is the score. You need 8 hours until you change it, and up to one more after short nights.
+- **Effort:** how long and how far your heart rate was raised today, compared with
+  the same time on other days. Strength training counts too little.
+
+What is usual is the middle 70 percent of the last 60 days, and for the values of the
+night on Today the middle 90 percent.
 
 What differs from usual is green if that is mostly good, such as a higher HRV,
 and orange if it is mostly bad. Where it depends on you, such as weight, it has

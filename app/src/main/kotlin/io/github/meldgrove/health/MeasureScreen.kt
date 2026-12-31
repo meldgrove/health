@@ -98,7 +98,7 @@ private fun explanation(measure: Measure): String? = when (measure) {
 
 /** The other values of the group, a tap away. */
 @Composable
-private fun Siblings(measure: Measure, all: List<Measure>, onSwitch: (Measure) -> Unit) {
+fun Siblings(measure: Measure, all: List<Measure>, onSwitch: (Measure) -> Unit) {
     val scroll = rememberScrollState()
     Row(Modifier.fillMaxWidth().horizontalScroll(scroll).selectableGroup(), Arrangement.spacedBy(6.dp)) {
         for (it in all) {

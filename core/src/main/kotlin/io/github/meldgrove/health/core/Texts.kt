@@ -25,7 +25,7 @@ private fun signed(value: Double, digits: Int): String {
 
 /** Where a value stands on the page with all data. */
 enum class Group(val title: String) {
-    SLEEP("Sleep"), HEART("Heart"), MOVEMENT("Movement"), BODY("Body");
+    SCORES("Scores"), SLEEP("Sleep"), HEART("Heart"), MOVEMENT("Movement"), BODY("Body");
 
     val measures get() = Measure.entries.filter { it.group == this }
 }
@@ -46,6 +46,10 @@ enum class Measure(
     val title: String, val group: Group, val metric: Metric?, val kind: Kind, private val unit: String, private val digits: Int,
     private val less: String, private val more: String, val main: Boolean = false, val optional: Boolean = false,
 ) {
+    /** From 1 to 100, worked out by this app: see [Recovery], [SleepParts] and [EffortTimes]. */
+    RECOVERY("Recovery", Group.SCORES, null, Kind.NUMBER, "", 0, "Lower", "Higher"),
+    SLEEP_SCORE("Sleep score", Group.SCORES, null, Kind.NUMBER, "", 0, "Lower", "Higher"),
+    EFFORT("Effort", Group.SCORES, null, Kind.NUMBER, "", 0, "Lower", "Higher"),
     SLEEP("Sleep", Group.SLEEP, null, Kind.TIME, "", 0, "Shorter", "Longer", true),
     FELL_ASLEEP("Fell asleep", Group.SLEEP, null, Kind.CLOCK, "", 0, "Earlier", "Later"),
     WOKE_UP("Woke up", Group.SLEEP, null, Kind.CLOCK, "", 0, "Earlier", "Later"),
@@ -98,7 +102,7 @@ enum class Measure(
     fun enough(period: Period): Int = if (tape) 1 else period.days / 4
 
     /** Grows until midnight, so today is not over yet. */
-    val running get() = this == STEPS || this == HEART_RATE || sessions
+    val running get() = this == STEPS || this == EFFORT || this == HEART_RATE || sessions
 
     /**
      * Whether today can stand next to the usual range. The average heart rate
@@ -155,7 +159,7 @@ enum class Measure(
      * skin temperature on the room and the menstrual cycle.
      */
     fun meaning(state: State): Meaning = if (state == State.USUAL) Meaning.OPEN else when (this) {
-        SLEEP, DEEP, REM, OXYGEN, HRV, HRV_SDNN, VO2_MAX, STEPS, MUSCLE -> if (state == State.ABOVE) Meaning.GOOD else Meaning.BAD
+        RECOVERY, SLEEP_SCORE, SLEEP, DEEP, REM, OXYGEN, HRV, HRV_SDNN, VO2_MAX, STEPS, MUSCLE -> if (state == State.ABOVE) Meaning.GOOD else Meaning.BAD
         AWAKE, RESTING -> if (state == State.ABOVE) Meaning.BAD else Meaning.GOOD
         // Faster can come from an illness or strain; slower says little.
         BREATHING -> if (state == State.ABOVE) Meaning.BAD else Meaning.OPEN

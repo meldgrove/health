@@ -30,7 +30,7 @@ data class Tiles(val all: List<Tile>) {
 
     companion object {
         val DEFAULT = Tiles(
-            listOf(Tile(Measure.HEART_RATE, true)) + listOf(Measure.STEPS, Measure.ACTIVITIES, Measure.SLEEP, Measure.WEIGHT, Measure.WAIST).map { Tile(it) },
+            listOf(Tile(Measure.HEART_RATE, true)) + listOf(Measure.STEPS, Measure.ACTIVITIES, Measure.WEIGHT, Measure.WAIST).map { Tile(it) },
         )
 
         /** Leaves out what this version does not know. */

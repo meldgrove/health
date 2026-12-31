@@ -12,6 +12,9 @@ import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.Connection
 import io.github.meldgrove.health.core.DayCheck
 import io.github.meldgrove.health.core.DayValue
+import io.github.meldgrove.health.core.Effort
+import io.github.meldgrove.health.core.EffortTimes
+import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.Journal
 import io.github.meldgrove.health.core.MINUTE
@@ -20,20 +23,26 @@ import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.Order
+import io.github.meldgrove.health.core.Recovery
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
+import io.github.meldgrove.health.core.SleepParts
 import io.github.meldgrove.health.core.Sport
+import io.github.meldgrove.health.core.State
 import io.github.meldgrove.health.core.StepTimes
 import io.github.meldgrove.health.core.Tiles
 import io.github.meldgrove.health.core.Usual
+import io.github.meldgrove.health.core.Vital
 import io.github.meldgrove.health.core.Zones
 import io.github.meldgrove.health.core.againstUsual
 import io.github.meldgrove.health.core.dayOf
 import io.github.meldgrove.health.core.heartRateSource
+import io.github.meldgrove.health.core.median
 import io.github.meldgrove.health.core.ownHeartRateSource
 import io.github.meldgrove.health.core.nightValues
 import io.github.meldgrove.health.core.pickSource
+import io.github.meldgrove.health.core.state
 import io.github.meldgrove.health.core.timeActive
 import io.github.meldgrove.health.core.timePerDay
 import java.time.Instant
@@ -60,6 +69,10 @@ class Snapshot(
     val bloodPressure: List<BloodPressure>,
     /** Null without steps today. */
     val steps: StepTimes?,
+    /** What each sleep score is made of. */
+    val sleep: Map<LocalDate, SleepParts>,
+    /** Null without a resting heart rate. */
+    val effort: EffortTimes?,
     val activities: List<Activity>,
     val moreActivities: Boolean,
     /** Heart rate from [chartFrom] until now. */
@@ -73,7 +86,17 @@ class Snapshot(
     /** Leaves out what is optional and never had a value. */
     fun shown(measures: List<Measure>) = measures.filter { !it.optional || it in arrived }
 
-    val check = DayCheck(values, today, steps)
+    val check = DayCheck(values, today, steps, effort)
+
+    /** How many nights the recovery has to compare with. */
+    val recoveryNights = Recovery.nights(days.getValue(Measure.HRV), days.getValue(Measure.RESTING), today)
+
+    /** Those that any device has ever measured. */
+    val vitals: List<VitalNow> = Vital.entries.filter { it.measure in arrived }.map { vital ->
+        val value = check.value(vital.measure)
+        val range = Vital.range(values.getValue(vital.measure), today)
+        VitalNow(vital, value, range, value != null && range?.state(vital.measure, value) == vital.strain)
+    }
 
     /** When a value was measured last, up to a [day]. */
     fun newest(measure: Measure, day: LocalDate = today): LocalDate? = values.getValue(measure).keys.filter { it <= day }.maxOrNull()
@@ -91,6 +114,7 @@ class Snapshot(
 class Activity(val source: String, val session: Session, val heartRate: List<Sample>, val heartRateSource: String?, val chosen: Sport?, val others: List<Activity> = emptyList()) {
     val recordings: List<Activity> get() = listOf(this) + others
     val name get() = chosen?.title ?: session.title
+    val strength get() = Sport.OF_STRENGTH.any { it == chosen || chosen == null && it.title == session.title }
 }
 
 class HealthApp : Application() {
@@ -117,6 +141,7 @@ class HealthApp : Application() {
     override fun onCreate() {
         super.onCreate()
         zones = Zones(settings.getInt("highest_heart_rate", Zones.DEFAULT))
+        sleepNeed = settings.getLong("sleep_need", SleepParts.NEED)
         tiles = settings.getString("tiles", null)?.let(Tiles::decode) ?: Tiles.DEFAULT
         asked = Asked.decode(settings.getString("asked", "")!!)
         settings.getString("journal", null)?.let { journal = Journal.decode(it) }
@@ -205,6 +230,18 @@ class HealthApp : Application() {
     fun setHighestHeartRate(bpm: Int) {
         zones = Zones(bpm.coerceIn(120, 230))
         settings.edit { putInt("highest_heart_rate", zones.highest) }
+        // The effort of every day depends on it.
+        changes.value++
+    }
+
+    /** How long the person needs to sleep, in milliseconds. */
+    var sleepNeed by mutableStateOf(SleepParts.NEED)
+        private set
+
+    fun needSleep(time: Long) {
+        sleepNeed = time.coerceIn(SleepParts.NEEDS)
+        settings.edit { putLong("sleep_need", sleepNeed) }
+        changes.value++
     }
 
     private var work: Job? = null
@@ -285,7 +322,7 @@ class HealthApp : Application() {
         val workouts = store.workouts(since)
         val chosen = store.chosen()
         val asleep = nightValues(nights)
-        val days = Measure.entries.associateWith { measure ->
+        val measured = (Measure.entries - Group.SCORES.measures.toSet()).associateWith { measure ->
             if (measure == Measure.ACTIVITIES) timeActive(workouts.map { it.first() }) else asleep[measure] ?: pickSource(
                 when (measure) {
                     Measure.MINDFULNESS -> timePerDay(store.sessions(SessionType.MINDFULNESS, since))
@@ -299,6 +336,14 @@ class HealthApp : Application() {
                 measure.metric?.let(order::of) ?: order.of(SessionType.MINDFULNESS),
             )
         }
+        val sleep = SleepParts.of(nights, sleepNeed)
+        val resting = median((0..Usual.DAYS).mapNotNull { measured.getValue(Measure.RESTING)[today.minusDays(it)]?.value })
+        val effort = resting?.takeIf { it < zones.highest }?.let { EffortTimes(store.heartRateDays(daysAgo(EFFORT)), Effort(it, zones.highest), today, order.of(Metric.HEART_RATE)) }
+        val days = measured + mapOf(
+            Measure.RECOVERY to Recovery.of(measured.getValue(Measure.HRV), measured.getValue(Measure.RESTING)),
+            Measure.SLEEP_SCORE to sleep.mapValues { (day, parts) -> DayValue(day, nights.getValue(day).source, parts.score) },
+            Measure.EFFORT to effort?.days.orEmpty(),
+        )
         val bloodPressure = BloodPressure.pick(store.bloodPressure(since), order.of(Metric.SYSTOLIC))
         val arrived = Measure.entries.filterTo(mutableSetOf()) { days.getValue(it).isNotEmpty() || it.metric?.let(store::delivered)?.isNotEmpty() == true }
         if (bloodPressure.isNotEmpty()) arrived += Measure.BLOOD_PRESSURE
@@ -306,7 +351,7 @@ class HealthApp : Application() {
         val evening = today.atStartOfDay(zone).toInstant().toEpochMilli() - 2 * HOUR
         val from = minOf(evening, nights[today]?.start ?: evening)
         return Snapshot(
-            today, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone),
+            today, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone), sleep, effort,
             workouts.take(ACTIVITIES).map { all -> activity(all, all.firstNotNullOfOrNull { chosen[it.second.start to it.second.end] }) }, workouts.size > ACTIVITIES,
             // One source per day, so an app that has stopped does not hide today's values of another.
             from, order.of(Metric.HEART_RATE).let { by -> store.heartRate(from, daysAgo(0), by) + store.heartRate(daysAgo(0), System.currentTimeMillis(), by) }, order,
@@ -341,5 +386,8 @@ class HealthApp : Application() {
         /** A year and the year before. */
         const val ALL = 2 * 364L + 1
         const val RECENT = 30L
+
+        /** Three months: every single heart rate reading of these days is read. */
+        const val EFFORT = 91L
     }
 }

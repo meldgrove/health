@@ -29,10 +29,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.meldgrove.health.core.HOUR
+import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Order
 import io.github.meldgrove.health.core.Sheet
+import io.github.meldgrove.health.core.SleepParts
 import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.OPEN_SCALE
 import io.github.meldgrove.health.core.records
@@ -164,7 +167,16 @@ fun SourcesScreen(
         }
     }
 
-    Heading("Heart rate zones")
+    Heading("Scores and heart rate zones")
+    Card {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Label("Sleep you need", 16, Modifier.weight(1f))
+            RoundButton("−", "Less", app.sleepNeed > SleepParts.NEEDS.first) { app.needSleep(app.sleepNeed - 15 * MINUTE) }
+            Label("%d:%02d".format(Locale.ENGLISH, app.sleepNeed / HOUR, app.sleepNeed % HOUR / MINUTE), 18, Modifier.width(52.dp), FontWeight.SemiBold, align = TextAlign.Center)
+            RoundButton("+", "More", app.sleepNeed < SleepParts.NEEDS.last) { app.needSleep(app.sleepNeed + 15 * MINUTE) }
+        }
+        Soft("Hours in a night when the ones before were long enough. Counts for the sleep score.", Modifier.padding(top = 4.dp))
+    }
     Card {
         key(app.zones) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -174,7 +186,7 @@ fun SourcesScreen(
                 RoundButton("+", "Higher") { app.setHighestHeartRate(app.zones.highest + 1) }
             }
         }
-        Soft("Zones 2 to 5 start at 60, 70, 80 and 90 percent of it.", Modifier.padding(top = 4.dp))
+        Soft("Zones 2 to 5 start at 60, 70, 80 and 90 percent of it. Counts for the effort too.", Modifier.padding(top = 4.dp))
     }
 
     Note("Health ${BuildConfig.VERSION_NAME}. " + if (sync == null) "The data stays on this phone. The app connects to nothing." else "The app connects only to ${sync.host}.")

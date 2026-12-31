@@ -270,7 +270,7 @@ fun Spark(trend: Trend, usual: Usual?, measure: Measure, modifier: Modifier) {
 
 /** The usual range as a bar, and a value as a dot on it. The thin line goes from the lowest to the highest value of the last 60 days. */
 @Composable
-fun Meter(measure: Measure, value: Double, usual: Usual, modifier: Modifier = Modifier) {
+fun Meter(measure: Measure, value: Double, usual: Usual, modifier: Modifier = Modifier, color: Color = palette.of(measure), dot: Color = color) {
     val colors = palette
     Canvas(modifier.fillMaxWidth().height(20.dp)) {
         val edge = 7.dp.toPx()
@@ -280,9 +280,9 @@ fun Meter(measure: Measure, value: Double, usual: Usual, modifier: Modifier = Mo
         fun x(v: Double) = edge + (size.width - 2 * edge) * ((v - low) / span).toFloat()
         fun bar(from: Float, to: Float, height: Float, color: Color) = drawRoundRect(color, Offset(from, middle - height / 2), Size(to - from, height), CornerRadius(height / 2))
         bar(0f, size.width, 4.dp.toPx(), colors.hair)
-        bar(x(usual.low) - edge / 2, x(usual.high) + edge / 2, 8.dp.toPx(), colors.of(measure).copy(alpha = .4f))
+        bar(x(usual.low) - edge / 2, x(usual.high) + edge / 2, 8.dp.toPx(), color.copy(alpha = .4f))
         drawCircle(colors.card, 8.dp.toPx(), Offset(x(value), middle))
-        drawCircle(colors.of(measure), 6.dp.toPx(), Offset(x(value), middle))
+        drawCircle(dot, 6.dp.toPx(), Offset(x(value), middle))
     }
 }
 

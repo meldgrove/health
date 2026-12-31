@@ -1,0 +1,243 @@
+package io.github.meldgrove.health.core
+
+import java.time.LocalDate
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/** Every score is a whole number from 1 to 100. */
+private fun rounded(value: Double): Double = value.roundToInt().coerceIn(1, 100).toDouble()
+
+private fun spread(values: List<Double>): Double = values.average().let { middle -> sqrt(values.sumOf { (it - middle) * (it - middle) } / values.size) }
+
+/** The share of a normal distribution below [z]: Abramowitz and Stegun 26.2.17. */
+private fun below(z: Double): Double {
+    val t = 1 / (1 + .2316419 * abs(z))
+    val tail = exp(-z * z / 2) / sqrt(2 * PI) * t * (.319381530 + t * (-.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))))
+    return if (z > 0) 1 - tail else tail
+}
+
+/**
+ * Where last night lies among the person's own nights: HRV and resting heart rate, half each.
+ * 50 is their middle, 85 is higher than on 85 of 100 nights.
+ */
+object Recovery {
+    const val ENOUGH = 14
+
+    /** Days in milliseconds and beats differ this much without a reason, so a very even time does not make a small step look large. */
+    private const val EVEN_HRV = .03
+    private const val EVEN_RESTING = 1.0
+
+    /** So many nights before [today] can be compared with the newest one, up to [ENOUGH] of which are needed. */
+    fun nights(hrv: Map<LocalDate, DayValue>, resting: Map<LocalDate, DayValue>, today: LocalDate): Int =
+        hrv.keys.filter { it <= today && pair(hrv, resting, it, it) != null }.maxOrNull()?.let { before(hrv, resting, today, it).size } ?: 0
+
+    /** Only nights from the same devices are compared, because two devices do not measure the same. */
+    private fun before(hrv: Map<LocalDate, DayValue>, resting: Map<LocalDate, DayValue>, day: LocalDate, like: LocalDate) =
+        (1..Usual.DAYS).mapNotNull { pair(hrv, resting, day.minusDays(it), like) }
+
+    /** Both values of a night, if they are from the devices of the night [like]. */
+    private fun pair(hrv: Map<LocalDate, DayValue>, resting: Map<LocalDate, DayValue>, on: LocalDate, like: LocalDate): Pair<Double, Double>? {
+        val a = hrv[on]?.takeIf { it.source == hrv[like]?.source && it.value > 0 } ?: return null
+        val b = resting[on]?.takeIf { it.source == resting[like]?.source } ?: return null
+        // HRV grows in ratios: from 30 to 40 is as much as from 60 to 80.
+        return ln(a.value) to b.value
+    }
+
+    fun of(hrv: Map<LocalDate, DayValue>, resting: Map<LocalDate, DayValue>): Map<LocalDate, DayValue> = hrv.keys.mapNotNull { day ->
+        val now = pair(hrv, resting, day, day) ?: return@mapNotNull null
+        val before = before(hrv, resting, day, day)
+        if (before.size < ENOUGH) return@mapNotNull null
+        val (high, low) = before.unzip()
+        val middle = high.average() to low.average()
+        val width = maxOf(spread(high), EVEN_HRV) to maxOf(spread(low), EVEN_RESTING)
+        fun both(it: Pair<Double, Double>) = ((it.first - middle.first) / width.first - (it.second - middle.second) / width.second) / 2
+        // At least the spread of an average of two that have nothing to do with each other, or an even time would count as uneven after all.
+        val all = maxOf(spread(before.map(::both)), sqrt(.5))
+        day to DayValue(day, hrv.getValue(day).source, rounded(100 * below(both(now) / all)))
+    }.toMap()
+}
+
+/**
+ * What a sleep score is made of. Each part goes from 0 to 100, and the lowest one is the
+ * score: a long night at the wrong time does not make up for the time, and the other way round.
+ */
+data class SleepParts(
+    /** Asleep, and how much of it was needed: [need] with [catchUp] in it. */
+    val asleep: Long, val need: Long, val catchUp: Long,
+    /** Usually asleep from and to, in milliseconds from midnight, and the share of it that was slept. Null until it is known. */
+    val hours: Pair<Double, Double>?, val inHours: Double?,
+    /** The share asleep between falling asleep and waking. Null if the device does not tell when somebody was awake. */
+    val undisturbed: Double?,
+) {
+    val length: Double get() = part(asleep.toDouble() / need)
+    val timing: Double? get() = inHours?.let(::part)
+    val quality: Double? get() = undisturbed?.let { part(it / WELL) }
+    val score: Double get() = rounded(listOfNotNull(length, timing, quality).min())
+
+    companion object {
+        /** Until the person changes it: the middle of the 7 to 9 hours recommended for adults. */
+        const val NEED = 8 * HOUR
+        val NEEDS = 6 * HOUR..10 * HOUR
+
+        /** From this share on, sleep counts as good (National Sleep Foundation, 2017). */
+        const val WELL = .85
+        private const val LONGEST_CATCH_UP = HOUR
+
+        /** All is 100, half or less is 0. */
+        private fun part(share: Double) = (200 * share - 100).coerceIn(0.0, 100.0)
+
+        /** For each night. [base] is what the person needs in a night when they have not slept too little before. */
+        fun of(nights: Map<LocalDate, Night>, base: Long): Map<LocalDate, SleepParts> {
+            val telling = nights.values.filter { night -> night.stages.any { it.kind == StageKind.AWAKE } }.mapTo(mutableSetOf()) { it.source }
+            fun Night.clock(time: Long) = (time + offset * 1000L - day.toEpochDay() * 24 * HOUR).toDouble()
+            return nights.mapValues { (day, night) ->
+                val sleep = night.sleep
+                val week = (1L..7).mapNotNull { nights[day.minusDays(it)] }
+                val short = if (week.size < 4) 0 else week.map { base - it.asleep }.average().toLong().coerceIn(0, LONGEST_CATCH_UP)
+                val before = (1L..14).mapNotNull { nights[day.minusDays(it)] }.filter { it.sleep.isNotEmpty() }
+                val hours = if (before.size < Usual.ENOUGH) null else median(before.map { it.clock(it.sleep.first().first) })!! to median(before.map { it.clock(it.sleep.last().second) })!!
+                val inHours = hours?.takeIf { (from, to) -> to > from }?.let { (from, to) ->
+                    sleep.sumOf { (start, end) -> (minOf(night.clock(end), to) - maxOf(night.clock(start), from)).coerceAtLeast(0.0) } / (to - from)
+                }
+                val whole = if (sleep.isEmpty()) 0 else sleep.maxOf { it.second } - sleep.minOf { it.first }
+                val undisturbed = if (whole <= 0 || night.source !in telling && night.sessions.size == 1) null else sleep.sumOf { (start, end) -> end - start }.toDouble() / whole
+                SleepParts(night.asleep, base + short, short, hours.takeIf { inHours != null }, inHours, undisturbed)
+            }
+        }
+    }
+}
+
+/** The stretches asleep: all but the time awake, like [Night.asleep]. */
+private val Night.sleep: List<Pair<Long, Long>>
+    get() = sessions.flatMap { session ->
+        var from = session.start
+        val parts = stages.filter { it.kind == StageKind.AWAKE && it.end > session.start && it.start < session.end }.map { awake -> (from to awake.start).also { from = maxOf(from, awake.end) } }
+        (parts + (from to session.end)).filter { (start, end) -> end > start }
+    }
+
+/**
+ * How much the heart had to do: each minute counts more, the closer the heart rate is to the
+ * highest one (Banister's training impulse). Below 30 percent of the way from [resting] to
+ * [highest] nothing counts, or sitting all day would add up.
+ */
+class Effort(private val resting: Double, private val highest: Int) {
+    fun points(bpm: Double): Double = ((bpm - resting) / (highest - resting)).coerceAtMost(1.0).let { if (it < .3) 0.0 else it * .64 * exp(1.92 * it) }
+
+    companion object {
+        /** Gets harder to climb towards 100, so no day is ever off the scale. */
+        fun score(points: Double): Double = rounded(100 * (1 - exp(-points / 100)))
+    }
+}
+
+/**
+ * How the effort of each day adds up. [readings]: the heart rate per day and source.
+ * The source of a day is the first one by [by]; while a chest strap measures, that counts instead.
+ */
+class EffortTimes(readings: Map<LocalDate, Map<String, List<Sample>>>, effort: Effort, private val today: LocalDate, by: Comparator<String>) {
+    private class Day(val source: String, val points: DoubleArray, val measured: DoubleArray, val passed: IntArray, val until: Int)
+
+    private val all: Map<LocalDate, Day> = readings.mapNotNull { (day, sources) ->
+        val main = sources.filterValues { it.isNotEmpty() }.keys.let { some -> some.filterNot(::isChestStrap).ifEmpty { some } }.minWithOrNull(by) ?: return@mapNotNull null
+        val strap = sources.keys.filter { it != main && isChestStrap(it) }.minWithOrNull(by)?.let(sources::getValue).orEmpty()
+        val worn = mutableListOf<LongArray>()
+        for ((it, length) in strap.withLengths()) {
+            val end = it.start + (length * MINUTE).toLong()
+            if (worn.isNotEmpty() && it.start <= worn.last()[1]) worn.last()[1] = maxOf(worn.last()[1], end) else worn += longArrayOf(it.start, end)
+        }
+        // Of a reading that lasts into the time of the strap only the rest counts, or that time would count twice.
+        val rest = sources.getValue(main).withLengths().map { (it, length) ->
+            val end = it.start + (length * MINUTE).toLong()
+            it to length - worn.sumOf { (from, to) -> (minOf(end, to) - maxOf(it.start, from)).coerceAtLeast(0) }.toDouble() / MINUTE
+        }
+        val counted = (strap.withLengths() + rest.filter { (_, length) -> length > 0 }).sortedBy { (it, _) -> it.start }
+        val points = DoubleArray(DAY + 1)
+        val measured = DoubleArray(DAY + 1)
+        // So many minutes have passed since midnight: an hour more or less than the clock says after it was changed.
+        val passed = IntArray(DAY + 1) { it }
+        val first = counted.first().first.offset
+        for ((it, length) in counted) {
+            val minute = Math.floorMod(it.start / MINUTE + it.offset / 60, DAY.toLong()).toInt() + 1
+            measured[minute] += length
+            points[minute] += length * effort.points(it.value)
+            passed[minute] = minute + (first - it.offset) / 60
+        }
+        for (i in 1..DAY) {
+            points[i] += points[i - 1]
+            measured[i] += measured[i - 1]
+            if (measured[i] == measured[i - 1]) passed[i] = passed[i - 1] + 1
+        }
+        day to Day(main, points, measured, passed, counted.maxOf { (it, _) -> Math.floorMod(it.start / MINUTE + it.offset / 60, DAY.toLong()).toInt() } + 1)
+    }.toMap()
+
+    /** The minute up to which today was measured. */
+    val until: Int = all[today]?.until ?: 0
+
+    /** So many minutes of today were measured. */
+    val measured: Int = all[today]?.measured?.last()?.roundToInt() ?: 0
+
+    /** Whether today was measured long enough to stand next to other days. */
+    val enough: Boolean get() = all[today]?.let { it.enough(until) } == true
+
+    /** Whole days, and today up to now. A day that was measured for less than two thirds is left out: it would look calm. */
+    val days: Map<LocalDate, DayValue> = all.filter { (day, it) -> day == today || it.enough(DAY) }.mapValues { (day, it) -> DayValue(day, it.source, Effort.score(it.points.last())) }
+
+    /** What is usual up to a [minute] of the day. Days on which the time before it was hardly measured are left out too. */
+    fun usual(minute: Int): Usual? = Usual.of(all.filterValues { it.enough(DAY) && it.enough(minute) }.mapValues { (_, it) -> Effort.score(it.points[minute]) }, today)
+
+    private fun Day.enough(minute: Int) = measured[minute] * 3 >= passed[minute] * 2
+
+    private companion object {
+        const val DAY = 24 * 60
+
+        /** So many minutes each reading counts: until the next one, unless there is a gap. */
+        fun List<Sample>.withLengths(): List<Pair<Sample, Double>> {
+            val usual = usualDistance(this) ?: MINUTE
+            val longest = (2 * usual).coerceIn(2 * MINUTE, 10 * MINUTE)
+            return mapIndexed { i, it -> it to ((getOrNull(i + 1)?.start?.minus(it.start) ?: usual).coerceAtMost(longest).toDouble() / MINUTE) }
+        }
+    }
+}
+
+/** What was measured last night. [strain]: the side on which it is after strain, too little sleep, or before an illness. */
+enum class Vital(val measure: Measure, val strain: State) {
+    RESTING(Measure.RESTING, State.ABOVE), HRV(Measure.HRV, State.BELOW), BREATHING(Measure.BREATHING, State.ABOVE),
+    SKIN(Measure.SKIN, State.ABOVE), OXYGEN(Measure.OXYGEN, State.BELOW);
+
+    companion object {
+        /**
+         * The middle 90 percent of the last 60 nights. Wider than [Usual], because with five values at once
+         * one would be outside of that on most days.
+         */
+        fun range(values: Map<LocalDate, Double>, today: LocalDate): Usual? = Usual.of(values, today, .05, Recovery.ENOUGH)
+    }
+}
+
+/** Whether a score fits how the person felt that morning. The two are never mixed. */
+data class Agreement(val mornings: Int, private val together: Double?) {
+    /** Null until there are [ENOUGH] mornings: with fewer, chance decides too much. */
+    val fits: Boolean? get() = if (mornings < ENOUGH) null else (together ?: 0.0) >= FITS
+
+    companion object {
+        const val ENOUGH = 90
+        private const val FITS = .3
+
+        /** Compares the order of both (Spearman), because nobody knows whether 8 is twice as good as 4. */
+        fun of(scores: Map<LocalDate, Double>, felt: Map<LocalDate, Double>): Agreement {
+            val both = scores.keys.filter { it in felt }
+            val a = ranks(both.map(scores::getValue))
+            val b = ranks(both.map(felt::getValue))
+            val width = if (both.isEmpty()) 0.0 else spread(a) * spread(b)
+            val together = if (width == 0.0) null else a.zip(b).map { (x, y) -> (x - a.average()) * (y - b.average()) }.average() / width
+            return Agreement(both.size, together)
+        }
+
+        private fun ranks(values: List<Double>): List<Double> {
+            val places = values.sorted().withIndex().groupBy({ it.value }, { it.index }).mapValues { it.value.average() }
+            return values.map(places::getValue)
+        }
+    }
+}

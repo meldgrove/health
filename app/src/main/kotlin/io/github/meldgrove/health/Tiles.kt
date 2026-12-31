@@ -66,7 +66,6 @@ import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
-import io.github.meldgrove.health.core.DayCheck
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Period
@@ -150,8 +149,7 @@ private class Drag(private val onMove: (Measure, Measure) -> Unit) {
 fun YourTiles(data: Snapshot, tiles: Tiles, zones: Zones, scroll: ScrollState, page: () -> Rect, onArrange: (Tiles) -> Unit, onOpen: (Measure) -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
-    val above = data.check.differs(DayCheck.MAIN)
-    val shown = if (editing) tiles.all else tiles.all.filter { it.measure !in above }
+    val shown = tiles.all
 
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Heading("Your tiles", Modifier.weight(1f))
@@ -179,7 +177,7 @@ fun YourTiles(data: Snapshot, tiles: Tiles, zones: Zones, scroll: ScrollState, p
             }
         }
         Grid(shown.map { it.wide }, Modifier.zIndex(if (drag.moved == null) 0f else 1f)) {
-            for (tile in shown) key(tile.measure) { EditTile(data, tile, tile.measure in above, zones, tiles, drag, onArrange) }
+            for (tile in shown) key(tile.measure) { EditTile(data, tile, zones, tiles, drag, onArrange) }
         }
     }
     if (editing || shown.isEmpty()) Box(
@@ -258,7 +256,7 @@ fun Snapshot.trend(measure: Measure, period: Period) =
 
 /** While editing: what the tile shows, and below it a handle, its size, and a button to remove it. */
 @Composable
-private fun EditTile(data: Snapshot, tile: Tile, above: Boolean, zones: Zones, tiles: Tiles, drag: Drag, onArrange: (Tiles) -> Unit) {
+private fun EditTile(data: Snapshot, tile: Tile, zones: Zones, tiles: Tiles, drag: Drag, onArrange: (Tiles) -> Unit) {
     val measure = tile.measure
     var slot by remember { mutableStateOf(Rect.Zero) }
     val moving = drag.moved == measure
@@ -270,7 +268,7 @@ private fun EditTile(data: Snapshot, tile: Tile, above: Boolean, zones: Zones, t
     ) {
         Column(Modifier.padding(8.dp), Arrangement.spacedBy(6.dp)) {
             Name(measure)
-            Column(Modifier.alpha(.5f), Arrangement.spacedBy(6.dp)) { if (above) Soft("Differs today, so it is shown at the top", size = 13) else Content(data, tile, zones) }
+            Column(Modifier.alpha(.5f), Arrangement.spacedBy(6.dp)) { Content(data, tile, zones) }
         }
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.ground), Arrangement.SpaceBetween, Alignment.CenterVertically) {
