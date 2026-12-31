@@ -160,7 +160,7 @@ private fun SiteCard(
                     Soft(before(data, measure, day))
                 }
                 val next = order.getOrNull(order.indexOf(measure) + 1)?.let(fields::getValue)
-                Field(measure, site.unit, text(measure), wrong(measure), next, Modifier.focusRequester(fields.getValue(measure))) { onText(measure, it) }
+                Field(measure, day, site.unit, text(measure), wrong(measure), next, Modifier.focusRequester(fields.getValue(measure))) { onText(measure, it) }
             }
             if (wrong(measure)) Label("A number from ${site.low} to ${site.high} ${site.unit}, please.", 14, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = palette.warn)
             else if (text(measure).isBlank() && data.typed(measure, day) != null) Label("Saving deletes the value of this day.", 14, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = palette.warn)
@@ -183,11 +183,11 @@ private fun before(data: Snapshot, measure: Measure, day: LocalDate): String {
 
 @Suppress("DEPRECATION") // Its successor keeps the text itself, but the page owns the texts of all fields.
 @Composable
-private fun Field(measure: Measure, unit: String, text: String, wrong: Boolean, next: FocusRequester?, modifier: Modifier, onText: (String) -> Unit) {
+private fun Field(measure: Measure, day: LocalDate, unit: String, text: String, wrong: Boolean, next: FocusRequester?, modifier: Modifier, onText: (String) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf(TextRange.Zero) }
     // A new number replaces the one before.
-    LaunchedEffect(focused) { if (focused) selection = TextRange(0, text.length) }
+    LaunchedEffect(focused, measure, day) { if (focused) selection = TextRange(0, text.length) }
     val shape = RoundedCornerShape(14.dp)
     BasicTextField(
         TextFieldValue(text, selection), { selection = it.selection; if (it.text != text) onText(it.text) },
