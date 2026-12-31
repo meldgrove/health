@@ -52,7 +52,8 @@ test("refuses what is no package", async () => {
 
 test("packages reach the server and leave the mailbox", async () => {
   const store = new Store(join(work, "a.db"))
-  const texts = packages(30)
+  // At noon: early in the morning the last night is not over yet.
+  const texts = packages(30, Date.UTC(2026, 11, 30, 12))
   for (const text of texts) assert.equal((await put(seal(key, text))).status, 201)
   assert.equal(await fetchPackages(config, store, work), texts.length)
   assert.equal(store.nights().size, 29)
