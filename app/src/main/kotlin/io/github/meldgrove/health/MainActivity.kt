@@ -160,6 +160,8 @@ class MainActivity : ComponentActivity() {
             tab = next
         }
         LaunchedEffect(toSources) {
+            // The question must not wait behind the sheet.
+            if (toSources) adding = false
             if (toSources && page != SOURCES) open(SOURCES)
             toSources = false
         }
@@ -196,7 +198,7 @@ class MainActivity : ComponentActivity() {
                     measure?.group == Group.SCORES -> ScoreScreen(measure, data, app, period, { period = it }, { leave(); open(it) }, ::open, { open(SCORES) }, { open(QUESTIONS) }, ::leave)
                     measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, ::appName, { period = it }, { leave(); open(it) }, ::type, ::leave)
                     tab == Tab.TODAY -> TodayScreen(data, app, maxOf(now, LocalDateTime.now()), notice(data), settings, { open(SOURCES) }, { type(data.today) }, { write(Journal.morning(LocalDateTime.now())) }, { open(QUESTIONS) }, ::open)
-                    tab == Tab.JOURNAL -> JournalTab(app, ::write, { open(QUESTIONS) }, settings)
+                    tab == Tab.JOURNAL -> JournalTab(app, Journal.morning(maxOf(now, LocalDateTime.now())), ::write, { open(QUESTIONS) }, settings)
                     tab == Tab.INSIGHTS -> InsightsScreen(data, settings)
                     else -> DataScreen(data, settings, ::open)
                 }

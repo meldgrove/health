@@ -117,9 +117,9 @@ private fun Option(answer: Answer, chosen: Double?, about: String, modifier: Mod
     ) { Chip(answer.text, on, Modifier.widthIn(min = 48.dp)) }
 }
 
-/** The last mornings, to answer or correct them. */
+/** The last mornings up to the [newest], to answer or correct them. */
 @Composable
-fun JournalTab(app: HealthApp, onOpen: (LocalDate) -> Unit, onChoose: () -> Unit, onSettings: () -> Unit) = Screen {
+fun JournalTab(app: HealthApp, newest: LocalDate, onOpen: (LocalDate) -> Unit, onChoose: () -> Unit, onSettings: () -> Unit) = Screen {
     val journal = app.journal
     Title("Journal", "Your mornings") { SettingsButton(onSettings) }
     if (journal.on != true) Card {
@@ -129,7 +129,6 @@ fun JournalTab(app: HealthApp, onOpen: (LocalDate) -> Unit, onChoose: () -> Unit
     }
     // Answers stay when the journal is turned off, and can still be corrected.
     if (journal.on != true && app.answers.values.all { it.isEmpty() }) return@Screen
-    val newest = Journal.morning(LocalDateTime.now())
     Card {
         for (ago in 0L until SHOWN) {
             val morning = newest.minusDays(ago)

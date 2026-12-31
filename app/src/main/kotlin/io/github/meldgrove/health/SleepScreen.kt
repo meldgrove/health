@@ -283,5 +283,5 @@ private fun NightsCard(data: Snapshot, count: Int) = Card {
 private fun Along(data: Snapshot, onConnections: () -> Unit) = Card {
     Heading("Goes along with")
     data.connections.find { it.measure == Measure.SLEEP }?.let { Comparison(it) }
-    Link("More connections", onConnections)
+    Link("More insights", onConnections)
 }
