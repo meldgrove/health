@@ -26,6 +26,14 @@ class SheetsTest {
     }
 
     @Test
+    fun `finds the link in copied text, also broken into lines`() {
+        val link = "meldgrove-health://pair?mailbox=https%3A%2F%2Fbox.example.workers.dev&key=$key"
+        val mailbox = Mailbox("https://box.example.workers.dev", key)
+        for (text in listOf(link, " $link\n", link.chunked(40).joinToString("  \r\n"), "▀▄█\n\n$link\n\nWhoever has this can read your health data.")) assertEquals(text, mailbox, Mailbox.find(text))
+        for (text in listOf("", "hello world", link.dropLast(1), link.replace("https", "http"))) assertNull(text, Mailbox.find(text))
+    }
+
+    @Test
     fun `refuses other links, short keys and addresses without encryption`() {
         for (link in listOf(
             "", "hello world", "https://pair?mailbox=https%3A%2F%2Fa.example&key=$key", "meldgrove-health://other?mailbox=https%3A%2F%2Fa.example&key=$key",

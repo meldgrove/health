@@ -14,8 +14,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -40,16 +42,19 @@ private fun moment(time: Long): String =
 
 private class Line(val title: String, val delivered: List<Delivered>, val state: String?)
 
+/** Not a data class: the same link opened again is a new question, and the page scrolls to it. */
+class Offer(val mailbox: Mailbox)
+
 /** Where the data comes from, what is allowed, and what went wrong. */
 @Composable
 fun SourcesScreen(
     app: HealthApp, sourceName: (String) -> String, onAllowHealthConnect: () -> Unit, onAllowOpenScale: () -> Unit, onAllowBackground: () -> Unit,
-    offered: Mailbox?, onPaste: () -> Unit, onAnswer: (Boolean) -> Unit, onBack: () -> Unit,
+    offered: Offer?, pasteProblem: String?, onPaste: () -> Unit, onAnswer: (Boolean) -> Unit, onBack: () -> Unit,
 ) = Screen(offered) {
     val change by app.changes.collectAsState()
     Title("Sources") { TextButton("Done", onBack) }
     if (offered != null) Card {
-        Label("Send your health data to ${offered.host}?", 18, weight = FontWeight.SemiBold)
+        Label("Send your health data to ${offered.mailbox.host}?", 18, weight = FontWeight.SemiBold)
         Label("Everything stored in this app and everything new goes there, encrypted. Whoever made the link can read it.", 16, Modifier.padding(top = 6.dp))
         Label("Only agree if you made the link yourself on your own server.", 16, Modifier.padding(top = 6.dp), FontWeight.SemiBold)
         Button("Send my data there", Modifier.padding(top = 12.dp)) { onAnswer(true) }
@@ -123,6 +128,7 @@ fun SourcesScreen(
             Label("Off. The data exists only on this phone.", 16)
             Soft("With a server of your own, the app can keep a copy there. Scan the code your server shows with the camera, or copy its link and paste it here.", Modifier.padding(top = 4.dp))
             QuietButton("Paste link", Modifier.padding(top = 12.dp), onPaste)
+            if (pasteProblem != null) Label(pasteProblem, 14, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = palette.warn)
         } else {
             Label("On, through ${sync.host}", 16)
             sync.error?.let { Label(it, 14, Modifier.padding(top = 4.dp), color = palette.warn) }

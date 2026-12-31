@@ -106,9 +106,10 @@ always on, with Linux and Node.js 22.13 or newer.
    loginctl enable-linger
    ```
 
-3. `node health.mjs link` shows a code. Scan it with the phone's camera, or copy
-   the link and use Sources > Encrypted copy > Paste link. **Whoever has the code
-   can read your health data.**
+3. `node health.mjs link` shows a code. Scan it with the phone's camera and open
+   it with Health. The camera of GrapheneOS first shows the link as text, with a
+   button "Open with". Or copy the link on the phone and use Sources > Encrypted
+   copy > Paste link. **Whoever has the code can read your health data.**
 4. On the phone, tap "Allow in the background", so that new data is sent while the
    app is closed.
 

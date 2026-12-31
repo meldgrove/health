@@ -75,7 +75,10 @@ class MainActivity : ComponentActivity() {
     }
 
     /** The link of a mailbox. Anyone can make such a link, so nothing happens before the person agrees. */
-    private var offered by mutableStateOf<Mailbox?>(null)
+    private var offered by mutableStateOf<Offer?>(null)
+
+    /** Why pasting did not work. */
+    private var pasteProblem by mutableStateOf<String?>(null)
 
     /** Set when a link came: the question is on the page Sources. */
     private var toSources by mutableStateOf(false)
@@ -86,17 +89,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun open(intent: Intent) {
-        offer(intent.dataString ?: return)
+        offered = Mailbox.parse(intent.dataString ?: return)?.let(::Offer)
+        pasteProblem = null
+        if (offered == null) Toast.makeText(this, "This is not a link for the encrypted copy.", Toast.LENGTH_LONG).show()
         toSources = true
     }
 
-    private fun offer(link: String) {
-        offered = Mailbox.parse(link)
-        if (offered == null) Toast.makeText(this, "This is not a link for the encrypted copy.", Toast.LENGTH_LONG).show()
+    /** Android's own note about the clipboard covers a toast, so a problem is shown on the page. */
+    private fun paste() {
+        val text = getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        offered = Mailbox.find(text)?.let(::Offer)
+        pasteProblem = when {
+            offered != null -> null
+            text.isBlank() -> "Nothing is copied on this phone."
+            else -> "What is copied on this phone is not the whole link. It starts with ${Mailbox.SCHEME}://pair."
+        }
     }
-
-    /** Android itself shows that the app reads the clipboard. */
-    private fun paste() = offer(getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty())
 
     /** Also runs after a permission dialog. */
     override fun onResume() {
@@ -132,7 +140,8 @@ class MainActivity : ComponentActivity() {
                 onAllowHealthConnect = { ask(HealthConnect.Type.entries.map { it.permission } + HealthConnect.HISTORY) },
                 onAllowOpenScale = { ask(listOf(OpenScale.PERMISSION)) },
                 onAllowBackground = { ask(listOf(HealthConnect.BACKGROUND)) },
-                offered = offered, onPaste = ::paste, onAnswer = { yes -> offered?.takeIf { yes }?.let(app::turnSyncOn); offered = null },
+                offered = offered, pasteProblem = pasteProblem, onPaste = ::paste,
+                onAnswer = { yes -> offered?.takeIf { yes }?.let { app.turnSyncOn(it.mailbox) }; offered = null },
                 onBack = ::leave,
             ) else if (data != null) states.SaveableStateProvider("$tab$path") {
                 val measure = Measure.entries.find { it.name == page }
