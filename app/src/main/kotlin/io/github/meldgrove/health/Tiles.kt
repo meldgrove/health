@@ -245,7 +245,7 @@ private fun Content(data: Snapshot, tile: Tile, zones: Zones) {
                 else TrendChart(remember(data) { data.trend(measure, Period.MONTH) }, measure, 72.dp, null)
             } else if (usual != null) Meter(measure, value, usual)
             val differs = data.differs(measure)
-            Label(data.word(measure) ?: data.usually(measure), 13, weight = if (differs) FontWeight.SemiBold else FontWeight.Normal, color = if (differs) palette.warn else palette.soft)
+            Label(data.word(measure) ?: data.usually(measure), 13, weight = if (differs) FontWeight.SemiBold else FontWeight.Normal, color = palette.of(measure, data.check.state(measure)))
         }
     }
 }

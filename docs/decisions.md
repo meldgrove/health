@@ -44,6 +44,10 @@
 - **No scores.** The screens compare a value with the person's own usual range:
   the 15th to 85th percentile of the last 60 days without today, from 7 values
   on.
+- **A color says whether a difference is mostly good or bad:** green or orange, such
+  as for a higher or a lower HRV. Weight, body fat, body measurements, light
+  sleep, skin temperature and the times of a night keep the color of normal text,
+  because it depends on the person.
 - **Today names only what differs.** It checks the six main values: sleep,
   resting heart rate, HRV, steps, weight and waist. The rest is on the
   tiles and under "All data".

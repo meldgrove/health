@@ -84,7 +84,7 @@ private fun Differs(data: Snapshot, onOpen: (Measure) -> Unit) {
         Card(onClick = { onOpen(measure) }) {
             Name(measure)
             Value(measure.text(data.check.value(measure)!!), Modifier.padding(top = 8.dp), 50)
-            Label(data.word(measure)!!, 15, weight = FontWeight.SemiBold, color = palette.warn)
+            Label(data.word(measure)!!, 15, weight = FontWeight.SemiBold, color = palette.of(measure, data.check.state(measure)))
             Soft(data.usually(measure), Modifier.padding(top = 1.dp, bottom = 12.dp))
             if (measure == Measure.STEPS) StepsChart(data, 104.dp, null)
             else TrendChart(remember(data) { data.trend(measure, Period.MONTH) }, measure, 104.dp, null)
@@ -95,7 +95,7 @@ private fun Differs(data: Snapshot, onOpen: (Measure) -> Unit) {
             Name(measure)
             val value = data.check.value(measure)!!
             Value(measure.text(value), Modifier.padding(top = 8.dp), 34)
-            Label(data.word(measure)!!, 14, weight = FontWeight.SemiBold, color = palette.warn)
+            Label(data.word(measure)!!, 14, weight = FontWeight.SemiBold, color = palette.of(measure, data.check.state(measure)))
             Spacer(Modifier.weight(1f).heightIn(min = 10.dp))
             // The day is not over, so its steps have no place beside whole days.
             if (measure == Measure.STEPS) Meter(measure, value, data.check.usual(measure)!!)

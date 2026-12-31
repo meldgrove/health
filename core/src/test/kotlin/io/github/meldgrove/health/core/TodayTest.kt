@@ -41,6 +41,16 @@ class TodayTest {
     }
 
     @Test
+    fun `a difference is good, bad or neither`() {
+        fun both(measure: Measure) = measure.meaning(State.BELOW) to measure.meaning(State.ABOVE)
+        assertEquals("more is better", Meaning.BAD to Meaning.GOOD, both(Measure.HRV))
+        assertEquals("less is better", Meaning.GOOD to Meaning.BAD, both(Measure.RESTING))
+        assertEquals("only faster says something", Meaning.OPEN to Meaning.BAD, both(Measure.BREATHING))
+        assertEquals("depends on the person", Meaning.OPEN to Meaning.OPEN, both(Measure.WEIGHT))
+        for (measure in Measure.entries) assertEquals(Meaning.OPEN, measure.meaning(State.USUAL))
+    }
+
+    @Test
     fun `a value that never changed can still differ`() {
         val values = mapOf(Measure.RESTING to days(*DoubleArray(10) { 50.0 }) + (today to 53.0))
         assertEquals(listOf(Measure.RESTING), DayCheck(values, today).differs(DayCheck.MAIN))

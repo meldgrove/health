@@ -33,6 +33,9 @@ enum class Group(val title: String) {
 /** How a value is counted. [TIME] is in milliseconds, [CLOCK] in milliseconds from midnight, negative before it. */
 enum class Kind { NUMBER, TIME, CLOCK }
 
+/** What a difference from usual mostly stands for. [OPEN]: neither, or it depends on the person. */
+enum class Meaning { GOOD, BAD, OPEN }
+
 /**
  * Every value the screens show, one per day. The [main] ones can stand under
  * "differs from usual"; the parts of a night only do so on its own page. The
@@ -144,6 +147,19 @@ enum class Measure(
         State.BELOW -> "$less than usual"
         State.USUAL -> "As usual"
         State.ABOVE -> "$more than usual"
+    }
+
+    /**
+     * Whether a value on this side of the usual range is mostly good or bad.
+     * Weight and body fat depend on what somebody wants, times on their day, and
+     * skin temperature on the room and the menstrual cycle.
+     */
+    fun meaning(state: State): Meaning = if (state == State.USUAL) Meaning.OPEN else when (this) {
+        SLEEP, DEEP, REM, OXYGEN, HRV, HRV_SDNN, VO2_MAX, STEPS, MUSCLE -> if (state == State.ABOVE) Meaning.GOOD else Meaning.BAD
+        AWAKE, RESTING -> if (state == State.ABOVE) Meaning.BAD else Meaning.GOOD
+        // Faster can come from an illness or strain; slower says little.
+        BREATHING -> if (state == State.ABOVE) Meaning.BAD else Meaning.OPEN
+        else -> Meaning.OPEN
     }
 
     /** "+5 min", or null if both look the same. */

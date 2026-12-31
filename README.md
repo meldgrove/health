@@ -25,6 +25,10 @@ The pictures show invented data.
 Hold a finger on a chart to see single values. A missing value is shown as
 missing, never as 0. There are no scores and no advice.
 
+What differs from usual is green if that is mostly good, such as a higher HRV,
+and orange if it is mostly bad. Where it depends on you, such as weight, it has
+the color of normal text.
+
 These appear once their first value has arrived: breathing rate, blood oxygen
 and skin temperature during sleep, VO₂ max, mindfulness, blood pressure, body
 fat, muscle and what you measure with a tape.

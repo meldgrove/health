@@ -133,7 +133,7 @@ private fun Line(data: Snapshot, measure: Measure, period: Period?, onOpen: () -
     ) {
         Column(Modifier.weight(1f)) {
             Label(measure.title, 16, weight = FontWeight.Medium)
-            if (below.isNotEmpty()) Label(below, 13, weight = if (differs) FontWeight.SemiBold else FontWeight.Normal, color = if (differs) palette.warn else palette.soft)
+            if (below.isNotEmpty()) Label(below, 13, weight = if (differs) FontWeight.SemiBold else FontWeight.Normal, color = if (differs) palette.of(measure, data.check.state(measure)) else palette.soft)
         }
         if (LocalDensity.current.fontScale <= 1.4f && measure != Measure.BLOOD_PRESSURE) {
             val usual = if (measure == Measure.STEPS) remember(data) { Usual.of(data.values.getValue(measure), data.today) } else data.check.usual(measure)

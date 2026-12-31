@@ -37,7 +37,6 @@ import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.StageKind
-import io.github.meldgrove.health.core.State
 import io.github.meldgrove.health.core.Usual
 import io.github.meldgrove.health.core.closest
 import io.github.meldgrove.health.core.listed
@@ -102,7 +101,7 @@ fun SleepScreen(data: Snapshot, app: HealthApp, sourceName: (String) -> String, 
 private fun NightCard(night: Night, check: DayCheck) = Card {
     Value(Measure.SLEEP.text(night.asleep.toDouble()), size = 46)
     check.state(Measure.SLEEP)?.let {
-        Label(Measure.SLEEP.word(it), 15, weight = FontWeight.SemiBold, color = if (it == State.USUAL) palette.soft else palette.warn)
+        Label(Measure.SLEEP.word(it), 15, weight = FontWeight.SemiBold, color = palette.of(Measure.SLEEP, it))
         Soft("Usually ${Measure.SLEEP.range(check.usual(Measure.SLEEP)!!)}")
     }
     val whole = "${clock(night.start, night.offset)} to ${clock(night.end, night.offset)}"
@@ -155,7 +154,7 @@ private fun Parts(parts: List<Measure>, check: DayCheck, onOpen: (Measure) -> Un
                 val value = check.value(measure)!!
                 Name(measure)
                 Value(measure.text(value), Modifier.padding(top = 6.dp), 26)
-                Label(measure.word(check.state(measure)!!), 14, weight = FontWeight.SemiBold, color = palette.warn)
+                Label(measure.word(check.state(measure)!!), 14, weight = FontWeight.SemiBold, color = palette.of(measure, check.state(measure)))
                 Meter(measure, value, check.usual(measure)!!, Modifier.padding(top = 8.dp, bottom = 2.dp))
                 Soft("Usually ${measure.range(check.usual(measure)!!)}", size = 13)
             }

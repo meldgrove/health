@@ -71,14 +71,16 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import io.github.meldgrove.health.core.Group
+import io.github.meldgrove.health.core.Meaning
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.StageKind
+import io.github.meldgrove.health.core.State
 
 /** Each color stands for one thing, the same on every screen. */
 @Immutable
 class Palette(
-    val ground: Color, val card: Color, val ink: Color, val soft: Color, val hair: Color, val band: Color, val warn: Color,
+    val ground: Color, val card: Color, val ink: Color, val soft: Color, val hair: Color, val band: Color, val warn: Color, val good: Color,
     val sleep: Color, val heart: Color, val steps: Color, val body: Color,
     val awake: Color, val rem: Color, val light: Color, val deep: Color, val zones: List<Color>,
 ) {
@@ -95,6 +97,13 @@ class Palette(
         }
     }
 
+    /** For "Higher than usual". A difference that is neither good nor bad has the color of normal text. */
+    fun of(measure: Measure, state: State?) = if (state == null || state == State.USUAL) soft else when (measure.meaning(state)) {
+        Meaning.GOOD -> good
+        Meaning.BAD -> warn
+        Meaning.OPEN -> ink
+    }
+
     fun of(stage: StageKind) = when (stage) {
         StageKind.AWAKE -> awake
         StageKind.REM -> rem
@@ -105,13 +114,13 @@ class Palette(
 }
 
 private val Day = Palette(
-    ground = Color(0xFFF2F1EE), card = Color.White, ink = Color(0xFF191817), soft = Color(0xFF67635D), hair = Color(0xFFE2DFD9), band = Color(0xFFE1E0DD), warn = Color(0xFFA3390A),
+    ground = Color(0xFFF2F1EE), card = Color.White, ink = Color(0xFF191817), soft = Color(0xFF67635D), hair = Color(0xFFE2DFD9), band = Color(0xFFE1E0DD), warn = Color(0xFFA3390A), good = Color(0xFF0A7350),
     sleep = Color(0xFF3E63DD), heart = Color(0xFFDC3E42), steps = Color(0xFF0B8A60), body = Color(0xFF8145B5),
     awake = Color(0xFFDE7A2A), rem = Color(0xFF0E9C8B), light = Color(0xFF7C9CF0), deep = Color(0xFF3E52C9),
     zones = listOf(0xFFA7B0BD, 0xFF5AA9E6, 0xFF3DB57A, 0xFFF0A02E, 0xFFE5484D).map(::Color),
 )
 private val Dark = Palette(
-    ground = Color(0xFF121110), card = Color(0xFF1E1C1A), ink = Color(0xFFF5F2ED), soft = Color(0xFFA39D94), hair = Color(0xFF35322D), band = Color(0xFF2E2B28), warn = Color(0xFFFFB374),
+    ground = Color(0xFF121110), card = Color(0xFF1E1C1A), ink = Color(0xFFF5F2ED), soft = Color(0xFFA39D94), hair = Color(0xFF35322D), band = Color(0xFF2E2B28), warn = Color(0xFFFFB374), good = Color(0xFF5FD6A0),
     sleep = Color(0xFF7C9BFF), heart = Color(0xFFFF7B7E), steps = Color(0xFF3ECF9B), body = Color(0xFFC099EA),
     awake = Color(0xFFE8954A), rem = Color(0xFF25B09D), light = Color(0xFF94ABF8), deep = Color(0xFF5C70EE),
     zones = listOf(0xFF7D8794, 0xFF5AA9E6, 0xFF3DB57A, 0xFFF0A02E, 0xFFFF7073).map(::Color),
