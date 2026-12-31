@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
                     }
                     measure == Measure.SLEEP -> SleepScreen(data, app, ::sourceName, ::open, { choose(Tab.CONNECTIONS) }, ::leave)
                     measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, ::appName, { period = it }, { leave(); open(it) }, ::type, ::leave)
-                    tab == Tab.TODAY -> TodayScreen(data, app, now, notice(data), { open(SOURCES) }, { choose(Tab.ALL) }, { type(data.today) }, { open(JOURNAL) }, { open(QUESTIONS) }, ::open)
+                    tab == Tab.TODAY -> TodayScreen(data, app, maxOf(now, LocalDateTime.now()), notice(data), { open(SOURCES) }, { choose(Tab.ALL) }, { type(data.today) }, { open(JOURNAL) }, { open(QUESTIONS) }, ::open)
                     tab == Tab.ALL -> AllDataScreen(data, { open(SOURCES) }, ::open)
                     else -> ConnectionsScreen(data)
                 }
