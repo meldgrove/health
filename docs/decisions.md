@@ -14,9 +14,9 @@
   it. So correcting needs no page of its own.
 - **Left and right are separate types,** never averaged. One side is asked for at
   first, the right one, as in the NHANES manual.
-- **The places to measure** are those of the NHANES (2005) and NIHR Southampton
-  manuals, except for the waist: the navel is easier to find again than the middle
-  between two bones.
+- **Everything can be measured alone, without marking the skin.** So arm, thigh and hips
+  are measured at their widest part and the waist at the navel. Medical manuals
+  use places that are hard to find on yourself, so these values compare only with your own.
 - **Today reminds of a measurement only if it was made before.** No notifications,
   because they need a permission.
 - **The body changes slowly,** so its newest value is shown with its date when there is
