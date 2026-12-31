@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 
 /** Everything the screens show, worked out once per change. */
 class Snapshot(
@@ -96,6 +97,7 @@ class HealthApp : Application() {
     val openScale by lazy { OpenScale(this, store) }
     val sync by lazy { Sync(this, store) }
     private val settings by lazy { getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    private val orders by lazy { getSharedPreferences("order", Context.MODE_PRIVATE) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** Null until the database has answered. */
@@ -225,6 +227,17 @@ class HealthApp : Application() {
 
     /** Which source counts, for every type. */
     private fun order() = store.order(LocalDate.now().minusDays(Order.DAYS - 1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli())
+        .preferring(orders.all.keys.associateWith(::ownOrder))
+
+    /** What the person has put first for a type, the last choice first. Empty: nothing. */
+    fun ownOrder(type: String): List<String> = orders.getString(type, null)?.let(::JSONArray)?.let { list -> List(list.length(), list::getString) }.orEmpty()
+
+    /** From now on this source counts first for a type, on past days too. Null: the app decides again. */
+    fun putFirst(type: String, source: String?) {
+        orders.edit { if (source == null) remove(type) else putString(type, JSONArray((listOf(source) + ownOrder(type)).distinct()).toString()) }
+        // The server gets it with the next package.
+        keep {}
+    }
 
     /** [heartRateDays]: so many days get their average heart rate. */
     private fun load(heartRateDays: Long): Snapshot {

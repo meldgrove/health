@@ -66,6 +66,9 @@ class Order(val lists: Map<String, List<String>> = emptyMap()) {
     fun of(metric: Metric) = of(Sheet.typeOf(metric))
     fun of(type: SessionType) = of(Sheet.typeOf(type))
 
+    /** The same, but what the person has put first per type comes first. */
+    fun preferring(own: Map<String, List<String>>) = Order((lists.keys + own.keys).associateWith { type -> (own[type].orEmpty() + lists[type].orEmpty()).distinct() })
+
     companion object {
         /** So many days decide which source is in use now. */
         const val DAYS = 90L

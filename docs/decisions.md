@@ -38,7 +38,8 @@
 - **A device is a source of its own.** Somebody can wear a band and a chest strap that
   write through the same app. As one source they would overwrite each other's readings
   and add up their steps. Which source counts is worked out per type, because the
-  best device for sleep need not be the best one for workouts.
+  best device for sleep need not be the best one for workouts. The person can put another
+  one first under "Sources". It then counts on past days too, so a trend does not jump.
 - **A manual entry in another app is a source too,** so it never looks measured.
 - **A copy on the phone.** Health Connect can be set to delete old data and lets apps read
   only 30 days without a second permission. The copy also makes the screens fast.

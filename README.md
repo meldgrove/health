@@ -20,7 +20,7 @@ The pictures show invented data.
 | A value | Tap it anywhere for its history, compared with the time before. Sleep also shows single nights, and activities their heart rate zones and what the source measured of distance, pace or speed, power, cadence, elevation and calories. If the source does not know the type of an activity, you can choose it, and for strength training the kind, such as powerlifting. |
 | Connections | Values side by side on the same days, and what they were like after an activity, a late or a short night. |
 | Add measurement | "+" on Today: type in your weight, waist, chest, hips, upper arm and thigh, one side or both. A drawing shows where the tape goes. You choose how often each value is asked for; Today reminds you of what is due. |
-| Sources | What the app may read, what has arrived from which app, the encrypted copy, and your highest heart rate for the zones. |
+| Sources | What the app may read, what has arrived from which app, which device counts first for each type, the encrypted copy, and your highest heart rate for the zones. |
 
 Hold a finger on a chart to see single values. A missing value is shown as
 missing, never as 0. There are no scores and no advice.

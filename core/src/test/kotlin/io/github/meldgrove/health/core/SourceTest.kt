@@ -41,6 +41,15 @@ class SourceTest {
     }
 
     @Test
+    fun `what the person puts first comes before the others, except what was typed`() {
+        val order = Order.automatic(mapOf("weight" to mapOf("a" to 3, strap to 20, OPEN_SCALE to 1, TYPED to 2), "steps" to mapOf("a" to 1)))
+        val own = order.preferring(mapOf("weight" to listOf("a", "before")))
+        assertEquals(listOf("a", "before", OPEN_SCALE, strap, TYPED), own.lists["weight"])
+        assertEquals(listOf(TYPED, "a", OPEN_SCALE), listOf(OPEN_SCALE, "a", TYPED).sortedWith(own.of(Metric.WEIGHT)))
+        assertEquals(order.lists, order.preferring(emptyMap()).lists)
+    }
+
+    @Test
     fun `the line below an activity names every device`() {
         fun part(source: String, metric: Metric) = Workout(source, Session(SessionType.ACTIVITY, 0, HOUR, 0), mapOf(metric to listOf(Sample(metric, 0, HOUR, 0, 100.0))))
         val alone = Combined(part(rower, Metric.DISTANCE))

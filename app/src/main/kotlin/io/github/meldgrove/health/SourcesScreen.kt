@@ -1,17 +1,24 @@
 package io.github.meldgrove.health
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -24,6 +31,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Metric
+import io.github.meldgrove.health.core.Order
+import io.github.meldgrove.health.core.Sheet
 import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.OPEN_SCALE
 import io.github.meldgrove.health.core.records
@@ -110,9 +119,9 @@ fun SourcesScreen(
             if (i > 0) Hairline()
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp)) {
                 Label(line.title, 15, Modifier.weight(1f))
-                androidx.compose.foundation.layout.Column(Modifier.weight(1.7f)) {
+                Column(Modifier.weight(1.7f)) {
                     for (it in line.delivered) {
-                        Label(sourceName(it.source), 15)
+                        Label(atStart(sourceName(it.source)), 15)
                         Soft("${records(it.count)}, newest ${moment(it.newest)}", size = 13)
                     }
                     if (line.state != null) Label(line.state, 14, color = if (line.title == NOTHING) palette.soft else palette.warn)
@@ -121,6 +130,10 @@ fun SourcesScreen(
         }
     }
     Button(if (app.reading) "Reading …" else "Read again", enabled = !app.reading, onClick = app::read)
+
+    val order = app.snapshot?.order
+    val choices by produceState(emptyList<Choice>(), order) { value = if (order == null) emptyList() else withContext(Dispatchers.IO) { choices(app.store, order) } }
+    if (choices.isNotEmpty()) FirstSource(choices, app, sourceName)
 
     Heading("Encrypted copy")
     val sync = remember(change) { app.sync.state }
@@ -168,6 +181,60 @@ fun SourcesScreen(
 }
 
 private const val NOTHING = "Nothing yet"
+
+/** A type that several sources measure, and these in the order in which they count. */
+private data class Choice(val type: String, val title: String, val sources: List<String>)
+
+/** Also with sources that have nothing new: they may count on past days. Without what was typed, which always comes first. */
+private fun choices(store: Store, order: Order): List<Choice> = HealthConnect.Type.entries.mapNotNull { type ->
+    val (name, delivered) = when {
+        type.metric in Order.METRICS -> Sheet.typeOf(type.metric!!) to store.delivered(type.metric)
+        type.session in Order.SESSIONS -> Sheet.typeOf(type.session!!) to store.delivered(type.session)
+        else -> return@mapNotNull null
+    }
+    Choice(name, type.title, (delivered.map { it.source } - TYPED).sortedWith(order.of(name))).takeIf { it.sources.size > 1 }
+}
+
+/** For each of them, which one counts first. */
+@Composable
+private fun FirstSource(choices: List<Choice>, app: HealthApp, sourceName: (String) -> String) {
+    var asking by rememberSaveable { mutableStateOf<String?>(null) }
+    Heading("Which source counts")
+    Card {
+        Soft("Several sources measure these. For each day, the first one that has a value counts. What you typed in here always comes first. Tap a line to change the order.", Modifier.padding(bottom = 6.dp))
+        choices.forEachIndexed { i, (type, title, all) ->
+            if (i > 0) Hairline()
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { asking = type }.heightIn(min = 48.dp).padding(vertical = 10.dp), Arrangement.spacedBy(12.dp)) {
+                Label(title, 15, Modifier.weight(1f))
+                Column(Modifier.weight(1.7f)) {
+                    Label(atStart(sourceName(all.first())), 15)
+                    for (it in all.drop(1)) Soft("then ${sourceName(it)}", size = 13)
+                }
+            }
+        }
+    }
+    if (choices.any { it.type == Sheet.typeOf(Metric.HEART_RATE) }) Note("During an activity, a chest strap comes first for the heart rate.")
+    choices.find { it.type == asking }?.let { (type, title, all) ->
+        Question("$title: which source first?", { asking = null }) {
+            fun put(source: String?) { asking = null; app.putFirst(type, source) }
+            val own = app.ownOrder(type)
+            Column(Modifier.selectableGroup()) {
+                all.forEachIndexed { i, it ->
+                    if (i > 0) Hairline()
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(i == 0, role = Role.RadioButton) { put(it) }.padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                        Label(atStart(sourceName(it)), 16, Modifier.weight(1f), if (i == 0) FontWeight.SemiBold else FontWeight.Normal)
+                        if (i == 0) Label("First", 14)
+                    }
+                }
+            }
+            if (own.isEmpty()) Soft("The app chose this order: ${if (all.any { it.startsWith(OPEN_SCALE) }) "openScale, then " else ""}the source with values on the most of the last 90 days.")
+            else QuietButton("Let the app decide") { put(null) }
+        }
+    }
+}
+
+/** "A chest strap", but an app keeps its name, such as openScale. */
+private fun atStart(source: String) = if (source.startsWith("a ")) "A" + source.drop(1) else source
 
 /** What may be read but has not arrived shares one line at the end. */
 private fun lines(app: HealthApp): List<Line> {
