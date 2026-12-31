@@ -338,7 +338,7 @@ class HealthApp : Application() {
         }
         val sleep = SleepParts.of(nights, sleepNeed)
         val resting = median((0..Usual.DAYS).mapNotNull { measured.getValue(Measure.RESTING)[today.minusDays(it)]?.value })
-        val effort = resting?.let { EffortTimes(store.heartRateDays(daysAgo(EFFORT)), Effort(it, zones.highest), today, order.of(Metric.HEART_RATE)) }
+        val effort = resting?.takeIf { it < zones.highest }?.let { EffortTimes(store.heartRateDays(daysAgo(EFFORT)), Effort(it, zones.highest), today, order.of(Metric.HEART_RATE)) }
         val days = measured + mapOf(
             Measure.RECOVERY to Recovery.of(measured.getValue(Measure.HRV), measured.getValue(Measure.RESTING)),
             Measure.SLEEP_SCORE to sleep.mapValues { (day, parts) -> DayValue(day, nights.getValue(day).source, parts.score) },

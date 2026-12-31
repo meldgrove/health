@@ -122,6 +122,12 @@ class ScoresTest {
         val partly = parts(Stage(StageKind.DEEP, at(today, 1.0), at(today, 2.0)), awake)
         assertEquals(6 * HOUR, partly.asleep)
         assertEquals("stages for a part of the night", .75, partly.undisturbed!!, .001)
+        val nights = (0L..7).flatMap { ago ->
+            val day = today.minusDays(ago)
+            val late = if (ago == 0L) 2.0 else 0.0
+            Night.of(listOf("a" to Session(SessionType.SLEEP, at(day, late), at(day, late + 8), 0, stages = listOf(Stage(StageKind.DEEP, at(day, late + 1), at(day, late + 2)))))).toList()
+        }.toMap()
+        assertEquals("the usual hours are those of the whole nights", .75, SleepParts.of(nights, SleepParts.NEED).getValue(today).inHours!!, .001)
         assertNull("awake all the time", parts(Stage(StageKind.AWAKE, at(today, 0.0), at(today, 8.0))).undisturbed)
     }
 

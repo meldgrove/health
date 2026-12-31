@@ -98,8 +98,8 @@ data class SleepParts(
                 val sleep = night.sleep
                 val week = (1L..7).mapNotNull { nights[day.minusDays(it)] }
                 val short = if (week.size < 4) 0 else week.map { base - it.asleep }.average().toLong().coerceIn(0, LONGEST_CATCH_UP)
-                val before = (1L..14).mapNotNull { nights[day.minusDays(it)] }
-                val hours = if (before.size < Usual.ENOUGH) null else median(before.map { it.clock(it.fellAsleep) })!! to median(before.map { it.clock(it.wokeUp) })!!
+                val before = (1L..14).mapNotNull { nights[day.minusDays(it)] }.filter { it.sleep.isNotEmpty() }
+                val hours = if (before.size < Usual.ENOUGH) null else median(before.map { it.clock(it.sleep.first().first) })!! to median(before.map { it.clock(it.sleep.last().second) })!!
                 val inHours = hours?.takeIf { (from, to) -> to > from }?.let { (from, to) ->
                     sleep.sumOf { (start, end) -> (minOf(night.clock(end), to) - maxOf(night.clock(start), from)).coerceAtLeast(0.0) } / (to - from)
                 }
