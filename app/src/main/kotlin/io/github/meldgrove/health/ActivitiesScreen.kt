@@ -33,16 +33,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.meldgrove.health.core.Combined
 import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.Sport
-import io.github.meldgrove.health.core.Workout
 import io.github.meldgrove.health.core.Zones
 import io.github.meldgrove.health.core.closest
 import io.github.meldgrove.health.core.dayOf
 import io.github.meldgrove.health.core.number
+import io.github.meldgrove.health.core.originText
 import io.github.meldgrove.health.core.runs
 import io.github.meldgrove.health.core.time
 import java.time.LocalDate
@@ -54,7 +55,7 @@ import kotlinx.coroutines.withContext
 private val WEEKDAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
 @Composable
-fun ActivitiesPage(data: Snapshot, store: Store, zones: Zones, sourceName: (String) -> String, onChoose: (Activity, Sport?) -> Unit, onDelete: (Activity) -> Unit) {
+fun ActivitiesPage(data: Snapshot, store: Store, zones: Zones, appName: (String) -> String, onChoose: (Activity, Sport?) -> Unit, onDelete: (Activity) -> Unit) {
     if (data.activities.isEmpty()) {
         Card {
             Label("No activities yet", 18, color = palette.soft)
@@ -65,7 +66,7 @@ fun ActivitiesPage(data: Snapshot, store: Store, zones: Zones, sourceName: (Stri
     // Not the activity itself: it is another object after each reading and after a change.
     var chosen by remember { mutableStateOf<Pair<String, Long>?>(null) }
     val open = data.activities.find { it.source to it.session.start == chosen } ?: data.activities.first()
-    Detail(open, store, zones, data.today, sourceName(open.source), { onChoose(open, it) }) { onDelete(open) }
+    Detail(open, store, zones, data.today, appName, { onChoose(open, it) }) { onDelete(open) }
     val others = data.activities.filter { it !== open }
     if (others.isNotEmpty()) Card {
         others.forEachIndexed { i, it ->
@@ -81,10 +82,10 @@ fun day(session: Session, today: LocalDate): String = dayOf(session.start, sessi
 private fun date(session: Session, today: LocalDate): String = day(session, today) + ", " + clock(session.start, session.offset)
 
 @Composable
-private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalDate, source: String, onChoose: (Sport?) -> Unit, onDelete: () -> Unit) = Card {
+private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalDate, appName: (String) -> String, onChoose: (Sport?) -> Unit, onDelete: () -> Unit) = Card {
     val session = activity.session
     val readings = activity.heartRate
-    val found by produceState<Workout?>(null, activity) { value = withContext(Dispatchers.IO) { store.workout(activity.source, session, activity.chosen) } }
+    val found by produceState<Combined?>(null, activity) { value = withContext(Dispatchers.IO) { store.workout(activity.source, session, activity.chosen) } }
     // Until the new one is read, this is still the activity shown before.
     val workout = found?.takeIf { it.session == session }
     val touch = rememberTouch(activity)
@@ -106,8 +107,11 @@ private fun Detail(activity: Activity, store: Store, zones: Zones, today: LocalD
         if (speed.size > 1) Curve(name, session, speed, palette.steps, touch, Modifier.padding(top = 16.dp), top = "fastest", shortestGap = REST, format = workout.sport::speed)
         if (power.size > 1) Curve("Power", session, power, palette.steps, touch, Modifier.padding(top = 16.dp), shortestGap = REST) { number(it) + " W" }
     }
-    Soft(if (activity.chosen == null) "From $source." else "From $source, which calls it “${session.title}”. You chose the type.", Modifier.padding(top = 8.dp), 13)
-    val choices = workout?.let { Sport.choices(it.own) }.orEmpty()
+    if (workout != null) Soft(
+        originText(workout, activity.heartRateSource, appName) + if (activity.chosen == null) "" else " Recorded as “${session.title}”. You chose the type.",
+        Modifier.padding(top = 8.dp), 13,
+    )
+    val choices = workout?.let { Sport.choices(it.lead.own) }.orEmpty()
     if (activity.chosen != null || choices.isNotEmpty()) SportButton(activity, choices, onChoose)
     DeleteButton("this activity", "${activity.name}, ${date(session, today)}, ${time(session.end - session.start)}. The heart rate stays.", onDelete = onDelete)
 }

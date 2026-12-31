@@ -34,8 +34,12 @@ test("opens what the phone sealed, and nothing else", () => {
 })
 
 test("counts like the app", () => {
-  const { nights, usual, trends, zones, sources } = vectors("numbers.json")
-  assert.deepEqual([...sources.given].sort((a, b) => (Numbers.rank(a) < Numbers.rank(b) ? -1 : 1)), sources.sorted)
+  const { nights, usual, trends, zones, sources, orders, heartRateSources } = vectors("numbers.json")
+  assert.deepEqual([...sources.given].sort(Numbers.inOrder()), sources.sorted)
+  for (const { list, given, sorted } of orders) assert.deepEqual([...given].sort(Numbers.inOrder(list)), sorted)
+  for (const { recorder, times, expected } of heartRateSources) {
+    assert.equal(Numbers.heartRateSource(new Map(Object.entries(times).map(([source, own]) => [source, own.map((t) => [t, 100])])), recorder), expected)
+  }
   const found = Numbers.nights(nights.sessions.map((s) => ({ ...s, stages: Numbers.decodeStages(s.stages, s.start) })))
   assert.deepEqual([...found.values()].map((n) => ({
     day: n.day, source: n.source, start: n.start, end: n.end, asleep: n.asleep, deep: Numbers.total(n, "D"), awake: Numbers.total(n, "A")
@@ -95,13 +99,24 @@ test("sources stay side by side, and the better one is shown", () => {
   assert.deepEqual(store.days("steps"), [[0, 200, "nodomain.freeyourgadget.gadgetbridge"]])
 })
 
-test("an activity shows the heart rate of the app that recorded it", () => {
+test("an activity shows the best heart rate, and whose it is", () => {
   const store = newStore()
   const beats = (source, ...rows) => ({ type: "heart_rate", source, day: 0, rows })
   send(store, 1, beats("a.band", [1000, 1000, 0, 100]), beats("b.strap", [1000, 1000, 0, 150], [2000, 2000, 0, 151]))
   assert.deepEqual(store.heart(0, 9999), [[1000, 100]])
-  assert.deepEqual(store.heart(0, 9999, "b.strap"), [[1000, 150], [2000, 151]])
-  assert.deepEqual(store.heart(0, 9999, "without.heart.rate"), [[1000, 100]])
+  assert.deepEqual(store.heartDuring({ source: "a.band", start: 0, end: 9999 }), { heartSource: "b.strap", heart: [[1000, 150], [2000, 151]] })
+  assert.deepEqual(store.heartDuring({ source: "a.band", start: 5000, end: 9999 }), { heartSource: null, heart: [] })
+})
+
+test("the order of the phone decides, and an older app sends none", () => {
+  const store = newStore(), band = "nodomain.freeyourgadget.gadgetbridge/A", ring = "nodomain.freeyourgadget.gadgetbridge/B"
+  const steps = (source, value) => ({ type: "steps", source, day: 0, rows: [[1000, 2000, 0, value]] })
+  send(store, 1, steps(band, 100), steps(ring, 500))
+  assert.deepEqual(store.days("steps"), [[0, 100, band]])
+  store.apply(JSON.stringify({ version: 1, number: 2, order: { steps: [ring, band] }, sheets: [] }))
+  assert.deepEqual(store.days("steps"), [[0, 500, ring]])
+  send(store, 3)
+  assert.deepEqual(store.days("steps"), [[0, 500, ring]])
 })
 
 test("the kind of an activity comes from the person, not from another app", () => {

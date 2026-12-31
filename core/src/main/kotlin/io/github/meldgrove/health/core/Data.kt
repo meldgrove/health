@@ -74,7 +74,7 @@ data class Stage(val kind: StageKind, val start: Long, val end: Long) {
     val length get() = end - start
 }
 
-/** One record as its source delivered it. [recordId] is the source's own id. */
+/** One record as its source delivered it; see [sourceOf]. [recordId] is the id its app gave it. */
 data class Record(val source: String, val recordId: String, val samples: List<Sample> = emptyList(), val sessions: List<Session> = emptyList())
 
 /** Stages as text for the database, relative to the session's start: "L0-1800,D1800-3600" in seconds. */
@@ -85,21 +85,4 @@ fun decodeStages(text: String, start: Long): List<Stage> = text.split(',').filte
     val kind = StageKind.entries.find { it.code == part[0] }
     val (from, to) = part.drop(1).split('-').map { it.toLong() }
     kind?.let { Stage(it, start + from * 1000, start + to * 1000) }
-}
-
-/** What the person has typed into this app. The same for every build of it. */
-const val TYPED = "io.github.meldgrove.health"
-const val OPEN_SCALE = "com.health.openscale"
-const val GADGETBRIDGE = "nodomain.freeyourgadget.gadgetbridge"
-
-/**
- * Two sources can measure the same thing. Their values are never added up: per
- * day, the first source in this order that has values wins. Sources that are
- * not listed follow by name, so the choice does not change between two reads.
- */
-fun rank(source: String): String = when {
-    source == TYPED -> "0"
-    source.startsWith(OPEN_SCALE) -> "1"
-    source == GADGETBRIDGE -> "2"
-    else -> "3$source"
 }

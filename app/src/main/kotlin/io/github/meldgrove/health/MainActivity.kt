@@ -43,6 +43,7 @@ import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.TYPED
+import io.github.meldgrove.health.core.sourceText
 import java.time.LocalDate
 
 private enum class Tab(val title: String, val sign: Sign) { TODAY("Today", Sign.SUN), ALL("All data", Sign.GRID), CONNECTIONS("Connections", Sign.LINK) }
@@ -166,7 +167,7 @@ class MainActivity : ComponentActivity() {
                         TypeScreen(data, app, Measure.entries.find { it.name == first }, LocalDate.ofEpochDay(day.toLong()), { open(ASKED) }, ::leave)
                     }
                     measure == Measure.SLEEP -> SleepScreen(data, app, ::sourceName, ::open, { choose(Tab.CONNECTIONS) }, ::leave)
-                    measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, { period = it }, { leave(); open(it) }, ::type, ::leave)
+                    measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, ::appName, { period = it }, { leave(); open(it) }, ::type, ::leave)
                     tab == Tab.TODAY -> TodayScreen(data, app, notice(data), { open(SOURCES) }, { choose(Tab.ALL) }, { type(data.today) }, ::open)
                     tab == Tab.ALL -> AllDataScreen(data, { open(SOURCES) }, ::open)
                     else -> ConnectionsScreen(data)
@@ -191,10 +192,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun sourceName(source: String): String = if (source == TYPED) "your own entries" else try {
-        packageManager.getApplicationLabel(packageManager.getApplicationInfo(source, 0)).toString()
+    private fun sourceName(source: String): String = sourceText(source, appName = ::appName)
+
+    private fun appName(app: String): String = if (app == TYPED) "your own entries" else try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(app, 0)).toString()
     } catch (_: PackageManager.NameNotFoundException) {
-        source
+        app
     }
 }
 

@@ -8,6 +8,7 @@ import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.OPEN_SCALE
+import io.github.meldgrove.health.core.Order
 import io.github.meldgrove.health.core.Record
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
@@ -32,6 +33,8 @@ import org.robolectric.annotation.Config
 class StoreTest {
     private val store = Store(ApplicationProvider.getApplicationContext(), null)
 
+    private val by = Order().of(Metric.HEART_RATE)
+
     @After
     fun close() = store.close()
 
@@ -39,6 +42,12 @@ class StoreTest {
         Record(source, id, minutes.map { one(Metric.HEART_RATE, it * MINUTE, 60.0 + it) })
 
     private fun one(metric: Metric, time: Long, value: Double) = Sample(metric, time, time, 0, value)
+
+    /** What the source has deleted, on one page. */
+    private fun gone(ids: List<String>, store: Store = this.store) {
+        store.gone(ids)
+        store.corrected(ids)
+    }
 
     private fun count(metric: Metric) = store.delivered(metric).sumOf { it.count }
 
@@ -53,7 +62,7 @@ class StoreTest {
         store.put(listOf(beats("a", 0..9)))
         store.put(listOf(beats("b", 5..14)))
         assertEquals(15, count(Metric.HEART_RATE))
-        assertEquals((0..14).map { it * MINUTE }, store.heartRate(0, HOUR).map { it.start })
+        assertEquals((0..14).map { it * MINUTE }, store.heartRate(0, HOUR, by).map { it.start })
     }
 
     @Test
@@ -81,7 +90,7 @@ class StoreTest {
     @Test
     fun `what the source deletes stays`() {
         store.put(listOf(beats("a", 0..9), session(SessionType.SLEEP, "n", 0, HOUR), Record("b", "w", listOf(one(Metric.WEIGHT, HOUR, 75.0))), steps("s", 0, HOUR, 100.0)))
-        store.gone(listOf("a", "n", "w", "s", "unknown"))
+        gone(listOf("a", "n", "w", "s", "unknown"))
         assertEquals(10, count(Metric.HEART_RATE))
         assertEquals(listOf(HOUR), ends())
         assertEquals(1, count(Metric.WEIGHT))
@@ -92,11 +101,11 @@ class StoreTest {
     fun `a correction under a new id replaces the old record, whatever comes first`() {
         store.put(listOf(session(SessionType.SLEEP, "old", 0, 7 * HOUR), steps("old steps", 0, HOUR, 100.0)))
         store.put(listOf(session(SessionType.SLEEP, "new", HOUR, 8 * HOUR), steps("new steps", 0, 2 * HOUR, 150.0)))
-        store.gone(listOf("old", "old steps"))
+        gone(listOf("old", "old steps"))
         assertEquals(listOf(8 * HOUR), ends())
         assertEquals(listOf(150.0), store.days(Metric.STEPS, 0).map { it.value })
 
-        store.gone(listOf("new", "new steps"))
+        gone(listOf("new", "new steps"))
         store.put(listOf(session(SessionType.SLEEP, "newest", 0, 9 * HOUR), steps("newest steps", MINUTE, HOUR, 120.0)))
         assertEquals(listOf(9 * HOUR), ends())
         assertEquals(listOf(120.0), store.days(Metric.STEPS, 0).map { it.value })
@@ -105,7 +114,7 @@ class StoreTest {
     @Test
     fun `other times, types and sources replace nothing`() {
         store.put(listOf(session(SessionType.SLEEP, "n", 0, HOUR), steps("s", 0, HOUR, 100.0)))
-        store.gone(listOf("n", "s"))
+        gone(listOf("n", "s"))
         store.put(
             listOf(
                 session(SessionType.SLEEP, "later", HOUR, 2 * HOUR), session(SessionType.ACTIVITY, "activity", 0, HOUR), steps("later steps", HOUR, 2 * HOUR, 10.0),
@@ -119,7 +128,7 @@ class StoreTest {
     @Test
     fun `records deleted together all stay, even if they overlap`() {
         store.put(listOf(session(SessionType.SLEEP, "a", 0, 2 * HOUR), session(SessionType.SLEEP, "b", HOUR, 3 * HOUR)))
-        store.gone(listOf("a", "b"))
+        gone(listOf("a", "b"))
         assertEquals(2, ends().size)
     }
 
@@ -134,7 +143,7 @@ class StoreTest {
             assertEquals(listOf(31 * HOUR), ends())
             assertEquals(listOf(Measurement("scale", 8 * HOUR, 0, mapOf(Metric.WEIGHT to 78.0, Metric.BODY_FAT to 18.0))), store.measurements(LocalDate.ofEpochDay(0)))
             // Even a longer version of the night, and even after the source has deleted it.
-            store.gone(listOf("n"))
+            gone(listOf("n"))
             store.put(weights + session(SessionType.SLEEP, "n", 0, 2 * HOUR))
         }
     }
@@ -203,9 +212,9 @@ class StoreTest {
             assertEquals(emptyList<String>(), send(store))
             store.sendAll()
             assertEquals(2, send(store).size)
-            assertEquals("everything is read once more, after the changes", Progress("token", 5, false, null), store.progress("WEIGHT"))
+            assertEquals("everything is read once more", Progress("token", 5, false, null, again = true), store.progress("WEIGHT"))
             store.put(listOf(Record(OPEN_SCALE, "$HOUR", listOf(one(Metric.WEIGHT, HOUR, 76.0)))))
-            store.gone(listOf("uuid"))
+            gone(listOf("uuid"), store)
             assertEquals(mapOf(OPEN_SCALE to 76.0, "other" to 80.0), store.days(Metric.WEIGHT, 0).associate { it.source to it.value })
             // Under the old number, so the deletion holds.
             store.delete(Measurement(OPEN_SCALE, HOUR, 0, emptyMap()))
@@ -218,15 +227,72 @@ class StoreTest {
     fun `sources stay side by side and are not mixed`() {
         store.put(listOf(beats("a", 0..9), beats("a", 0..9, "other.app")))
         assertEquals(20, count(Metric.HEART_RATE))
-        assertEquals(10, store.heartRate(0, HOUR).size)
+        assertEquals(10, store.heartRate(0, HOUR, by).size)
+    }
+
+    private val rower = "$GADGETBRIDGE/Concept2 PM5"
+    private val strap = "$GADGETBRIDGE/Amazfit Helio Strap"
+
+    @Test
+    fun `two devices of one app overwrite, add up and correct nothing of each other`() {
+        store.put(listOf(beats("a", 0..9, rower), beats("b", 0..9, strap)))
+        assertEquals(mapOf(rower to 10, strap to 10), store.heartRates(0, HOUR).mapValues { it.value.size })
+        store.put(listOf(rower, strap).map { Record(it, "steps $it", listOf(Sample(Metric.STEPS, 0, MINUTE, 0, 100.0))) })
+        assertEquals(listOf(100.0, 100.0), store.days(Metric.STEPS, 0).map { it.value })
+        store.put(listOf(rower, strap).map { Record(it, "row $it", sessions = listOf(Session(SessionType.ACTIVITY, 0, HOUR, 0))) })
+        gone(listOf("row $rower"))
+        assertEquals(2, store.sessions(SessionType.ACTIVITY, 0).size)
     }
 
     @Test
-    fun `an activity shows the heart rate of the app that recorded it`() {
-        store.put(listOf(beats("a", 0..9), beats("b", 0..4, "other.app")))
-        assertEquals(10, store.heartRate(0, HOUR).size)
-        assertEquals(5, store.heartRate(0, HOUR, "other.app").size)
-        assertEquals(10, store.heartRate(0, HOUR, "without.heart.rate").size)
+    fun `reading again puts a record under its device, and what was deleted stays deleted`() {
+        val night = session(SessionType.SLEEP, "n", 0, HOUR)
+        val nap = session(SessionType.SLEEP, "nap", 5 * HOUR, 6 * HOUR)
+        store.put(listOf(beats("a", 0..9), night, nap, beats("a", 0..4, "other.app")))
+        store.delete(GADGETBRIDGE, nap.sessions)
+        send()
+        store.put(listOf(beats("a", 0..9, strap), night.copy(source = strap), nap.copy(source = strap)))
+        assertEquals(mapOf(strap to 10, "other.app" to 5), store.heartRates(0, HOUR).mapValues { it.value.size })
+        assertEquals(listOf(strap to night.sessions.single()), store.sessions(SessionType.SLEEP, 0))
+        assertEquals("the copy moves too", listOf("heart_rate 0 0", "heart_rate 0 10", "sleep 0 0", "sleep 0 1"), send().sorted())
+    }
+
+    @Test
+    fun `the source with values on the most days counts, for each type`() {
+        fun steps(source: String, day: Int) = Record(source, "$source $day", listOf(Sample(Metric.STEPS, day * 24 * HOUR, day * 24 * HOUR + MINUTE, 0, 9.0)))
+        store.put(listOf(steps(strap, 1), steps(rower, 1), steps(rower, 2), session(SessionType.SLEEP, "n", 0, HOUR).copy(source = strap)))
+        assertEquals(listOf(rower, strap), store.order(0).lists["steps"])
+        assertEquals("only what is newer counts", listOf(rower), store.order(48 * HOUR).lists["steps"])
+        assertEquals(listOf(strap), store.order(0).lists["sleep"])
+    }
+
+    @Test
+    fun `a night of HRV is one day, and openScale stays first without new values`() {
+        fun hrv(source: String, vararg hours: Int) = Record(source, "$source $hours", hours.map { one(Metric.HRV, it * HOUR, 50.0) })
+        store.put(listOf(hrv(strap, 23, 25), hrv(rower, 25, 49), Record(OPEN_SCALE, "1", listOf(one(Metric.WEIGHT, 0, 75.0))), Record("other", "1", listOf(one(Metric.WEIGHT, 48 * HOUR, 75.0)))))
+        assertEquals(listOf(rower, strap), store.order(0).lists["hrv"])
+        assertEquals(listOf(OPEN_SCALE, "other"), store.order(24 * HOUR).lists["weight"])
+        assertEquals("the evening before belongs to the first day", listOf(rower, strap), store.order(24 * HOUR).lists["hrv"])
+        store.put(listOf(session(SessionType.SLEEP, "early", 22 * HOUR, 23 * HOUR), session(SessionType.SLEEP, "late", 24 * HOUR, 31 * HOUR), session(SessionType.SLEEP, "b", 24 * HOUR, 31 * HOUR).copy(source = "b"), session(SessionType.SLEEP, "b2", 48 * HOUR, 55 * HOUR).copy(source = "b")))
+        assertEquals("two parts of one night are not two nights", listOf("b", GADGETBRIDGE), store.order(0).lists["sleep"])
+    }
+
+    @Test
+    fun `of two that overlap and are both deleted, none is a correction of the other`() {
+        store.put(listOf(steps("s", 0, HOUR, 100.0), steps("t", MINUTE, HOUR, 90.0)))
+        for (id in listOf("s", "t")) store.gone(listOf(id))
+        store.corrected(listOf("s", "t"))
+        assertEquals(listOf(100.0, 90.0), store.steps(0).map { it.second.value })
+    }
+
+    @Test
+    fun `once each record is under its device, a deleted one stays beside that of another device`() {
+        val mine = steps("s", 0, HOUR, 100.0).copy(source = GADGETBRIDGE)
+        val other = steps("t", MINUTE, HOUR, 90.0).copy(source = GADGETBRIDGE)
+        store.put(listOf(mine, other))
+        store.put(listOf(other.copy(source = rower)))
+        gone(listOf("s"))
+        assertEquals(setOf(GADGETBRIDGE to 100.0, rower to 90.0), store.steps(0).map { (source, it) -> source to it.value }.toSet())
     }
 
     @Test
@@ -303,7 +369,7 @@ class StoreTest {
     @Test
     fun `a corrected distance replaces the old one`() {
         store.put(listOf(Record("a", "old", listOf(Sample(Metric.DISTANCE, 0, HOUR, 0, 5000.0)))))
-        store.gone(listOf("old"))
+        gone(listOf("old"))
         store.put(listOf(Record("a", "new", listOf(Sample(Metric.DISTANCE, MINUTE, HOUR, 0, 4800.0)))))
         assertEquals(listOf(4800.0), store.workout("a", Session(SessionType.ACTIVITY, 0, HOUR, 0)).readings(Metric.DISTANCE).map { it.value })
     }
@@ -321,6 +387,9 @@ class StoreTest {
         )
         assertEquals(listOf(9000.0), store.workout("a", session).readings(Metric.DISTANCE).map { it.value })
         assertEquals(Sport.RUNNING, store.workout("a", session).sport)
+        store.put(listOf(Record("a/Pod", "5", listOf(distance(HOUR, 2 * HOUR, 7000.0), Sample(Metric.STEP_CADENCE, HOUR, HOUR, 0, 160.0)))))
+        val both = store.workout("a", session)
+        assertEquals("another device of the app only adds what is missing", listOf(9000.0) to listOf(160.0), both.readings(Metric.DISTANCE).map { it.value } to both.readings(Metric.STEP_CADENCE).map { it.value })
     }
 
     @Test
@@ -353,6 +422,8 @@ class StoreTest {
     fun `progress is kept per path`() {
         assertNull(store.progress("STEPS"))
         val progress = Progress("token", 5, true, null)
+        store.save("STEPS", progress.copy(again = true))
+        assertEquals(true, store.progress("STEPS")?.again)
         store.save("STEPS", progress.copy(token = null, error = "x"))
         store.save("STEPS", progress)
         assertEquals(progress, store.progress("STEPS"))
@@ -377,7 +448,7 @@ class StoreTest {
         store.put(listOf(weight("a", 1), beats("b", 0..9)))
         send()
         store.put(listOf(weight("a", 1), beats("b", 0..9)))
-        store.gone(listOf("a"))
+        gone(listOf("a"))
         assertEquals(emptyList<String>(), send())
     }
 

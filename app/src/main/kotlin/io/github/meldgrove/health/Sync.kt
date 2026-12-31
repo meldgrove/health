@@ -12,6 +12,7 @@ import androidx.core.content.edit
 import io.github.meldgrove.health.core.Box
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.Mailbox
+import io.github.meldgrove.health.core.Order
 import io.github.meldgrove.health.core.packageText
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -47,7 +48,7 @@ class Sync(private val context: Context, private val store: Store) {
     /** Starts from nothing, so the new place gets everything. */
     fun turnOn(mailbox: Mailbox) {
         saved.edit(commit = true) {
-            for (name in listOf("sent", "fetched", "error", "format")) remove(name)
+            for (name in listOf("sent", "fetched", "error", "format", "settings")) remove(name)
             putString("mailbox", mailbox.address)
             putString("key", mailbox.key)
         }
@@ -56,12 +57,12 @@ class Sync(private val context: Context, private val store: Store) {
 
     /** What was sent stays where it is. */
     fun turnOff() {
-        saved.edit(commit = true) { for (name in listOf("mailbox", "key", "sent", "fetched", "error")) remove(name) }
+        saved.edit(commit = true) { for (name in listOf("mailbox", "key", "sent", "fetched", "error", "settings")) remove(name) }
         SyncJob.schedule(context, false)
     }
 
     /** Sends until nothing is left. What fails stays on the list for the next time. */
-    fun send(highestHeartRate: Int, onProgress: () -> Unit) {
+    fun send(highestHeartRate: Int, order: Order, onProgress: () -> Unit) {
         val mailbox = mailbox?.takeIf { networkAllowed } ?: return
         val box = Box(mailbox.key)
         // A new mailbox, or an update has replaced the format and the server could not read what was on its way.
@@ -69,15 +70,20 @@ class Sync(private val context: Context, private val store: Store) {
             store.sendAll()
             saved.edit(commit = true) { putInt("format", Box.FORMAT) }
         }
+        // The same package without its number and sheets. A change of the order alone has to arrive too.
+        val settings = packageText(0, highestHeartRate, order, emptyList())
         val error = try {
             var fetched = call(mailbox, box, "status", null)
             while (true) {
                 val sheets = store.waiting(PACKAGE)
-                if (sheets.isEmpty()) break
-                fetched = call(mailbox, box, "packages", box.seal(packageText(nextNumber(), highestHeartRate, sheets.map { it.sheet.json() })))
-                // Turned off or moved to another mailbox while sending.
+                if (sheets.isEmpty() && saved.getString("settings", null) == settings) break
+                val sealed = box.seal(packageText(nextNumber(), highestHeartRate, order, sheets.map { it.sheet.json() }))
+                // Turned off or moved to another mailbox meanwhile: nothing more goes to this one.
+                if (this.mailbox != mailbox) return
+                fetched = call(mailbox, box, "packages", sealed)
                 if (this.mailbox != mailbox) return
                 store.sent(sheets)
+                saved.edit { putString("settings", settings) }
                 onProgress()
             }
             saved.edit { putLong("sent", System.currentTimeMillis()); putLong("fetched", fetched ?: 0) }

@@ -1,7 +1,7 @@
 // The copy on the server: every sheet as the phone last sent it.
 import { renameSync, rmSync, statSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
-import { bestSource, CHOSEN_SPORTS, decodeStages, HOUR, nights, TYPED } from "./public/numbers.mjs"
+import { bestSource, CHOSEN_SPORTS, decodeStages, heartRateSource, HOUR, inOrder, nights, TYPED } from "./public/numbers.mjs"
 
 // Every type the phone sends: vectors/types.json. A package with any other is refused as a whole.
 export const SAMPLES = [
@@ -65,7 +65,7 @@ export class Store {
    * not understand.
    */
   apply(text) {
-    const { version, number, highestHeartRate, sheets } = JSON.parse(text)
+    const { version, number, highestHeartRate, order, sheets } = JSON.parse(text)
     if (version !== 1 || !isTime(number) || !Array.isArray(sheets)) throw new Error("This package is from a newer version of the app.")
     const newer = this.db.prepare("SELECT 1 FROM sheet WHERE type = ? AND source = ? AND day = ? AND number >= ?")
     const mark = this.db.prepare("INSERT OR REPLACE INTO sheet VALUES (?, ?, ?, ?)")
@@ -89,6 +89,8 @@ export class Store {
       if (number > (this.meta("number") ?? 0)) {
         this.setMeta("number", number)
         if (isTime(highestHeartRate)) this.setMeta("highest", highestHeartRate)
+        // Older versions of the app send none.
+        if (order) this.setMeta("order", JSON.stringify(order))
       }
       this.db.exec("COMMIT")
     } catch (e) {
@@ -97,14 +99,21 @@ export class Store {
     }
   }
 
+  /** Decides between sources in the order the phone has for a type. */
+  order(type) {
+    const list = JSON.parse(this.meta("order") ?? "{}")[type]
+    return inOrder(Array.isArray(list) ? list : [])
+  }
+
   /** One value per day, from the best source: [day, value, source]. Steps added up, HRV averaged, otherwise the last value. */
   days(type) {
     const value = type === "steps" ? "sum(value)" : type === "hrv" ? "avg(value)" : "value"
     // HRV is measured at night: what comes after 18:00 belongs to the next day.
     const shift = type === "hrv" ? 6 * HOUR / 1000 : 0
     const rows = this.db.prepare(`SELECT (start / 1000 + offset_s + ${shift}) / 86400 AS on_day, source, ${value} AS value, max(start) FROM sample WHERE type = ? GROUP BY on_day, source`).all(type)
+    const by = this.order(type)
     return [...Map.groupBy(rows, (r) => r.on_day)].map(([day, same]) => {
-      const best = bestSource(same.map((r) => r.source))
+      const best = bestSource(same.map((r) => r.source), by)
       return [day, same.find((r) => r.source === best).value, best]
     }).sort((a, b) => a[0] - b[0])
   }
@@ -119,13 +128,23 @@ export class Store {
     return new Map(this.db.prepare("SELECT start, value FROM sample WHERE type = 'sport' AND source = ?").all(TYPED).map((r) => [r.start, CHOSEN_SPORTS[r.value]]))
   }
 
-  nights() { return nights(this.sessions("sleep")) }
+  nights() { return nights(this.sessions("sleep"), this.order("sleep")) }
 
-  /** Heart rate in a stretch of time, from the app that recorded the activity or else the best source: [time, value]. */
-  heart(from, to, recorder) {
-    const rows = this.db.prepare("SELECT source, start, value FROM sample WHERE type = 'heart_rate' AND start >= ? AND start < ? ORDER BY start")
-      .all(from, to)
-    const best = rows.some((r) => r.source === recorder) ? recorder : bestSource(new Set(rows.map((r) => r.source)))
-    return rows.filter((r) => r.source === best).map((r) => [r.start, r.value])
+  /** Heart rate in a stretch of time by source: Map of source to [time, value]. */
+  heartRates(from, to) {
+    const rows = this.db.prepare("SELECT source, start, value FROM sample WHERE type = 'heart_rate' AND start >= ? AND start < ? ORDER BY start").all(from, to)
+    return new Map([...Map.groupBy(rows, (r) => r.source)].map(([source, own]) => [source, own.map((r) => [r.start, r.value])]))
+  }
+
+  /** The same from the best source. */
+  heart(from, to) {
+    const all = this.heartRates(from, to)
+    return all.get(bestSource(all.keys(), this.order("heart_rate"))) ?? []
+  }
+
+  /** What an activity shows, and where it comes from. */
+  heartDuring({ source, start, end }) {
+    const all = this.heartRates(start, end), best = heartRateSource(all, source)
+    return { heartSource: best ?? null, heart: all.get(best) ?? [] }
   }
 }

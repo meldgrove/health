@@ -75,6 +75,14 @@ class VectorsTest {
         val today = LocalDate.ofEpochDay(usual.number("today"))
         check("numbers.json", file, buildJsonObject {
             put("sources", obj("given" to sources, "sorted" to JsonArray(sources.sortedBy { rank(it.jsonPrimitive.content) })))
+            put("orders", JsonArray(file["orders"]!!.jsonArray.map { it.jsonObject }.map {
+                val by = Order(mapOf("steps" to it.texts("list"))).of(Metric.STEPS)
+                JsonObject(it + ("sorted" to JsonArray(it.texts("given").sortedWith(by).map(::JsonPrimitive))))
+            }))
+            put("heartRateSources", JsonArray(file["heartRateSources"]!!.jsonArray.map { it.jsonObject }.map {
+                val readings = it["times"]!!.jsonObject.mapValues { (_, times) -> times.jsonArray.map { time -> time.jsonPrimitive.long.let { at -> Sample(Metric.HEART_RATE, at, at, 0, 100.0) } } }
+                JsonObject(it + ("expected" to JsonPrimitive(heartRateSource(readings, it.text("recorder")))))
+            }))
             put("nights", obj("sessions" to sessions, "expected" to JsonArray(nights.values.sortedBy { it.day }.map {
                 obj(
                     "day" to JsonPrimitive(it.day.toEpochDay()), "source" to JsonPrimitive(it.source), "start" to JsonPrimitive(it.start), "end" to JsonPrimitive(it.end),
@@ -109,6 +117,7 @@ class VectorsTest {
     }
 
     private fun JsonObject.text(name: String) = this[name]!!.jsonPrimitive.content
+    private fun JsonObject.texts(name: String) = this[name]!!.jsonArray.map { it.jsonPrimitive.content }
     private fun JsonObject.number(name: String) = this[name]!!.jsonPrimitive.long
 
     private companion object {

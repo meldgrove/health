@@ -5,16 +5,151 @@
    "io.github.meldgrove.health",
    "nodomain.freeyourgadget.gadgetbridge",
    "a.app",
-   "com.health.openscale"
+   "com.health.openscale",
+   "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
+   "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+   "a.app//manual"
   ],
   "sorted": [
    "io.github.meldgrove.health",
    "com.health.openscale",
    "nodomain.freeyourgadget.gadgetbridge",
+   "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap",
+   "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
    "a.app",
+   "a.app//manual",
    "b.app"
   ]
  },
+ "orders": [
+  {
+   "list": [
+    "nodomain.freeyourgadget.gadgetbridge/B",
+    "com.health.openscale"
+   ],
+   "given": [
+    "nodomain.freeyourgadget.gadgetbridge/A",
+    "com.health.openscale",
+    "nodomain.freeyourgadget.gadgetbridge/B",
+    "io.github.meldgrove.health",
+    "a.app"
+   ],
+   "sorted": [
+    "io.github.meldgrove.health",
+    "nodomain.freeyourgadget.gadgetbridge/B",
+    "com.health.openscale",
+    "nodomain.freeyourgadget.gadgetbridge/A",
+    "a.app"
+   ]
+  }
+ ],
+ "heartRateSources": [
+  {
+   "recorder": "a.app/Rower",
+   "times": {
+    "nodomain.freeyourgadget.gadgetbridge/Band": [
+     0,
+     60000,
+     120000,
+     180000,
+     240000,
+     300000,
+     360000,
+     420000,
+     480000,
+     540000
+    ],
+    "a.app/Polar H10/strap": [
+     0,
+     60000,
+     120000,
+     180000,
+     240000,
+     300000
+    ]
+   },
+   "expected": "a.app/Polar H10/strap"
+  },
+  {
+   "recorder": "a.app/Rower",
+   "times": {
+    "nodomain.freeyourgadget.gadgetbridge/Band": [
+     0,
+     60000,
+     120000,
+     180000,
+     240000,
+     300000,
+     360000,
+     420000,
+     480000,
+     540000
+    ],
+    "a.app/Polar H10/strap": [
+     0,
+     1000,
+     2000,
+     3000
+    ]
+   },
+   "expected": "nodomain.freeyourgadget.gadgetbridge/Band"
+  },
+  {
+   "recorder": "a.app/Rower",
+   "times": {
+    "nodomain.freeyourgadget.gadgetbridge/Band": [
+     0,
+     60000,
+     120000,
+     180000,
+     240000
+    ],
+    "b.app": [
+     0,
+     15000,
+     30000,
+     45000,
+     60000,
+     75000,
+     90000,
+     105000,
+     120000,
+     135000,
+     150000,
+     165000,
+     180000,
+     195000,
+     210000,
+     225000,
+     240000,
+     255000,
+     270000,
+     285000
+    ]
+   },
+   "expected": "b.app"
+  },
+  {
+   "recorder": "b.app",
+   "times": {
+    "nodomain.freeyourgadget.gadgetbridge/Band": [
+     0,
+     60000,
+     120000,
+     180000,
+     240000
+    ],
+    "b.app": [
+     0,
+     60000,
+     120000,
+     180000,
+     240000
+    ]
+   },
+   "expected": "b.app"
+  }
+ ],
  "nights": {
   "sessions": [
    {

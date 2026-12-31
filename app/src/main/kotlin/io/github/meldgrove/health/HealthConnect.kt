@@ -15,6 +15,7 @@ import android.health.connect.datatypes.ActiveCaloriesBurnedRecord
 import android.health.connect.datatypes.BloodPressureRecord
 import android.health.connect.datatypes.BodyFatRecord
 import android.health.connect.datatypes.CyclingPedalingCadenceRecord
+import android.health.connect.datatypes.Device
 import android.health.connect.datatypes.DistanceRecord
 import android.health.connect.datatypes.ElevationGainedRecord
 import android.health.connect.datatypes.ExerciseSessionRecord
@@ -22,6 +23,7 @@ import android.health.connect.datatypes.HeartRateRecord
 import android.health.connect.datatypes.HeartRateVariabilityRmssdRecord
 import android.health.connect.datatypes.InstantRecord
 import android.health.connect.datatypes.IntervalRecord
+import android.health.connect.datatypes.Metadata
 import android.health.connect.datatypes.MindfulnessSessionRecord
 import android.health.connect.datatypes.OxygenSaturationRecord
 import android.health.connect.datatypes.PowerRecord
@@ -45,6 +47,7 @@ import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
 import io.github.meldgrove.health.core.Stage
 import io.github.meldgrove.health.core.StageKind
+import io.github.meldgrove.health.core.sourceOf
 import java.time.Instant
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -69,16 +72,21 @@ class HealthConnect(private val context: Context, private val store: Store) {
             try {
                 // Earlier versions knew no or only a few kinds of activity and stored the others without a name.
                 val incomplete = type == Type.ACTIVITY && store.progress(ALL_SPORTS) == null
-                val next = if (before?.token == null) readAll(manager, type) else readChanges(manager, type, before.token).also {
-                    // After the changes, because only they tell what was deleted.
-                    if (incomplete || (history && !before.history)) readRecords(manager, type)
+                val next = when {
+                    before?.token == null -> readAll(manager, type)
+                    // Before the changes: only once each record is under its device is it clear which ones a deleted one overlaps.
+                    before.again -> readAll(manager, type).let { token -> readChanges(manager, type, before.token) ?: token }
+                    else -> readChanges(manager, type, before.token)?.also {
+                        // After the changes, because only they tell what was deleted.
+                        if (incomplete || (history && !before.history)) readRecords(manager, type)
+                    } ?: readAll(manager, type)
                 }
                 store.save(type.name, Progress(next, System.currentTimeMillis(), history, null))
                 if (incomplete) store.save(ALL_SPORTS, Progress(null, System.currentTimeMillis(), history, null))
             } catch (e: HealthConnectException) {
-                store.save(type.name, Progress(before?.token, System.currentTimeMillis(), before?.history ?: false, reason(e)))
+                store.save(type.name, Progress(before?.token, System.currentTimeMillis(), before?.history ?: false, reason(e), before?.again ?: false))
             } catch (e: SecurityException) {
-                store.save(type.name, Progress(before?.token, System.currentTimeMillis(), before?.history ?: false, e.message))
+                store.save(type.name, Progress(before?.token, System.currentTimeMillis(), before?.history ?: false, e.message, before?.again ?: false))
             }
             onChange()
         }
@@ -92,22 +100,27 @@ class HealthConnect(private val context: Context, private val store: Store) {
         return token
     }
 
-    private suspend fun readChanges(manager: HealthConnectManager, type: Type, from: String): String {
+    /** Null if [from] is too old: a token is only valid for 30 days. */
+    private suspend fun readChanges(manager: HealthConnectManager, type: Type, from: String): String? {
         var token = from
+        val deleted = mutableListOf<String>()
         do {
             val request = ChangeLogsRequest.Builder(token).setPageSize(type.pageSize).build()
             val changes = try {
                 await<ChangeLogsResponse> { manager.getChangeLogs(request, executor, it) }
             } catch (e: HealthConnectException) {
-                // A token is only valid for 30 days.
-                if (e.errorCode == HealthConnectException.ERROR_INVALID_ARGUMENT) return readAll(manager, type)
+                if (e.errorCode == HealthConnectException.ERROR_INVALID_ARGUMENT) return null
                 throw e
             }
             // Deletions first: a record deleted and written again under its id is in both lists.
-            store.gone(changes.deletedLogs.map { it.deletedRecordId })
+            val ids = changes.deletedLogs.map { it.deletedRecordId }
+            store.gone(ids)
+            deleted += ids
             store.put(changes.upsertedRecords.mapNotNull(::convert))
             token = changes.nextChangesToken
         } while (changes.hasMorePages())
+        // After the last page, because one of two that overlap may be deleted on a later one.
+        store.corrected(deleted)
         return token
     }
 
@@ -181,7 +194,11 @@ class HealthConnect(private val context: Context, private val store: Store) {
         const val BACKGROUND = HealthPermissions.READ_HEALTH_DATA_IN_BACKGROUND
 
         fun convert(record: PlatformRecord): Record? {
-            val source = record.metadata.dataOrigin.packageName ?: return null
+            val device = record.metadata.device
+            val source = sourceOf(
+                record.metadata.dataOrigin.packageName ?: return null, device.manufacturer, device.model,
+                device.type == Device.DEVICE_TYPE_CHEST_STRAP, record.metadata.recordingMethod == Metadata.RECORDING_METHOD_MANUAL_ENTRY,
+            )
             val samples = when (record) {
                 is StepsRecord -> listOf(record.whole(Metric.STEPS, record.count.toDouble()))
                 is HeartRateRecord -> record.samples.map { one(Metric.HEART_RATE, it.time, record.startZoneOffset.totalSeconds, it.beatsPerMinute.toDouble()) }

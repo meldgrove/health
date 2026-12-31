@@ -17,6 +17,7 @@ import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Night
+import io.github.meldgrove.health.core.Order
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
@@ -27,6 +28,7 @@ import io.github.meldgrove.health.core.Usual
 import io.github.meldgrove.health.core.Zones
 import io.github.meldgrove.health.core.againstUsual
 import io.github.meldgrove.health.core.dayOf
+import io.github.meldgrove.health.core.heartRateSource
 import io.github.meldgrove.health.core.nightValues
 import io.github.meldgrove.health.core.pickSource
 import io.github.meldgrove.health.core.timePerDay
@@ -58,6 +60,7 @@ class Snapshot(
     /** Heart rate from [chartFrom] until now. */
     val chartFrom: Long,
     val heartRate: List<Sample>,
+    val order: Order,
 ) {
     val values: Map<Measure, Map<LocalDate, Double>> = days.mapValues { (_, all) -> all.mapValues { it.value.value } }
     val empty = nights.isEmpty() && activities.isEmpty() && heartRate.isEmpty() && arrived.isEmpty()
@@ -76,8 +79,8 @@ class Snapshot(
     val pulse = heartRate.lastOrNull()?.takeIf { dayOf(it.start, it.offset) == today }
 }
 
-/** [chosen]: what the person says it was, instead of its source. */
-class Activity(val source: String, val session: Session, val heartRate: List<Sample>, val chosen: Sport?) {
+/** [heartRateSource]: null without heart rate. [chosen]: what the person says it was, instead of its source. */
+class Activity(val source: String, val session: Session, val heartRate: List<Sample>, val heartRateSource: String?, val chosen: Sport?) {
     val name get() = chosen?.title ?: session.title
 }
 
@@ -180,7 +183,7 @@ class HealthApp : Application() {
                 }
                 reading = false
                 changes.value++
-                withContext(Dispatchers.IO) { sync.send(zones.highest) { changes.value++ } }
+                withContext(Dispatchers.IO) { sync.send(zones.highest, order()) { changes.value++ } }
             } finally {
                 reading = false
                 changes.value++
@@ -209,13 +212,17 @@ class HealthApp : Application() {
         }
     }
 
+    /** Which source counts, for every type. */
+    private fun order() = store.order(LocalDate.now().minusDays(Order.DAYS - 1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli())
+
     /** [heartRateDays]: so many days get their average heart rate. */
     private fun load(heartRateDays: Long): Snapshot {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now()
         fun daysAgo(days: Long) = today.minusDays(days).atStartOfDay(zone).toInstant().toEpochMilli()
         val since = daysAgo(ALL)
-        val nights = Night.of(store.sessions(SessionType.SLEEP, since))
+        val order = order()
+        val nights = Night.of(store.sessions(SessionType.SLEEP, since), order.of(SessionType.SLEEP))
         val sessions = store.sessions(SessionType.ACTIVITY, since)
         val chosen = store.chosen()
         val asleep = nightValues(nights)
@@ -231,9 +238,10 @@ class HealthApp : Application() {
                     Measure.BLOOD_PRESSURE -> emptyList()
                     else -> store.days(measure.metric!!, since)
                 },
+                measure.metric?.let(order::of) ?: order.of(if (measure == Measure.MINDFULNESS) SessionType.MINDFULNESS else SessionType.ACTIVITY),
             )
         }
-        val bloodPressure = BloodPressure.pick(store.bloodPressure(since))
+        val bloodPressure = BloodPressure.pick(store.bloodPressure(since), order.of(Metric.SYSTOLIC))
         val arrived = Measure.entries.filterTo(mutableSetOf()) { days.getValue(it).isNotEmpty() || it.metric?.let(store::delivered)?.isNotEmpty() == true }
         if (bloodPressure.isNotEmpty()) arrived += Measure.BLOOD_PRESSURE
         // From 22:00 the evening before, or earlier for an early night.
@@ -241,10 +249,16 @@ class HealthApp : Application() {
         val from = minOf(evening, nights[today]?.start ?: evening)
         return Snapshot(
             today, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone),
-            sessions.take(ACTIVITIES).map { (source, it) -> Activity(source, it, store.heartRate(it.start, it.end, source), chosen[it.start]) }, sessions.size > ACTIVITIES,
+            sessions.take(ACTIVITIES).map { (source, it) -> activity(source, it, chosen[it.start]) }, sessions.size > ACTIVITIES,
             // One source per day, so an app that has stopped does not hide today's values of another.
-            from, store.heartRate(from, daysAgo(0)) + store.heartRate(daysAgo(0), System.currentTimeMillis()),
+            from, order.of(Metric.HEART_RATE).let { by -> store.heartRate(from, daysAgo(0), by) + store.heartRate(daysAgo(0), System.currentTimeMillis(), by) }, order,
         )
+    }
+
+    private fun activity(source: String, session: Session, chosen: Sport?): Activity {
+        val readings = store.heartRates(session.start, session.end)
+        val best = heartRateSource(readings, source)
+        return Activity(source, session, readings[best].orEmpty(), best, chosen)
     }
 
     private fun steps(days: Map<LocalDate, DayValue>, today: LocalDate, zone: ZoneId): StepTimes? {

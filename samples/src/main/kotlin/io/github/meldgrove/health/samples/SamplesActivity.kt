@@ -10,6 +10,7 @@ import android.health.connect.datatypes.BloodPressureRecord
 import android.health.connect.datatypes.BloodPressureRecord.BloodPressureMeasurementLocation
 import android.health.connect.datatypes.BloodPressureRecord.BodyPosition
 import android.health.connect.datatypes.BodyFatRecord
+import android.health.connect.datatypes.Device
 import android.health.connect.datatypes.DistanceRecord
 import android.health.connect.datatypes.ElevationGainedRecord
 import android.health.connect.datatypes.ExerciseSessionRecord
@@ -107,7 +108,10 @@ class SamplesActivity : Activity() {
         val random = if (kind == "usual") Middle else Random(day.toEpochDay())
         val midnight = day.atStartOfDay(ZoneId.systemDefault()).toInstant()
         fun at(minutes: Int): Instant = midnight + Duration.ofMinutes(minutes.toLong())
-        fun meta(type: String, at: Instant) = Metadata.Builder().setClientRecordId("sample-$type-${at.epochSecond}").build()
+        fun meta(type: String, at: Instant, device: Device? = STRAP, manual: Boolean = false) = Metadata.Builder().setClientRecordId("sample-$type-${at.epochSecond}").apply {
+            if (device != null) setDevice(device)
+            if (manual) setRecordingMethod(Metadata.RECORDING_METHOD_MANUAL_ENTRY)
+        }.build()
 
         val now = Instant.now()
         val rows = day.until(LocalDate.now(), ChronoUnit.DAYS) % 3 == 0L
@@ -181,12 +185,12 @@ class SamplesActivity : Activity() {
                 MindfulnessSessionRecord.Builder(meta("mindful", at(480)), at(480), at(492), MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_MEDITATION).build()
             }
             if (rows) addPast(at(762)) {
-                ExerciseSessionRecord.Builder(meta("rowing", at(730)), at(730), at(762), ExerciseSessionType.EXERCISE_SESSION_TYPE_ROWING_MACHINE).build()
+                ExerciseSessionRecord.Builder(meta("rowing", at(730), ROWER), at(730), at(762), ExerciseSessionType.EXERCISE_SESSION_TYPE_ROWING_MACHINE).build()
             }
-            if (rows) addPast(at(762)) { DistanceRecord.Builder(meta("rowed", at(730)), at(730), at(762), Length.fromMeters(7000.0 + random.nextInt(500))).build() }
-            if (rows) addPast(at(762)) { ActiveCaloriesBurnedRecord.Builder(meta("active", at(730)), at(730), at(762), Energy.fromCalories(355_000.0)).build() }
+            if (rows) addPast(at(762)) { DistanceRecord.Builder(meta("rowed", at(730), ROWER), at(730), at(762), Length.fromMeters(7000.0 + random.nextInt(500))).build() }
+            if (rows) addPast(at(762)) { ActiveCaloriesBurnedRecord.Builder(meta("active", at(730), ROWER), at(730), at(762), Energy.fromCalories(355_000.0)).build() }
             if (rows) addPast(at(762)) {
-                PowerRecord.Builder(meta("power", at(730)), at(730), at(762), (0 until 32 * 60 step 5).map {
+                PowerRecord.Builder(meta("power", at(730), ROWER), at(730), at(762), (0 until 32 * 60 step 5).map {
                     PowerRecord.PowerRecordSample(Power.fromWatts(150 + 15 * sin(it / 90.0) + random.nextInt(12)), at(730) + Duration.ofSeconds(it.toLong()))
                 }).build()
             }
@@ -205,9 +209,10 @@ class SamplesActivity : Activity() {
                 addPast(at(1030)) { ExerciseSessionRecord.Builder(meta("unknown", at(1000)), at(1000), at(1030), ExerciseSessionType.EXERCISE_SESSION_TYPE_OTHER_WORKOUT).setTitle("Unknown activity").build() }
                 addPast(at(1030)) { DistanceRecord.Builder(meta("went", at(1000)), at(1000), at(1030), Length.fromMeters(5000.0)).build() }
             }
-            // A run on some evenings, named in another language as Gadgetbridge does.
+            // A run on some evenings, named in another language as Gadgetbridge does. One is a manual entry, the next names no device.
+            val typed = day.toEpochDay() % 2 == 0L
             if (runs) addPast(at(1115)) {
-                ExerciseSessionRecord.Builder(meta("run", at(1080)), at(1080), at(1115), ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING).setTitle("Laufen").build()
+                ExerciseSessionRecord.Builder(meta("run", at(1080), null, typed), at(1080), at(1115), ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING).setTitle("Laufen").build()
             }
             if (runs) addPast(at(1115)) {
                 DistanceRecord.Builder(meta("ran", at(1080)), at(1080), at(1115), Length.fromMeters(6120.0)).build()
@@ -238,6 +243,9 @@ class SamplesActivity : Activity() {
     }
 
     private companion object {
+        val STRAP: Device = Device.Builder().setManufacturer("Amazfit").setModel("Helio Strap").setType(Device.DEVICE_TYPE_FITNESS_BAND).build()
+        val ROWER: Device = Device.Builder().setManufacturer("Concept2").setModel("PM5").build()
+
         val TYPES = listOf(
             SleepSessionRecord::class.java, HeartRateVariabilityRmssdRecord::class.java, RestingHeartRateRecord::class.java, HeartRateRecord::class.java,
             StepsRecord::class.java, WeightRecord::class.java, BodyFatRecord::class.java, ExerciseSessionRecord::class.java,
