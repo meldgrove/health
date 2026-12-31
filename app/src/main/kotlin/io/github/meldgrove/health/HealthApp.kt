@@ -198,7 +198,7 @@ class HealthApp : Application() {
         val from = minOf(evening, nights[today]?.start ?: evening)
         return Snapshot(
             today, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone),
-            sessions.take(ACTIVITIES).map { (source, it) -> Activity(source, it, store.heartRate(it.start, it.end)) }, sessions.size > ACTIVITIES,
+            sessions.take(ACTIVITIES).map { (source, it) -> Activity(source, it, store.heartRate(it.start, it.end, source)) }, sessions.size > ACTIVITIES,
             // One source per day, so an app that has stopped does not hide today's values of another.
             from, store.heartRate(from, daysAgo(0)) + store.heartRate(daysAgo(0), System.currentTimeMillis()),
         )

@@ -53,7 +53,8 @@ A SQLite database in the app's private storage. The code is
 ## Which source is shown
 
 One source per type and day: openScale first, then Gadgetbridge, then the others
-by name.
+by name. An activity is the exception: its heart rate comes from the app that recorded
+it, if that app has any.
 
 ## Reading
 

@@ -94,6 +94,15 @@ test("sources stay side by side, and the better one is shown", () => {
   assert.deepEqual(store.days("steps"), [[0, 200, "nodomain.freeyourgadget.gadgetbridge"]])
 })
 
+test("an activity shows the heart rate of the app that recorded it", () => {
+  const store = newStore()
+  const beats = (source, ...rows) => ({ type: "heart_rate", source, day: 0, rows })
+  send(store, 1, beats("a.band", [1000, 1000, 0, 100]), beats("b.strap", [1000, 1000, 0, 150], [2000, 2000, 0, 151]))
+  assert.deepEqual(store.heart(0, 9999), [[1000, 100]])
+  assert.deepEqual(store.heart(0, 9999, "b.strap"), [[1000, 150], [2000, 151]])
+  assert.deepEqual(store.heart(0, 9999, "without.heart.rate"), [[1000, 100]])
+})
+
 test("HRV after 18:00 belongs to the next day, on the clock of the phone", () => {
   const store = newStore()
   const H = 3_600_000

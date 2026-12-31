@@ -115,11 +115,11 @@ export class Store {
 
   nights() { return nights(this.sessions("sleep")) }
 
-  /** Heart rate in a stretch of time, from the best source: [time, value]. */
-  heart(from, to) {
+  /** Heart rate in a stretch of time, from the app that recorded the activity or else the best source: [time, value]. */
+  heart(from, to, recorder) {
     const rows = this.db.prepare("SELECT source, start, value FROM sample WHERE type = 'heart_rate' AND start >= ? AND start < ? ORDER BY start")
       .all(from, to)
-    const best = bestSource(new Set(rows.map((r) => r.source)))
+    const best = rows.some((r) => r.source === recorder) ? recorder : bestSource(new Set(rows.map((r) => r.source)))
     return rows.filter((r) => r.source === best).map((r) => [r.start, r.value])
   }
 }

@@ -3,11 +3,11 @@ package io.github.meldgrove.health.core
 /**
  * Splits readings where values are missing, so a chart shows a gap instead of
  * a line across it. Devices measure every minute or every half hour, so the
- * usual distance decides what a gap is.
+ * usual distance decides what a gap is, but nothing shorter than [shortest].
  */
-fun runs(readings: List<Sample>): List<List<Sample>> {
+fun runs(readings: List<Sample>, shortest: Long = 20 * MINUTE): List<List<Sample>> {
     if (readings.isEmpty()) return emptyList()
-    val gap = maxOf(20 * MINUTE, 3 * (usualDistance(readings) ?: 0))
+    val gap = maxOf(shortest, 3 * (usualDistance(readings) ?: 0))
     val runs = mutableListOf(mutableListOf(readings.first()))
     readings.zipWithNext { a, b -> if (b.start - a.start > gap) runs += mutableListOf(b) else runs.last() += b }
     return runs

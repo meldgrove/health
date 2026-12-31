@@ -16,6 +16,13 @@ class RunsTest {
     }
 
     @Test
+    fun `a rest splits a line with a short gap`() {
+        val row = at(0, 1, 2, 6, 7)
+        assertEquals(1, runs(row).size)
+        assertEquals(listOf(3, 2), runs(row, shortest = MINUTE).map { it.size })
+    }
+
+    @Test
     fun `a device that measures twice an hour has no gaps`() = assertEquals(1, runs(at(0, 30, 60, 90)).size)
 
     @Test
