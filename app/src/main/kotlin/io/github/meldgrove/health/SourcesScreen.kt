@@ -49,7 +49,7 @@ class Offer(val mailbox: Mailbox)
 /** Where the data comes from, what is allowed, and what went wrong. */
 @Composable
 fun SourcesScreen(
-    app: HealthApp, sourceName: (String) -> String, onAllowHealthConnect: () -> Unit, onAllowOpenScale: () -> Unit, onAllowBackground: () -> Unit,
+    app: HealthApp, sourceName: (String) -> String, onAllowHealthConnect: () -> Unit, onAllowOpenScale: () -> Unit, onAllowNetwork: () -> Unit, onAllowBackground: () -> Unit,
     offered: Offer?, pasteProblem: String?, onPaste: () -> Unit, onAnswer: (Boolean) -> Unit, onBack: () -> Unit,
 ) = Screen(offered) {
     val change by app.changes.collectAsState()
@@ -142,6 +142,7 @@ fun SourcesScreen(
                 Modifier.padding(top = 4.dp),
             )
             Soft(if (sync.fetchedAt == null) "Your server has not fetched anything yet." else "Your server last looked ${moment(sync.fetchedAt)}.")
+            if (!app.sync.networkAllowed) Button("Allow network", Modifier.padding(top = 12.dp), onClick = onAllowNetwork)
             if (!app.healthConnect.allowed(HealthConnect.BACKGROUND)) {
                 Soft("The app reads Health Connect only while it is open. Allow the background to send new data every hour.", Modifier.padding(top = 8.dp))
                 Button("Allow in the background", Modifier.padding(top = 12.dp), onClick = onAllowBackground)

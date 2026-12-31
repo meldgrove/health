@@ -1,5 +1,6 @@
 package io.github.meldgrove.health
 
+import android.Manifest
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -146,9 +147,16 @@ class MainActivity : ComponentActivity() {
                 app, ::sourceName,
                 onAllowHealthConnect = { ask(HealthConnect.Type.entries.map { it.permission } + HealthConnect.HISTORY) },
                 onAllowOpenScale = { ask(listOf(OpenScale.PERMISSION)) },
+                onAllowNetwork = { ask(listOf(Manifest.permission.INTERNET)) },
                 onAllowBackground = { ask(listOf(HealthConnect.BACKGROUND)) },
                 offered = offered, pasteProblem = pasteProblem, onPaste = ::paste,
-                onAnswer = { yes -> offered?.takeIf { yes }?.let { app.turnSyncOn(it.mailbox) }; offered = null },
+                onAnswer = { yes ->
+                    offered?.takeIf { yes }?.let {
+                        app.turnSyncOn(it.mailbox)
+                        if (!app.sync.networkAllowed) ask(listOf(Manifest.permission.INTERNET))
+                    }
+                    offered = null
+                },
                 onBack = ::leave,
             ) else if (data != null) states.SaveableStateProvider("$tab$path") {
                 val measure = Measure.entries.find { it.name == page }

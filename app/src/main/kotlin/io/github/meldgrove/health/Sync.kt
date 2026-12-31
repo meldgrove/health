@@ -1,11 +1,13 @@
 package io.github.meldgrove.health
 
+import android.Manifest
 import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.core.content.edit
 import io.github.meldgrove.health.core.Box
 import io.github.meldgrove.health.core.HOUR
@@ -35,7 +37,10 @@ class Sync(private val context: Context, private val store: Store) {
         get() = saved.getString("mailbox", null)?.let { Mailbox(it, saved.getString("key", null)!!) }
 
     val state: SyncState?
-        get() = mailbox?.let { SyncState(it.host, time("sent"), time("fetched"), saved.getString("error", null)) }
+        get() = mailbox?.let { SyncState(it.host, time("sent"), time("fetched"), if (networkAllowed) saved.getString("error", null) else NO_NETWORK) }
+
+    /** Always true on most phones. GrapheneOS lets the person decide, and an update that asks for it first starts without it. */
+    val networkAllowed get() = context.checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
 
     private fun time(name: String) = saved.getLong(name, 0).takeIf { it > 0 }
 
@@ -58,7 +63,7 @@ class Sync(private val context: Context, private val store: Store) {
 
     /** Sends until nothing is left. What fails stays on the list for the next time. */
     fun send(highestHeartRate: Int, onProgress: () -> Unit) {
-        val mailbox = mailbox ?: return
+        val mailbox = mailbox?.takeIf { networkAllowed } ?: return
         val box = Box(mailbox.key)
         val error = try {
             var fetched = call(mailbox, box, "status", null)
@@ -119,6 +124,8 @@ class Sync(private val context: Context, private val store: Store) {
     }
 
     private companion object {
+        const val NO_NETWORK = "Nothing is sent, because this app may not use the network."
+
         /** Characters before compression; about a month of data. */
         const val PACKAGE = 2_000_000
     }
