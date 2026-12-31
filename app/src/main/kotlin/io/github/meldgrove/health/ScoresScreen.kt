@@ -12,9 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -83,9 +83,11 @@ private fun Dial(data: Snapshot, measure: Measure, name: String, size: Dp, modif
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // The arc is open below, so the square ends there.
-        Box(Modifier.size(size, size * if (large) .9f else 1f), Alignment.TopCenter) {
-            Arc(value, usual, palette.of(measure), Modifier.requiredSize(size).align(Alignment.TopCenter), if (large) 20.dp else 14.dp)
-            Column(Modifier.requiredSize(size).align(Alignment.TopCenter), Arrangement.Center, Alignment.CenterHorizontally) {
+        Box(Modifier.size(size, size * if (large) .9f else 1f)) {
+            // What is too high goes over the end below. Centered, the dot would be cut off at the top.
+            val whole = Modifier.wrapContentSize(Alignment.TopCenter, unbounded = true).size(size)
+            Arc(value, usual, palette.of(measure), whole, if (large) 20.dp else 14.dp)
+            Column(whole, Arrangement.Center, Alignment.CenterHorizontally) {
                 Label(value?.let(::number) ?: "–", if (large) 76 else 38, weight = FontWeight.SemiBold, color = if (value == null) palette.soft else palette.ink)
                 if (large) {
                     Label(name, 17, weight = FontWeight.SemiBold)
