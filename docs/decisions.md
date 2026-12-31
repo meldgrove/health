@@ -92,8 +92,9 @@
   arrive. Apple Health knows more, such as pickleball. If the source gives an activity a
   title, that is shown instead. Indoors and outdoors have their own names where
   Health Connect tells them apart, but count the same way.
-- **The kind of strength training can be chosen in the app,** because sources only know
-  strength training and weightlifting. The choice is stored as a value of this app beside
+- **The type of an activity can be chosen where its source does not know it:** any type if it
+  gives none, as Gadgetbridge does for "Unknown activity", and the kind of strength
+  training, because sources only know that and weightlifting. The choice is stored as a value of this app beside
   what the source says, so it can be taken back and reading again does not change it.
 - **Heart rate zones** start at 60, 70, 80 and 90 percent of the highest heart
   rate, which is 190 until it is changed.

@@ -200,6 +200,11 @@ class SamplesActivity : Activity() {
             if (day.toEpochDay() % 5 == 3L) addPast(at(1050)) {
                 ExerciseSessionRecord.Builder(meta("strength", at(1000)), at(1000), at(1050), ExerciseSessionType.EXERCISE_SESSION_TYPE_STRENGTH_TRAINING).setTitle("Krafttraining").build()
             }
+            // As Gadgetbridge writes what it does not know.
+            if (day.toEpochDay() % 5 == 1L) {
+                addPast(at(1030)) { ExerciseSessionRecord.Builder(meta("unknown", at(1000)), at(1000), at(1030), ExerciseSessionType.EXERCISE_SESSION_TYPE_OTHER_WORKOUT).setTitle("Unknown activity").build() }
+                addPast(at(1030)) { DistanceRecord.Builder(meta("went", at(1000)), at(1000), at(1030), Length.fromMeters(5000.0)).build() }
+            }
             // A run on some evenings, named in another language as Gadgetbridge does.
             if (runs) addPast(at(1115)) {
                 ExerciseSessionRecord.Builder(meta("run", at(1080)), at(1080), at(1115), ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING).setTitle("Laufen").build()

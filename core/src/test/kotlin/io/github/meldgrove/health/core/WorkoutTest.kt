@@ -53,6 +53,24 @@ class WorkoutTest {
     }
 
     @Test
+    fun `the person can say what the source does not know`() {
+        assertEquals(Sport.OF_STRENGTH, Sport.choices(Sport.WEIGHTLIFTING))
+        assertEquals(emptyList<Sport>(), Sport.choices(Sport.RUNNING))
+        val all = Sport.choices(Sport.OTHER)
+        assertEquals(Sport.OF_STRENGTH + Sport.AMERICAN_FOOTBALL, all.take(6))
+        assertEquals(Sport.entries.toSet() - Sport.OTHER - Sport.SWIMMING, all.toSet())
+    }
+
+    @Test
+    fun `an activity counts as what the person chose`() {
+        val unknown = mapOf(Metric.SPORT to listOf(sport(Sport.OTHER)), Metric.DISTANCE to listOf(sample(Metric.DISTANCE, 0, 30, 6000.0)))
+        assertEquals("12.0 km/h", Workout(session, unknown).facts.last().value)
+        val run = Workout(session, unknown, Sport.RUNNING)
+        assertEquals(Workout.Fact("Average pace", "5:00 /km"), run.facts.last())
+        assertEquals(Sport.OTHER, run.own)
+    }
+
+    @Test
     fun `the stored numbers stay the same`() {
         assertEquals(Sport.entries.size, Sport.entries.map { it.id }.toSet().size)
         assertEquals(

@@ -277,7 +277,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     ) { BloodPressure(getString(0), getLong(1), getInt(2), getDouble(3), getDouble(4)) }
 
     /** Only from the [source] of the activity: another device may have counted something else. */
-    fun workout(source: String, session: Session): Workout = Workout(
+    fun workout(source: String, session: Session, chosen: Sport? = null): Workout = Workout(
         session,
         readableDatabase.rows(
             "SELECT type, start, end, offset_s, value FROM sample $FROM_SOURCE " +
@@ -285,6 +285,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             session.start, session.end, session.end, source,
         ) { Metric.entries.first { it.id == getInt(0) }.let { it to Sample(it, getLong(1), getLong(2), getInt(3), getDouble(4)) } }
             .groupBy({ it.first }, { it.second }),
+        chosen,
     )
 
     /** Every record of steps since a time, with its source. */
