@@ -2,11 +2,13 @@
  "sources": {
   "given": [
    "b.app",
+   "io.github.meldgrove.health",
    "nodomain.freeyourgadget.gadgetbridge",
    "a.app",
    "com.health.openscale"
   ],
   "sorted": [
+   "io.github.meldgrove.health",
    "com.health.openscale",
    "nodomain.freeyourgadget.gadgetbridge",
    "a.app",
@@ -824,6 +826,57 @@
     9590.107143,
     10171.142857,
     10702.3
+   ]
+  },
+  {
+   "period": "month",
+   "running": false,
+   "enough": 1,
+   "values": [
+    [
+     19930,
+     83.5
+    ],
+    [
+     19960,
+     82.0
+    ],
+    [
+     19990,
+     81.5
+    ]
+   ],
+   "average": 81.5,
+   "change": -0.5,
+   "points": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    81.5,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
    ]
   }
  ],

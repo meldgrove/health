@@ -4,10 +4,12 @@ export const MINUTE = 60_000
 export const HOUR = 60 * MINUTE
 export const DAY = 24 * HOUR
 
+/** What the person typed into the app. */
+export const TYPED = "io.github.meldgrove.health"
 const OPEN_SCALE = "com.health.openscale"
 const GADGETBRIDGE = "nodomain.freeyourgadget.gadgetbridge"
 
-export const rank = (source) => source.startsWith(OPEN_SCALE) ? "0" : source === GADGETBRIDGE ? "1" : `2${source}`
+export const rank = (source) => source === TYPED ? "0" : source.startsWith(OPEN_SCALE) ? "1" : source === GADGETBRIDGE ? "2" : `3${source}`
 const byRank = (a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0)
 export const bestSource = (sources) => [...sources].sort(byRank)[0]
 
@@ -68,8 +70,11 @@ export const PERIODS = {
   year: { title: "1 year", days: 364, step: 7, before: "year before" }
 }
 
-/** running: a sum that still grows, such as steps. Today is then shown but not averaged. */
-export function trend(values, period, today, running = false) {
+/**
+ * running: a sum that still grows, such as steps. Today is then shown but not averaged.
+ * enough: compared only when the period before has so many values.
+ */
+export function trend(values, period, today, running = false, enough = Math.trunc(period.days / 4)) {
   const whole = running ? new Map([...values].filter(([day]) => day !== today)) : values
   const average = (from, to, of = whole) => {
     let sum = 0, count = 0
@@ -85,7 +90,7 @@ export function trend(values, period, today, running = false) {
   const start = points[0].from
   const now = average(start, today)
   const old = start - period.days
-  const before = [...values.keys()].filter((day) => day >= old && day < start).length >= Math.trunc(period.days / 4) ? average(old, start - 1) : null
+  const before = [...values.keys()].filter((day) => day >= old && day < start).length >= enough ? average(old, start - 1) : null
   return { points, average: now, change: now !== null && before !== null ? now - before : null }
 }
 

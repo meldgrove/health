@@ -7,7 +7,7 @@ import { bestSource, decodeStages, HOUR, nights } from "./public/numbers.mjs"
 export const SAMPLES = [
   "steps", "heart_rate", "resting_heart_rate", "hrv", "weight", "body_fat", "muscle", "hrv_sdnn", "respiratory_rate", "skin_temperature",
   "oxygen_saturation", "vo2_max", "systolic", "diastolic", "distance", "speed", "power", "cycling_cadence", "step_cadence",
-  "elevation_gained", "active_calories", "total_calories", "sport"
+  "elevation_gained", "active_calories", "total_calories", "sport", "waist", "chest", "hips", "right_upper_arm", "left_upper_arm", "right_thigh", "left_thigh"
 ]
 export const SESSIONS = ["sleep", "activity", "mindfulness"]
 

@@ -32,6 +32,7 @@ enum class Sign(val path: String) {
     SHOE("M4 17v-3l6-1l3-7l3 1.5l-.5 4L21 14v3z"),
     BOAT("M3 14h18c-1 3-3.600 5-9 5s-8-2-9-5zM6 4l9 10M4.500 5.500l3-3"),
     SCALE("M8 4h8a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4zM8.500 10a5 5 0 0 1 7 0L12 13z"),
+    TAPE("M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4"),
     DROP("M12 4s6 6.200 6 10.200A6 6 0 0 1 6 14.200C6 10.200 12 4 12 4z"),
     ARM("M5 9v6M8 7v10M16 7v10M19 9v6M8 12h8"),
     BREATH("M3 9h10a2.500 2.500 0 1 0-2.500-2.500M3 13h15a2.500 2.500 0 1 1-2.500 2.500M3 17h7"),
@@ -67,6 +68,7 @@ val Measure.sign
         Measure.STEPS -> Sign.SHOE
         Measure.ACTIVITIES -> Sign.BOAT
         Measure.WEIGHT -> Sign.SCALE
+        Measure.WAIST, Measure.CHEST, Measure.HIPS, Measure.RIGHT_UPPER_ARM, Measure.LEFT_UPPER_ARM, Measure.RIGHT_THIGH, Measure.LEFT_THIGH -> Sign.TAPE
         Measure.BODY_FAT -> Sign.DROP
         Measure.MUSCLE -> Sign.ARM
     }

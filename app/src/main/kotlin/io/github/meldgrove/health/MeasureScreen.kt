@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -35,6 +36,8 @@ import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Period
+import io.github.meldgrove.health.core.Site
+import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.Usual
 import io.github.meldgrove.health.core.usualByTime
 import java.time.LocalDate
@@ -49,7 +52,7 @@ private const val MORE = 10
 @Composable
 fun MeasureScreen(
     measure: Measure, data: Snapshot, app: HealthApp, period: Period, sourceName: (String) -> String,
-    onPeriod: (Period) -> Unit, onSwitch: (Measure) -> Unit, onBack: () -> Unit,
+    onPeriod: (Period) -> Unit, onSwitch: (Measure) -> Unit, onType: (LocalDate, Site?) -> Unit, onBack: () -> Unit,
 ) = Screen {
     PageTitle(measure.title, data.today.format(LONG_DAY), onBack)
     Siblings(measure, data.shown(measure.group.measures), onSwitch)
@@ -67,7 +70,7 @@ fun MeasureScreen(
             Readings(data, sourceName) { app.delete { delete(it) } }
             return@Screen
         }
-        else -> ValueToday(measure, data, app)
+        else -> ValueToday(measure, data, app) { onType(data.today, Site.of(measure)) }
     }
     explanation(measure)?.let { Note(it) }
     if (measure == Measure.STEPS && data.steps != null) Card {
@@ -78,8 +81,8 @@ fun MeasureScreen(
     }
     PeriodBar(period, onPeriod)
     TrendCard(data, measure, period)
-    if (period != Period.MONTH) YearCard(data.values.getValue(measure), measure, data.today)
-    if (measure.group == Group.BODY) Measurements(data, app.store, sourceName) { app.delete { delete(it) } }
+    if (period != Period.MONTH && !measure.tape) YearCard(data.values.getValue(measure), measure, data.today)
+    if (measure.group == Group.BODY) Measurements(measure, data, app.store, sourceName, { onType(it, null) }) { app.delete { delete(it) } }
     data.days.getValue(measure).maxByOrNull { it.key }?.let { Note("From ${sourceName(it.value.source)}.") }
 }
 
@@ -106,9 +109,13 @@ private fun Siblings(measure: Measure, all: List<Measure>, onSwitch: (Measure) -
 }
 
 @Composable
-private fun ValueToday(measure: Measure, data: Snapshot, app: HealthApp) = Card {
+private fun ValueToday(measure: Measure, data: Snapshot, app: HealthApp, onType: () -> Unit) = Card {
     val value = data.check.value(measure)
-    if (value == null) {
+    val last = data.check.last(measure)
+    if (value == null && measure.lasting && last != null) {
+        Value(measure.text(last.second), size = 46)
+        Soft("on ${last.first.format(DAY_MONTH)}")
+    } else if (value == null) {
         Missing()
         Soft(data.last(measure))
     } else {
@@ -118,7 +125,10 @@ private fun ValueToday(measure: Measure, data: Snapshot, app: HealthApp) = Card 
         data.check.usual(measure)?.let { Meter(measure, value, it, Modifier.padding(top = 14.dp, bottom = 4.dp)) }
         Soft(data.usually(measure))
     }
-    Box(Modifier.padding(top = 12.dp)) { PinButton(measure, app.tiles, app::arrange) }
+    FlowRow(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+        PinButton(measure, app.tiles, app::arrange)
+        if (Site.of(measure) != null) Box(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onType)) { Chip("Add a value", false) }
+    }
 }
 
 @Composable
@@ -221,39 +231,51 @@ private fun Readings(data: Snapshot, sourceName: (String) -> String, onDelete: (
     }
 }
 
-private val BODY = Group.BODY.measures
+/** What stands side by side in a table, with short names for its columns. */
+private val TABLES = listOf(
+    listOf(Measure.WEIGHT to "Weight, kg", Measure.BODY_FAT to "Fat, %", Measure.MUSCLE to "Muscle, %"),
+    listOf(Measure.WAIST to "Waist, cm", Measure.CHEST to "Chest, cm", Measure.HIPS to "Hips, cm"),
+    listOf(Measure.RIGHT_UPPER_ARM to "Right, cm", Measure.LEFT_UPPER_ARM to "Left, cm"),
+    listOf(Measure.RIGHT_THIGH to "Right, cm", Measure.LEFT_THIGH to "Left, cm"),
+)
 
 @Composable
-private fun Measurements(data: Snapshot, store: Store, sourceName: (String) -> String, onDelete: (Measurement) -> Unit) {
-    val values = BODY.map(data.values::getValue)
-    val days = values.flatMap { it.keys }.distinct().sortedDescending()
+private fun Measurements(measure: Measure, data: Snapshot, store: Store, sourceName: (String) -> String, onType: (LocalDate) -> Unit, onDelete: (Measurement) -> Unit) {
+    val columns = TABLES.first { table -> table.any { it.first == measure } }.filter { (it, _) -> data.values.getValue(it).isNotEmpty() }
+    val days = columns.flatMap { (it, _) -> data.values.getValue(it).keys }.distinct().sortedDescending()
     var shown by rememberSaveable { mutableIntStateOf(MORE) }
     var open by remember(data) { mutableStateOf<LocalDate?>(null) }
     if (days.isNotEmpty()) Card {
         Heading("Measurements")
-        Soft("Tap a day to delete a measurement.")
-        Cells("Day", listOf("Weight, kg", "Fat, %", "Muscle, %"), header = true)
+        Soft("Tap a day to change or delete a measurement.")
+        Cells("Day", columns.map { it.second }, header = true)
         for (day in days.take(shown)) {
             Hairline()
-            Cells(name(day, data.today), BODY.zip(values).map { (measure, all) -> all[day]?.let(measure::short) ?: "none" }) { open = day }
+            Cells(name(day, data.today), columns.map { (it, _) -> data.values.getValue(it)[day]?.let(it::short) ?: "none" }) { open = day }
         }
         if (days.size > shown) Button("Show more", Modifier.padding(top = 8.dp)) { shown += MORE }
     }
-    open?.let { day -> DayQuestion(day, data, store, sourceName, { open = null }) { open = null; onDelete(it) } }
+    open?.let { day -> DayQuestion(day, data, store, sourceName, { open = null }, { open = null; onType(day) }) { open = null; onDelete(it) } }
 }
 
-/** Lists what was measured on one [day], because it can be more than the table shows. */
+/** Lists what was measured on one [day], because it can be more than the table shows. What was typed is changed where it was typed. */
 @Composable
-private fun DayQuestion(day: LocalDate, data: Snapshot, store: Store, sourceName: (String) -> String, onCancel: () -> Unit, onDelete: (Measurement) -> Unit) {
+private fun DayQuestion(day: LocalDate, data: Snapshot, store: Store, sourceName: (String) -> String, onCancel: () -> Unit, onType: () -> Unit, onDelete: (Measurement) -> Unit) {
     val found by produceState<List<Measurement>?>(null, day, data) { value = withContext(Dispatchers.IO) { store.measurements(day) } }
-    val measurements = found ?: return
-    Question("Delete a measurement?", onCancel) {
-        for (it in measurements) {
-            Label("${name(day, data.today)}, ${clock(it.time, it.offset)}: " + BODY.mapNotNull { measure -> it.values[measure.metric]?.let { "${measure.inText} ${measure.text(it)}" } }.joinToString(), 16)
+    val (typed, read) = (found ?: return).partition { it.source == TYPED }
+    fun values(all: List<Measurement>) = Group.BODY.measures.mapNotNull { measure -> all.firstNotNullOfOrNull { it.values[measure.metric] }?.let { "${measure.inText} ${measure.text(it)}" } }.joinToString().replaceFirstChar(Char::uppercase)
+    Question("Measured on ${day.format(DAY_MONTH)}", onCancel) {
+        if (typed.isNotEmpty()) {
+            Label(values(typed), 16)
+            Soft("From ${sourceName(TYPED)}.")
+            Button("Change or delete", onClick = onType)
+        }
+        for (it in read) {
+            Label("${clock(it.time, it.offset)}: ${values(listOf(it))}", 16)
             Soft("From ${sourceName(it.source)}.")
             Button("Delete") { onDelete(it) }
         }
-        Soft(STAYS_AWAY)
+        if (read.isNotEmpty()) Soft(STAYS_AWAY)
     }
 }
 
@@ -261,7 +283,7 @@ private fun name(day: LocalDate, today: LocalDate) = if (day == today) "Today" e
 
 @Composable
 private fun Cells(first: String, rest: List<String>, header: Boolean = false, onClick: (() -> Unit)? = null) = Row(
-    Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(onClickLabel = "Delete a measurement", onClick = onClick).heightIn(min = 48.dp)).padding(vertical = 9.dp),
+    Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(onClickLabel = "Open", onClick = onClick).heightIn(min = 48.dp)).padding(vertical = 9.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
     val size = if (header) 13 else 15

@@ -7,6 +7,21 @@
 - **Weight, body fat and muscle come straight from openScale.** Health Connect has
   no field for muscle in percent. openScale gives its values as JSON in the
   column `values_json`; its older columns come back empty.
+- **Weight and body measurements can be typed in.** A tape shows small changes better
+  than the body fat most scales work out from weight, height and age. So waist is
+  a main value and body fat and muscle are not: they stay under "All data".
+- **One typed value per type and day.** Typing again replaces it, an empty field deletes
+  it. So correcting needs no page of its own.
+- **Left and right are separate types,** never averaged. One side is asked for at
+  first, the right one, as in the NHANES manual.
+- **The places to measure** are those of the NHANES (2005) and NIHR Southampton
+  manuals, except for the waist: the navel is easier to find again than the middle
+  between two bones.
+- **Today reminds of a measurement only if it was made before.** No notifications,
+  because they need a permission.
+- **The body changes slowly,** so its newest value is shown with its date when there is
+  none today, and its lines go on over days without a value. For what is measured
+  with a tape, one value in the period before is enough to compare with.
 - **An encrypted copy, off until it is turned on.** The app sends to a mailbox that
   cannot read anything, and the person's own server fetches from there. So the
   server needs no open port and may be off for a while.
@@ -29,8 +44,8 @@
 - **No scores.** The screens compare a value with the person's own usual range:
   the 15th to 85th percentile of the last 60 days without today, from 7 values
   on.
-- **Today names only what differs.** It checks the seven main values: sleep,
-  resting heart rate, HRV, steps, weight, body fat and muscle. The rest is on the
+- **Today names only what differs.** It checks the six main values: sleep,
+  resting heart rate, HRV, steps, weight and waist. The rest is on the
   tiles and under "All data".
 - **Steps are compared with the same time of day,** or every morning would look
   like a day with too few. The time is that of the last reading, not of the clock,

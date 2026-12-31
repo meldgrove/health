@@ -45,6 +45,9 @@ A SQLite database in the app's private storage. The code is
 - **openScale** has one measurement per person and time. The time is the id here,
   because openScale's own numbers start again when it is reset. If somebody changes
   the time of a measurement there, the old one stays and can be deleted here.
+- **Typed values** have the source `io.github.meldgrove.health` and one record per type and
+  day, named after both. A day in the past gets its noon. Deleting one leaves nothing
+  behind, because nothing could bring it back.
 - **Another person in openScale:** the measurements until then are put aside as the
   source `com.health.openscale#<number> <name>`, which no screen shows. They come back
   when that person is chosen again. Somebody with the same name as before, or
@@ -52,9 +55,9 @@ A SQLite database in the app's private storage. The code is
 
 ## Which source is shown
 
-One source per type and day: openScale first, then Gadgetbridge, then the others
-by name. An activity is the exception: its heart rate comes from the app that recorded
-it, if that app has any.
+One source per type and day: what was typed first, then openScale, then
+Gadgetbridge, then the others by name. An activity is the exception: its heart rate
+comes from the app that recorded it, if that app has any.
 
 ## Reading
 

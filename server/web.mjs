@@ -14,7 +14,9 @@ const HEADERS = {
 }
 const ACTIVITIES = 100
 /** What the page shows per day. The other types are only stored. */
-const SHOWN = ["steps", "resting_heart_rate", "hrv", "weight", "body_fat", "muscle"]
+const SHOWN = [
+  "steps", "resting_heart_rate", "hrv", "weight", "waist", "chest", "hips", "right_upper_arm", "left_upper_arm", "right_thigh", "left_thigh", "body_fat", "muscle"
+]
 
 /** Everything the page shows, except the heart rate of single days. */
 function summary(store, status) {

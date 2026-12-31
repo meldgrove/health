@@ -1,5 +1,5 @@
 import { chart, el, scale } from "./charts.mjs"
-import { DAY, HOUR, MINUTE, PERIODS, bestSource, dayOf, runs, total, trend, usual } from "./numbers.mjs"
+import { DAY, HOUR, MINUTE, PERIODS, TYPED, bestSource, dayOf, runs, total, trend, usual } from "./numbers.mjs"
 
 const number = (value, digits = 0) => value.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits })
 const time = (millis) => {
@@ -11,18 +11,23 @@ const shortTime = (millis) => {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`
 }
 const plain = (unit, digits) => ({ text: (v) => number(v, digits) + unit, short: (v) => number(v, digits), change: (v) => number(v, digits) })
+// lasting: hardly changes from day to day, so the newest value still tells something. tape: measured once a week or less.
+// optional: left out until its first value. scale: only estimated by most scales, so not among the tiles.
+const tape = (title) => ({ title, color: "--body", lasting: true, tape: true, optional: true, ...plain(" cm", 1) })
 const MEASURES = {
   sleep: { title: "Sleep", color: "--sleep", text: time, short: shortTime, change: time },
   hrv: { title: "HRV (RMSSD)", color: "--heart", ...plain(" ms", 0) },
   resting_heart_rate: { title: "Resting heart rate", color: "--heart", ...plain(" bpm", 0) },
   steps: { title: "Steps", color: "--steps", running: true, ...plain("", 0), short: (v) => (v >= 1000 ? `${number(v / 1000, 1)}k` : number(v)) },
-  weight: { title: "Weight", color: "--body", ...plain(" kg", 1) },
-  body_fat: { title: "Body fat", color: "--body", ...plain(" %", 1) },
-  muscle: { title: "Muscle", color: "--body", ...plain(" %", 1) }
+  weight: { title: "Weight", color: "--body", lasting: true, ...plain(" kg", 1) },
+  waist: tape("Waist"), chest: tape("Chest"), hips: tape("Hips"),
+  right_upper_arm: tape("Right upper arm"), left_upper_arm: tape("Left upper arm"), right_thigh: tape("Right thigh"), left_thigh: tape("Left thigh"),
+  body_fat: { title: "Body fat", color: "--body", lasting: true, optional: true, scale: true, ...plain(" %", 1) },
+  muscle: { title: "Muscle", color: "--body", lasting: true, optional: true, scale: true, ...plain(" %", 1) }
 }
 const STAGES = { A: ["Awake", "--awake"], R: ["REM", "--rem"], L: ["Light", "--light"], D: ["Deep", "--deep"], S: ["Asleep", "--sleep"] }
 const LANES = ["A", "R", "L", "D"]
-const SOURCES = { "nodomain.freeyourgadget.gadgetbridge": "Gadgetbridge", "com.health.openscale": "openScale" }
+const SOURCES = { "nodomain.freeyourgadget.gadgetbridge": "Gadgetbridge", "com.health.openscale": "openScale", [TYPED]: "your own entries" }
 
 const color = (name) => `var(${name})`
 const sourceName = (source) => SOURCES[source] || source
@@ -38,6 +43,8 @@ const today = () => dayOf(Date.now(), here(Date.now()))
 const range = (measure, u) => [...new Set([measure.short(u.low), measure.short(u.high)])].join(" to ")
 
 let data
+/** What has values, or should have. */
+const shown = () => Object.keys(MEASURES).filter((name) => !MEASURES[name].optional || data.values[name].size)
 let period = "month"
 let shownNight = null
 let shownActivity = 0
@@ -79,6 +86,8 @@ function meter(measure, v, u) {
 function tile(name) {
   const measure = MEASURES[name], values = data.values[name], now = values.get(today()), u = usual(values, today())
   const last = Math.max(...values.keys())
+  if (now === undefined && measure.lasting && values.size) return el("section", { class: "card tile" },
+    el("div", {}, el("h3", { class: "soft" }, dot(measure.color), measure.title), value(measure.text(values.get(last)))), el("div", { class: "soft" }, `on ${day(last)}`))
   return el("section", { class: "card tile" },
     el("div", {}, el("h3", { class: "soft" }, dot(measure.color), measure.title),
       now === undefined ? el("p", { class: "none" }, "No value today") : value(measure.text(now), { after: measure.running ? " so far" : "" })),
@@ -124,7 +133,7 @@ function heartToday() {
 // ---- trends ------------------------------------------------------------------
 
 function trendCard(name) {
-  const measure = MEASURES[name], p = PERIODS[period], t = trend(data.values[name], p, today(), measure.running)
+  const measure = MEASURES[name], p = PERIODS[period], t = trend(data.values[name], p, today(), measure.running, measure.tape ? 1 : undefined)
   const amount = t.change === null ? null : measure.change(Math.abs(t.change))
   const change = amount === null ? "" : amount === measure.change(0) ? `same as ${p.before}` : `${t.change > 0 ? "+" : "−"}${amount} vs. ${p.before}`
   const title = head(measure.title, change)
@@ -150,7 +159,8 @@ function trendCard(name) {
         let run = []
         t.points.forEach((q, i) => {
           if (q.value !== null) run.push([x(i), y(q.value)])
-          if ((q.value === null || i === t.points.length - 1) && run.length) { line(run, color(measure.color)); run = [] }
+          // What hardly changes is measured now and then, so its line goes on to the next value.
+          if ((q.value === null && !measure.lasting || i === t.points.length - 1) && run.length) { line(run, color(measure.color)); run = [] }
         })
         const last = t.points.findLastIndex((q) => q.value !== null)
         add("circle", { cx: x(last), cy: y(t.points[last].value), r: 5, fill: color(measure.color), stroke: "var(--card)", "stroke-width": 2 })
@@ -163,7 +173,7 @@ function trendCard(name) {
 function trends() {
   const choose = el("div", { class: "switch", role: "group", "aria-label": "Period" }, Object.entries(PERIODS).map(([key, p]) =>
     el("button", { "aria-pressed": String(key === period), onclick: () => { period = key; replace("trends", trends()); document.querySelector("#trends [aria-pressed=true]").focus() } }, p.title)))
-  return el("div", { id: "trends" }, el("div", { class: "bar" }, el("h2", {}, "Trends"), choose), el("div", { class: "grid" }, Object.keys(MEASURES).map(trendCard)))
+  return el("div", { id: "trends" }, el("div", { class: "bar" }, el("h2", {}, "Trends"), choose), el("div", { class: "grid" }, shown().map(trendCard)))
 }
 
 // ---- sleep -------------------------------------------------------------------
@@ -315,8 +325,8 @@ function table() {
   const days = Array.from({ length: 60 }, (_, i) => today() - i)
   const sources = [...new Set(Object.values(data.days).flat().map(([, , s]) => s))].sort((a, b) => (bestSource([a, b]) === a ? -1 : 1)).map(sourceName)
   return el("details", { class: "card", style: "margin-top:2.25rem" }, el("summary", {}, "The last 60 days as a table"), el("div", { class: "scroll" }, el("table", {},
-    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Day"), Object.values(MEASURES).map((m) => el("th", { scope: "col" }, m.title)))),
-    el("tbody", {}, days.map((d) => el("tr", {}, el("td", {}, day(d, "week")), Object.keys(MEASURES).map((name) => {
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Day"), shown().map((name) => el("th", { scope: "col" }, MEASURES[name].title)))),
+    el("tbody", {}, days.map((d) => el("tr", {}, el("td", {}, day(d, "week")), shown().map((name) => {
       const v = data.values[name].get(d)
       return v === undefined ? el("td", { class: "soft" }, "none") : el("td", {}, MEASURES[name].text(v))
     })))))), sources.length > 0 && el("p", { class: "soft" }, `From ${sources.join(", ")}.`))
@@ -365,7 +375,7 @@ async function load() {
   if (!next.nights.length && !next.activities.length && Object.values(next.days).every((all) => !all.length)) {
     return main.replaceChildren(card(el("p", {}, "No data yet. Connect the phone with the link from ", el("code", {}, "node health.mjs link"), ".")))
   }
-  main.replaceChildren(heartToday(), el("div", { class: "grid", style: "margin-top:.9rem" }, Object.keys(MEASURES).map(tile)),
+  main.replaceChildren(heartToday(), el("div", { class: "grid", style: "margin-top:.9rem" }, shown().filter((name) => !MEASURES[name].scale).map(tile)),
     el("p", { class: "soft", style: "margin:.75rem .25rem 0" }, "Dot: today. Darker bar: your usual range over the last 60 days."), trends(), sleep(), activities(), table())
 }
 

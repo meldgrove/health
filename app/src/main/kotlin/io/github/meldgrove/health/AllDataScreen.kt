@@ -88,7 +88,7 @@ fun AllDataScreen(data: Snapshot, onSources: () -> Unit, onOpen: (Measure) -> Un
 
 @Composable
 private fun Line(data: Snapshot, measure: Measure, period: Period?, onOpen: () -> Unit) {
-    val trend = remember(data, period) { data.trend(measure, period ?: Period.MONTH).let { if (period == null) it.lastDays(14) else it } }
+    val trend = remember(data, period) { data.trend(measure, period ?: Period.MONTH).let { if (period == null && !measure.tape) it.lastDays(14) else it } }
     val value: String?
     val below: String
     if (period != null) {
@@ -112,6 +112,11 @@ private fun Line(data: Snapshot, measure: Measure, period: Period?, onOpen: () -
         measure == Measure.BLOOD_PRESSURE && data.pressure != null -> {
             value = data.pressure!!.text
             below = "at ${clock(data.pressure!!.time, data.pressure!!.offset)}"
+        }
+        measure.lasting && data.check.value(measure) == null && data.check.last(measure) != null -> {
+            val (day, last) = data.check.last(measure)!!
+            value = measure.text(last)
+            below = "on ${day.format(DAY_MONTH)}"
         }
         measure == Measure.HEART_RATE || data.check.value(measure) == null -> {
             value = null

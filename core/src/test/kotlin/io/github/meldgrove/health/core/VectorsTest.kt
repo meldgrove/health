@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -66,7 +67,8 @@ class VectorsTest {
             it.text("source") to Session(SessionType.SLEEP, start, it.number("end"), it.number("offset").toInt(), stages = decodeStages(it.text("stages"), start))
         })
         val usual = file["usual"]!!.jsonObject
-        val values = usual["values"]!!.jsonArray.associate { it.jsonArray.let { (day, value) -> LocalDate.ofEpochDay(day.jsonPrimitive.long) to value.jsonPrimitive.content.toDouble() } }
+        fun days(all: JsonArray) = all.associate { it.jsonArray.let { (day, value) -> LocalDate.ofEpochDay(day.jsonPrimitive.long) to value.jsonPrimitive.content.toDouble() } }
+        val values = days(usual["values"]!!.jsonArray)
         val today = LocalDate.ofEpochDay(usual.number("today"))
         check("numbers.json", file, buildJsonObject {
             put("sources", obj("given" to sources, "sorted" to JsonArray(sources.sortedBy { rank(it.jsonPrimitive.content) })))
@@ -79,8 +81,11 @@ class VectorsTest {
             put("usual", JsonObject(usual + ("expected" to Usual.of(values, today)!!.let { obj("low" to num(it.low), "high" to num(it.high), "min" to num(it.min), "max" to num(it.max)) })))
             put("trends", buildJsonArray {
                 for (it in file["trends"]!!.jsonArray.map { it.jsonObject }) {
-                    val trend = Trend.of(values, Period.valueOf(it.text("period").uppercase()), today, it["running"]!!.jsonPrimitive.boolean)
-                    add(obj("period" to it["period"]!!, "running" to it["running"]!!, "average" to num(trend.average), "change" to num(trend.change), "points" to JsonArray(trend.points.map { num(it.value) })))
+                    val period = Period.valueOf(it.text("period").uppercase())
+                    val trend = Trend.of(
+                        it["values"]?.jsonArray?.let(::days) ?: values, period, today, it["running"]!!.jsonPrimitive.boolean, it["enough"]?.jsonPrimitive?.int ?: (period.days / 4),
+                    )
+                    add(JsonObject(it + mapOf("average" to num(trend.average), "change" to num(trend.change), "points" to JsonArray(trend.points.map { num(it.value) }))))
                 }
             })
             put("zones", buildJsonArray {

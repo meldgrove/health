@@ -19,13 +19,15 @@ The pictures show invented data.
 | All data | Every value in four groups: sleep, heart, movement and body. For today, or as 4 weeks, 3 months or a year. |
 | A value | Tap it anywhere for its history, compared with the time before. Sleep also shows single nights, and activities their heart rate zones and what the source measured of distance, pace or speed, power, cadence, elevation and calories. |
 | Connections | Values side by side on the same days, and what they were like after an activity, a late or a short night. |
+| Add measurement | "+" on Today: type in your weight, waist, chest, hips, upper arm and thigh, one side or both. A drawing shows where the tape goes. You choose how often each value is asked for; Today reminds you of what is due. |
 | Sources | What the app may read, what has arrived from which app, the encrypted copy, and your highest heart rate for the zones. |
 
 Hold a finger on a chart to see single values. A missing value is shown as
 missing, never as 0. There are no scores and no advice.
 
 These appear once their first value has arrived: breathing rate, blood oxygen
-and skin temperature during sleep, VO₂ max, mindfulness and blood pressure.
+and skin temperature during sleep, VO₂ max, mindfulness, blood pressure, body
+fat, muscle and what you measure with a tape.
 Skin temperature is shown as the difference from your usual one, which takes a
 week of nights.
 
@@ -41,6 +43,7 @@ In English, with light and dark mode, large text and screen readers.
 | --- | --- |
 | Sleep, heart rate, HRV, resting heart rate, breathing rate, blood oxygen, skin temperature, VO₂ max, steps | Your watch or band > [Gadgetbridge](https://gadgetbridge.org) > Health Connect |
 | Weight, body fat, muscle | Bluetooth scale > [openScale](https://github.com/oliexdev/openScale) |
+| Weight, waist, chest, hips, upper arm, thigh | Typed into this app |
 | Activities, blood pressure, mindfulness | Any app that writes them to Health Connect |
 
 Health Connect is part of Android and passes health data between apps. Other
@@ -138,6 +141,9 @@ changes while it is read.
 - **Stored on the phone:** a copy of what it reads, in the app's private
   storage. It is left out of backups and deleted with the app. There is no
   export yet.
+- **Typed values exist only in this app.** With the encrypted copy they are also
+  on your server, but the way back to a phone is not built yet
+  ([#5](https://github.com/meldgrove/health/issues/5)).
 - **Kept until you delete it:** values stay when Gadgetbridge, openScale or
   Health Connect deletes them. You can delete a night, an activity, a
   measurement or a blood pressure reading in this app.

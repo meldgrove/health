@@ -67,14 +67,29 @@ enum class Measure(
     ACTIVITIES("Activities", Group.MOVEMENT, null, Kind.TIME, "", 0, "Less", "More"),
     MINDFULNESS("Mindfulness", Group.MOVEMENT, null, Kind.TIME, "", 0, "Less", "More", optional = true),
     WEIGHT("Weight", Group.BODY, Metric.WEIGHT, Kind.NUMBER, " kg", 1, "Lower", "Higher", true),
-    BODY_FAT("Body fat", Group.BODY, Metric.BODY_FAT, Kind.NUMBER, " %", 1, "Lower", "Higher", true),
-    MUSCLE("Muscle", Group.BODY, Metric.MUSCLE, Kind.NUMBER, " %", 1, "Lower", "Higher", true);
+    WAIST("Waist", Group.BODY, Metric.WAIST, Kind.NUMBER, " cm", 1, "Smaller", "Larger", true, true),
+    CHEST("Chest", Group.BODY, Metric.CHEST, Kind.NUMBER, " cm", 1, "Smaller", "Larger", optional = true),
+    HIPS("Hips", Group.BODY, Metric.HIPS, Kind.NUMBER, " cm", 1, "Smaller", "Larger", optional = true),
+    RIGHT_UPPER_ARM("Right upper arm", Group.BODY, Metric.RIGHT_UPPER_ARM, Kind.NUMBER, " cm", 1, "Smaller", "Larger", optional = true),
+    LEFT_UPPER_ARM("Left upper arm", Group.BODY, Metric.LEFT_UPPER_ARM, Kind.NUMBER, " cm", 1, "Smaller", "Larger", optional = true),
+    RIGHT_THIGH("Right thigh", Group.BODY, Metric.RIGHT_THIGH, Kind.NUMBER, " cm", 1, "Smaller", "Larger", optional = true),
+    LEFT_THIGH("Left thigh", Group.BODY, Metric.LEFT_THIGH, Kind.NUMBER, " cm", 1, "Smaller", "Larger", optional = true),
+
+    /** Most scales only estimate these two from weight, height and age, so they are not [main]. */
+    BODY_FAT("Body fat", Group.BODY, Metric.BODY_FAT, Kind.NUMBER, " %", 1, "Lower", "Higher", optional = true),
+    MUSCLE("Muscle", Group.BODY, Metric.MUSCLE, Kind.NUMBER, " %", 1, "Lower", "Higher", optional = true);
 
     /** Inside a sentence: "HRV", but "sleep". */
     val inText get() = if (title[1].isUpperCase()) title else title.replaceFirstChar(Char::lowercase)
 
     /** The time of what somebody does on some days. A day without it is no value. */
     val sessions get() = this == ACTIVITIES || this == MINDFULNESS
+
+    /** Hardly changes from one day to the next, so the newest value still tells something days later. */
+    val lasting get() = group == Group.BODY
+
+    /** Measured with a tape, about once a week or less. */
+    val tape get() = unit == " cm"
 
     /** Grows until midnight, so today is not over yet. */
     val running get() = this == STEPS || this == HEART_RATE || sessions
