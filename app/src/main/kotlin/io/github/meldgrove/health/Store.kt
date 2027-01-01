@@ -160,6 +160,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             val (state, version) = db.rows("SELECT state, version FROM record WHERE id = ?", id) { getInt(0) to getLong(1) }.single()
             if (state == DELETED || version > record.version) continue
             if (db.deletedRestored(record, source)) {
+                taken.remove(id)
                 db.forget(listOf(id))
                 continue
             }

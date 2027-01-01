@@ -174,7 +174,7 @@ export class Store {
       const back = by[type] === own && !(type in now)
       if (back) delete by[type]
       if (type in now && (now[type] !== told[type] || by[type] === own || (first && !by[type]))) by[type] = own
-      else if (by[type] || !(first ? back || order[type]?.length : !all[type]?.length)) continue
+      else if (by[type] || !(back || (first ? order[type]?.length : !all[type]?.length))) continue
       all[type] = order[type] ?? []
     }
     this.setMeta("order", JSON.stringify(all))
