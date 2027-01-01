@@ -19,8 +19,14 @@
   somebody may want to compare later.
 - **No and not answered stay apart.** Nothing is chosen beforehand; "No to the other" is a
   tap of its own and leaves out what would be a guess.
-- **The feeling comes before the values.** Today waits with them until the answer is saved or
+- **The morning comes before the values.** Today waits with them until its four answers are saved or
   skipped, once a day and not before 4:00. The other pages stay open.
+- **Three ratings: feeling, sleep and readiness.** Somebody can sleep well and still feel bad.
+  The general one comes first, so that the others do not change it.
+- **Everybody is asked whether something unusual disturbed the night,** every morning and before the
+  values. Asked only after bad nights, people would explain away just those. Such a night
+  keeps its values, scores and place in the charts, but counts on no side when two kinds of days
+  are compared. Not answered is not unusual.
 - **The journal has only questions of the app,** no own ones. The database and the server know
   a fixed list of types.
 - **Left and right are separate types,** never averaged. One side is asked for at
@@ -70,9 +76,9 @@
   because it depends on the person.
 - **Three scores from 1 to 100, without a unit.** They have to rest on what is measured well
   and on studies, and to fit how the person feels. The last one the app checks itself, with the
-  journal: from 90 mornings on it says whether score and feeling go together (rank
-  correlation of at least 0.3). The feeling is never part of a score. One that does
-  not hold up is changed or removed.
+  journal: from 90 mornings on it says whether the sleep score goes together with the rating of the
+  sleep, and the recovery with the readiness (rank correlation of at least 0.3). A rating is
+  never part of a score. One that does not hold up is changed or removed.
 - **Recovery is HRV and resting heart rate, half each,** as distances from the person's own middle
   of the last 60 nights, turned into a share of nights. HRV counts as a logarithm, because
   it grows in ratios. Sleep is not in it, or one bad night would count twice.
@@ -107,6 +113,13 @@
 - **Connections name no cause.** They put two groups of days next to each other,
   from 5 days in each group on. What is late or short is the person's own middle of
   the last 90 days, because a fixed time would fit few people.
+- **Journal and nights: rather miss something than show what is not there.** 30 questions and six
+  values make 180 comparisons, and one in twenty would look like something by chance. So a
+  difference shows only with 10 nights on each side, if it is clear for all comparisons together
+  (exact rank sum test, Holm, 5 percent), and if the older and the newer half of these nights
+  agree. It looks at 180 days.
+  Where a side begins is chosen by the answers alone, never by the nights. Only nights of one
+  source count. What was looked at and not found is named too, and no single night is explained.
 - **The tiles are kept on the phone** and are not part of the encrypted copy.
 - **"Not allowed", "nothing yet" and "failed" stay apart,** and a missing value is
   never shown as 0.

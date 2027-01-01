@@ -55,7 +55,7 @@ A SQLite database in the app's private storage. The code is
   day, named after both. A day in the past gets its noon. Deleting one leaves nothing
   behind, because nothing could bring it back.
 - **Answers in the journal** are typed values too. "No" is a 0, and what was not answered has no
-  row. The feeling is stored on its morning, everything else on the day it is about. What the
+  row. The three ratings and what disturbed the night are stored on their morning, everything else on the day it is about. What the
   numbers stand for is in [`Journal.kt`](../core/src/main/kotlin/io/github/meldgrove/health/core/Journal.kt).
 - **Another person in openScale:** the measurements until then are put aside as the
   source `com.health.openscale#<number> <name>`, which no screen shows. They come back

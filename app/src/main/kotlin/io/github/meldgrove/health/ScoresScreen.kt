@@ -40,7 +40,7 @@ import io.github.meldgrove.health.core.Agreement
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Measure
-import io.github.meldgrove.health.core.Metric
+import io.github.meldgrove.health.core.Rating
 import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.Recovery
 import io.github.meldgrove.health.core.SleepParts
@@ -285,15 +285,17 @@ private fun OfEffort(data: Snapshot, onSettings: () -> Unit, onActivities: () ->
 /** Whether the score is worth anything to this person. */
 @Composable
 private fun Felt(measure: Measure, data: Snapshot, app: HealthApp, onJournal: () -> Unit) {
-    val felt = app.answers[Metric.FEELING].orEmpty()
-    val agreement = remember(data, felt) { Agreement.of(data.values.getValue(measure), felt) }
+    val rating = if (measure == Measure.RECOVERY) Rating.READINESS else Rating.SLEEP
+    val rated = app.answers[rating.metric].orEmpty()
+    val agreement = remember(data, rated) { Agreement.of(data.values.getValue(measure), rated) }
+    val own = if (rating == Rating.READINESS) "how ready you felt" else "how well you slept"
     Card {
-        Heading("Does it fit how you feel?")
+        Heading("Does it fit your own rating?")
         Soft(
             when (agreement.fits) {
-                null -> "${agreement.mornings} of ${Agreement.ENOUGH} mornings with an answer in your journal. Before that, chance decides too much."
-                true -> "Yes. Over ${agreement.mornings} mornings you mostly felt better when the score was higher."
-                false -> "No. Over ${agreement.mornings} mornings the score hardly went along with how you felt. Trust your feeling more than this number."
+                null -> "${agreement.mornings} of ${Agreement.ENOUGH} mornings on which you said $own. Before that, chance decides too much."
+                true -> "Yes. Over ${agreement.mornings} mornings your own rating was mostly higher when the score was higher."
+                false -> "No. Over ${agreement.mornings} mornings the score hardly went along with $own. Trust your own rating more than this number."
             },
             Modifier.padding(top = 4.dp),
         )

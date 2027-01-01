@@ -47,7 +47,7 @@ enum class Metric(val id: Int, val title: String) {
     RIGHT_THIGH(29, "Right thigh"),
     LEFT_THIGH(30, "Left thigh"),
 
-    // Answers in the journal. What the numbers stand for: see [Question].
+    // Answers in the journal. What the numbers stand for: see [Rating], [Disturbance] and [Question].
     FEELING(31, "Feeling"),
     ALCOHOL(32, "Alcohol"),
     CAFFEINE(33, "Caffeine"),
@@ -79,6 +79,9 @@ enum class Metric(val id: Int, val title: String) {
     HEADACHE(59, "Headache"),
     PERIOD(60, "Period"),
     SEX(61, "Sex"),
+    SLEEP_RATING(62, "Sleep rating"),
+    READINESS(63, "Readiness"),
+    UNUSUAL_NIGHT(64, "Unusual night"),
 }
 
 /** Something with a beginning, an end and parts. */

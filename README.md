@@ -16,12 +16,12 @@ The pictures show invented data.
 | | |
 | --- | --- |
 | Today | Three scores from 1 to 100: recovery, sleep and effort. The wide part of each arc is your usual range, the dot is today. Below them what was measured during the night, and your tiles: choose, move and resize them with "Edit". |
-| A score | Tap it for what it is made of, its history, what it can't see, and after 90 mornings with the journal whether it fits how you feel. |
+| A score | Tap it for what it is made of, its history, what it can't see, and after 90 mornings with the journal whether it fits how you rated your sleep or your readiness. |
 | Data | Every value in five groups: scores, sleep, heart, movement and body. For today, or as 4 weeks, 3 months or a year. |
 | A value | Tap it anywhere for its history, compared with the time before. Sleep also shows single nights, and activities their heart rate zones and what the source measured of distance, pace or speed, power, cadence, elevation and calories. If the source does not know the type of an activity, you can choose it, and for strength training the kind, such as powerlifting. |
-| Insights | Values side by side on the same days, and what they were like after an activity, a late or a short night. |
+| Insights | Values side by side on the same days, and what they were like after an activity, a late or a short night. With the journal also what goes along with your answers, such as alcohol, but only if chance alone would hardly make the difference. |
 | Add measurement | "+" below: type in your weight, waist, chest, hips, upper arm and thigh, one side or both. A drawing shows where the tape goes. You choose how often each value is asked for; Today reminds you of what is due. |
-| Journal | Off until you start it. Each morning it asks how you feel, from 1 to 10, and what the day before was like, such as alcohol, the last caffeine or stress. You choose from 30 questions. Until you save or skip, Today does not show your values, so that they don't change your answer. You can answer or correct any day later: the page Journal lists the last two weeks. |
+| Journal | Off until you start it. Each morning it asks how you feel, how well you slept and how ready you are, from 1 to 10, whether something unusual disturbed the night, such as noise, and what the day before was like, such as alcohol, the last caffeine or stress. You choose from 30 questions. Until you save or skip, Today does not show your values, so that they don't change your answer. You can answer or correct any day later: the page Journal lists the last two weeks. |
 | Settings | At the top of each page. Sources: what the app may read, what has arrived from which app, which device counts first for each type, and the encrypted copy. Also how much sleep you need, your highest heart rate for effort and zones, the questions of the journal, and how often you are asked to measure. |
 
 Hold a finger on a chart to see single values. A missing value is shown as

@@ -165,6 +165,14 @@ class TodayTest {
     }
 
     @Test
+    fun `connections leave out unusual nights`() {
+        val nights = (0L until 20).associate { today.minusDays(it) to hours(if (it == 0L) 2.0 else 8.0) }
+        fun sleep(unusual: Set<LocalDate>) = Connection.of(mapOf(Measure.SLEEP to nights), today, unusual).first().second.values
+        assertTrue(hours(2.0) in sleep(emptySet()))
+        assertEquals(List(19) { hours(8.0) }, sleep(setOf(today)))
+    }
+
+    @Test
     fun `nights that differ little still make two groups, and none make no numbers`() {
         val nights = (0L until 20).associate { today.minusDays(it) to if (it % 2 == 0L) hours(7.0) else hours(7.0) + 10 * MINUTE }
         val resting = Connection.of(mapOf(Measure.SLEEP to nights, Measure.RESTING to nights.mapValues { 50.0 }), today).last()

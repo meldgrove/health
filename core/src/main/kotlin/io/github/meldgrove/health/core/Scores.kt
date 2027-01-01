@@ -14,7 +14,7 @@ private fun rounded(value: Double): Double = value.roundToInt().coerceIn(1, 100)
 private fun spread(values: List<Double>): Double = values.average().let { middle -> sqrt(values.sumOf { (it - middle) * (it - middle) } / values.size) }
 
 /** The share of a normal distribution below [z]: Abramowitz and Stegun 26.2.17. */
-private fun below(z: Double): Double {
+internal fun below(z: Double): Double {
     val t = 1 / (1 + .2316419 * abs(z))
     val tail = exp(-z * z / 2) / sqrt(2 * PI) * t * (.319381530 + t * (-.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))))
     return if (z > 0) 1 - tail else tail
@@ -216,7 +216,13 @@ enum class Vital(val measure: Measure, val strain: State) {
     }
 }
 
-/** Whether a score fits how the person felt that morning. The two are never mixed. */
+/** The place of each value in their order, from 0 on. Equal values share the middle of their places. */
+internal fun ranks(values: List<Double>): List<Double> {
+    val places = values.sorted().withIndex().groupBy({ it.value }, { it.index }).mapValues { it.value.average() }
+    return values.map(places::getValue)
+}
+
+/** Whether a score fits how the person rated that morning. The two are never mixed. */
 data class Agreement(val mornings: Int, private val together: Double?) {
     /** Null until there are [ENOUGH] mornings: with fewer, chance decides too much. */
     val fits: Boolean? get() = if (mornings < ENOUGH) null else (together ?: 0.0) >= FITS
@@ -226,18 +232,13 @@ data class Agreement(val mornings: Int, private val together: Double?) {
         private const val FITS = .3
 
         /** Compares the order of both (Spearman), because nobody knows whether 8 is twice as good as 4. */
-        fun of(scores: Map<LocalDate, Double>, felt: Map<LocalDate, Double>): Agreement {
-            val both = scores.keys.filter { it in felt }
+        fun of(scores: Map<LocalDate, Double>, rated: Map<LocalDate, Double>): Agreement {
+            val both = scores.keys.filter { it in rated }
             val a = ranks(both.map(scores::getValue))
-            val b = ranks(both.map(felt::getValue))
+            val b = ranks(both.map(rated::getValue))
             val width = if (both.isEmpty()) 0.0 else spread(a) * spread(b)
             val together = if (width == 0.0) null else a.zip(b).map { (x, y) -> (x - a.average()) * (y - b.average()) }.average() / width
             return Agreement(both.size, together)
-        }
-
-        private fun ranks(values: List<Double>): List<Double> {
-            val places = values.sorted().withIndex().groupBy({ it.value }, { it.index }).mapValues { it.value.average() }
-            return values.map(places::getValue)
         }
     }
 }
