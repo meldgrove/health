@@ -42,7 +42,8 @@ class ChangesTest {
         assertEquals(1, change.weeks.count { it.value == null })
         val steps = Change.of(mapOf(Measure.STEPS to days(183) { if (it == 0) 10.0 else 9000.0 - 15 * it + it * 7 % 5 }), today).single()
         assertEquals(today.minusDays(1), steps.weeks.last().from.plusDays(6))
-        assertEquals("2,300 more", steps.difference)
+        assertEquals("2,309 more", steps.difference)
+        assertEquals("as exact as the values beside it", "22 more", Measure.STEPS.difference(7998.0, 7976.0))
     }
 
     @Test

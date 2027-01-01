@@ -9,7 +9,7 @@ import kotlin.math.sqrt
  * A value that has moved over months. [weeks]: the middle of each, null with too few values.
  * [before] and [now]: the middle of the first and the last four weeks.
  */
-data class Change(val measure: Measure, val weeks: List<Week>, val before: Double, val now: Double, val strength: Double) {
+data class Change(val measure: Measure, val weeks: List<Week>, val before: Double, val now: Double) {
     data class Week(val from: LocalDate, val value: Double?)
 
     val since: LocalDate get() = weeks.first().from
@@ -42,7 +42,7 @@ data class Change(val measure: Measure, val weeks: List<Week>, val before: Doubl
                 val now = median(last)
                 // The ends have to say the same as all weeks together, and visibly so.
                 if (before == null || now == null || (now - before).sign != rise(weeks.map { it.value }).sign || measure.text(now) == measure.text(before)) null
-                else Change(measure, weeks, before, now, abs(last.sumOf { a -> first.sumOf { b -> (a - b).sign } }) / (first.size * last.size))
+                else Change(measure, weeks, before, now)
             }
         }
 

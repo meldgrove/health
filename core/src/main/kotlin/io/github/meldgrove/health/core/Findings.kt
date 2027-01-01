@@ -51,9 +51,9 @@ data class Finding(val factor: Factor, val detail: String?, val compared: List<C
     /**
      * [clear]: whether it can be told from chance. Null: too few nights to say.
      * [strength]: from 0 to 1, how rarely the two sides overlap. Only sorts findings; it is never shown.
-     * [otherDevice]: nights left out because another device measured them.
+     * [otherDevice]: nights left out because another device measured them. [alone]: those with too few nights around them.
      */
-    data class Compared(val outcome: Outcome, val moreName: String, val lessName: String, val nights: List<Counted>, val otherDevice: Int, val clear: Boolean?, val strength: Double) {
+    data class Compared(val outcome: Outcome, val moreName: String, val lessName: String, val nights: List<Counted>, val otherDevice: Int, val alone: Int, val clear: Boolean?, val strength: Double) {
         val more = Side(moreName, nights.filter { it.more }.map { it.value })
         val less = Side(lessName, nights.filter { !it.more }.map { it.value })
 
@@ -116,7 +116,7 @@ data class Finding(val factor: Factor, val detail: String?, val compared: List<C
                     val far = own.keys.firstOrNull()?.let { all.getValue(it).source }.let { source ->
                         usual.getOrPut(outcome to source) { fromAround(all.filterValues { it.source == source && it.day > today.minusDays(DAYS + AROUND) && it.day <= today }.mapValues { it.value.value }) }
                     }
-                    test(outcome, split, own.keys.filter { it in far }.sorted().map { Place(it, split.days.getValue(it), own.getValue(it), far.getValue(it)) }, split.days.keys.count { it in all && it !in own })
+                    test(outcome, split, own.keys.filter { it in far }.sorted().map { Place(it, split.days.getValue(it), own.getValue(it), far.getValue(it)) }, split.days.keys.count { it in all && it !in own }, own.keys.count { it !in far })
                 })
             }
             // Holm: of many differences some look large by chance, so the more there are, the larger one has to be.
@@ -145,10 +145,10 @@ data class Finding(val factor: Factor, val detail: String?, val compared: List<C
             if (near.size < Usual.ENOUGH) null else day to value - median(near)!!
         }.toMap()
 
-        private fun test(outcome: Outcome, split: Split, places: List<Place>, otherDevice: Int): Test {
+        private fun test(outcome: Outcome, split: Split, places: List<Place>, otherDevice: Int, alone: Int): Test {
             val nights = places.map { it.more to it.far }
             val size = places.count { it.more } * places.count { !it.more }
-            val compared = Compared(outcome, split.more, split.less, places.map { Counted(it.day, it.more, it.value) }, otherDevice, null, if (size == 0) 0.0 else abs(lead(nights)) / size * 2)
+            val compared = Compared(outcome, split.more, split.less, places.map { Counted(it.day, it.more, it.value) }, otherDevice, alone, null, if (size == 0) 0.0 else abs(lead(nights)) / size * 2)
             val halves = listOf(places.take(places.size / 2), places.drop(places.size / 2))
             fun enough(places: List<Place>, each: Int) = places.count { it.more }.let { minOf(it, places.size - it) } >= each
             if (!enough(places, ENOUGH) || halves.any { !enough(it, ENOUGH_IN_HALF) }) return Test(compared, places, null, 1.0)

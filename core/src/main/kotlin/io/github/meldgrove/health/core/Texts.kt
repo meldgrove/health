@@ -198,7 +198,8 @@ enum class Measure(
 
     /** "47 min longer": how far [value] is from [other], as both are shown, so that the three numbers fit together. */
     fun difference(value: Double, other: Double): String {
-        val off = rounded(value) - rounded(other)
+        fun shown(it: Double) = if (kind == Kind.NUMBER) decimal(it, digits).toDouble() else rounded(it)
+        val off = shown(value) - shown(other)
         return (if (kind == Kind.NUMBER) number(abs(off), digits) + unit else time((abs(off) * MINUTE).toLong())) + " " + (if (off > 0) more else less).lowercase()
     }
 

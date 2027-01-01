@@ -254,7 +254,7 @@ private fun Legend() = FlowRow(Modifier.padding(top = 12.dp), Arrangement.spaced
 /** Until something is clear: what is usual for the person, and what can be compared next. */
 @Composable
 private fun FirstWeeks(data: Snapshot, insights: Insights, journal: Boolean, onFinding: (Finding, Outcome) -> Unit, onJournal: () -> Unit) {
-    val night = remember(data) { UsualNight.of(data.values, data.today) }
+    val night = remember(data) { UsualNight.of(data.days, data.today) }
     if (night == null) DashedCard {
         Label("Your first findings need some weeks", 17, weight = FontWeight.SemiBold)
         Soft("What is usual for you shows after ${Usual.ENOUGH} nights. The first comparison needs ${Finding.ENOUGH} nights of each kind, such as with and without alcohol.", Modifier.padding(top = 4.dp))

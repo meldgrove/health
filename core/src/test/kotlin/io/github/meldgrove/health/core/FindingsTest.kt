@@ -219,6 +219,38 @@ class FindingsTest {
     }
 
     @Test
+    fun `marks the side that the finding compares`() {
+        // Without the unusual nights 2 drinks split them most evenly, with them it would be 1.
+        val drinks = answers(Question.ALCOHOL) { if (it < 60) 0.0 else if (it < 100) 1.0 else if (it < 170) 2.0 else 0.5 }
+        val answers = mapOf(drinks, Metric.UNUSUAL_NIGHT to mornings.take(60).associateWith { Disturbance.NOISE.value })
+        val compared = Finding.of(mapOf(Measure.HRV to nights { 50.0 }), answers, today).of(Question.ALCOHOL, Outcome.HRV)
+        val marks = Marks.of(emptyMap(), answers, today).single { it.name == "ALCOHOL" }
+        assertEquals("2 or more" to "2 or more", compared.moreName to marks.detail)
+        assertEquals(compared.nights.filter { it.more }.map { it.day }.toSet(), marks.days)
+    }
+
+    @Test
+    fun `a new device is no high effort`() {
+        val effort = nights({ if (it < 90) "new" else "old" }) { if (it < 90) 60.0 else 30.0 }
+        val found = Finding.of(mapOf(Measure.EFFORT to effort, Measure.HRV to nights { if (it < 90) 40.0 + it % 5 else 60.0 + it % 5 }), emptyMap(), today)
+        assertEquals("each measured the same every day", emptyList<Finding.Compared>(), found.single { it.factor == Circumstance.HIGH_EFFORT }.compared)
+    }
+
+    @Test
+    fun `a night is on the side that somebody reads`() {
+        // Half of them a few seconds under 7 hours, all shown as 7 h 0 min.
+        val sleep = nights { 420.0 * MINUTE - if (it % 2 == 0) 20_000 else 0 }
+        assertEquals(emptyList<Finding.Compared>(), Finding.of(mapOf(Measure.SLEEP to sleep, Measure.HRV to nights { 50.0 }), emptyMap(), today).single { it.factor == Circumstance.SHORT_NIGHT }.compared)
+    }
+
+    @Test
+    fun `nights with too few around them are counted as such`() {
+        val hrv = nights { 50.0 }.filterKeys { it > today.minusDays(6) }
+        val compared = Finding.of(mapOf(Measure.HRV to hrv), emptyMap(), today).single { it.factor == Circumstance.WEEKEND }[Outcome.HRV]!!
+        assertEquals(0 to 6, compared.nights.size to compared.alone)
+    }
+
+    @Test
     fun `keeps questions, the newest first`() {
         val kept = Kept().add(Question.ALCOHOL to Outcome.HRV).add(Circumstance.WEEKEND to Outcome.SLEEP).add(Question.ALCOHOL to Outcome.HRV)
         assertEquals("WEEKEND:SLEEP,ALCOHOL:HRV", kept.encode())

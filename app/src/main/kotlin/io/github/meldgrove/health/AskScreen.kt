@@ -40,15 +40,19 @@ fun AskScreen(findings: List<Finding>, kept: Kept, onKeep: (Kept) -> Unit, onOpe
         Heading("Kept", Modifier.padding(bottom = 4.dp))
         for ((factor, outcome) in kept.all) {
             val finding = findings.find { it.factor == factor }
-            Row(
-                Modifier.fillMaxWidth().clickable(finding != null, role = Role.Button) { finding?.let { onOpen(it, outcome) } }.heightIn(min = 48.dp).padding(vertical = 6.dp),
-                Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Soft(about(factor, outcome))
-                    Answer(finding, outcome, 16)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).clickable(finding != null, role = Role.Button) { finding?.let { onOpen(it, outcome) } }.heightIn(min = 48.dp).padding(vertical = 6.dp),
+                    Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Soft(about(factor, outcome))
+                        Answer(finding, outcome, 16)
+                    }
+                    if (finding != null) Icon(Sign.NEXT, size = 16.dp)
                 }
-                if (finding != null) Icon(Sign.NEXT, size = 16.dp)
+                // Also when its answers are gone and there is nothing left to open.
+                IconButton(Sign.CLOSE, "Remove: ${about(factor, outcome)}") { onKeep(kept.remove(factor to outcome)) }
             }
         }
     }

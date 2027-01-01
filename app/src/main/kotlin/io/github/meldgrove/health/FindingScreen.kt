@@ -83,8 +83,8 @@ private fun Nights(data: Snapshot, compared: Finding.Compared, color: Color) = C
         "The lines are the middle of each kind, in the older and the newer half",
     )
     Chart("${outcome.title} on ${compared.nights.size} nights, each with its kind", 140.dp, touch, right = 40.dp) {
-        val edge = 5.dp.toPx()
-        fun x(night: Finding.Counted) = edge + (wide - 2 * edge) * ago(night)
+        // The same place as the finger looks for.
+        fun x(night: Finding.Counted) = wide * ago(night)
         val measure = outcome.measure
         val (low, high) = measure?.scale(compared.nights.map { it.value }) ?: (Rating.SCALE.first.toDouble() to Rating.SCALE.last.toDouble())
         val scale = Scale(low, high, plot, 5.dp.toPx())
@@ -114,7 +114,8 @@ private fun Counts(data: Snapshot, finding: Finding, compared: Finding.Compared)
     Count(if (compared.clear == null) "Nights so far" else "Nights compared", "${compared.nights.size} of ${Finding.DAYS}")
     if (compared.otherDevice > 0) Count("From another device", "${compared.otherDevice}")
     if (unusual > 0) Count("Something unusual that night", "$unusual")
-    Count(if (finding.factor is Question || compared.outcome.rating != null) "No answer or no value" else "No value", "${Finding.DAYS - compared.nights.size - compared.otherDevice - unusual}")
+    if (compared.alone > 0) Count("Too few nights around it", "${compared.alone}")
+    Count(if (finding.factor is Question || compared.outcome.rating != null) "No answer or no value" else "No value", "${Finding.DAYS - compared.nights.size - compared.otherDevice - compared.alone - unusual}")
     Soft("Each night is compared with the four weeks around it, so a slow change over the months is no difference. It shows as clear only if chance alone would hardly make it, and if both halves agree.", Modifier.padding(top = 12.dp), 13)
     val clear = finding.clear
     if (compared.clear == true) Soft((if (clear.size > 1) "${listed(clear.map { it.outcome.title })} go with the same days, so it is one finding, not ${clear.size}. " else "") + ALONG, Modifier.padding(top = 8.dp), 13)
