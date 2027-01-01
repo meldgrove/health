@@ -147,7 +147,8 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
      */
     fun put(records: List<Record>) = inTransaction { db ->
         val restored = db.rows("SELECT 1 FROM record WHERE record_id > '$RESTORED ' AND record_id < '$RESTORED!' AND state = $GONE LIMIT 1") { true }.any()
-        val arriving = if (restored) records.groupBy { it.source }.mapValues { (_, own) -> own.flatMap { it.stretches } } else emptyMap()
+        // First the values from before go, of all of these, or they would still seem to cover something.
+        val taken = mutableMapOf<Long, Pair<Long, Record>>()
         for (record in records) {
             val source = db.idOf("SELECT id FROM source WHERE name = ?", "INSERT INTO source (name) VALUES (?)", record.source)
             // Under another device of the same app it is still the same record: also those from before this app knew devices.
@@ -164,7 +165,12 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             }
             db.execSQL("UPDATE record SET state = $LIVE, source = ?, version = ? WHERE id = ? AND (state != $LIVE OR source != ? OR version != ?)", arrayOf<Any>(source, record.version, id, source, record.version))
             db.clear(id)
-            val rest = if (restored) db.replaceRestored(record, source, arriving.getValue(record.source)) else emptySet()
+            taken[id] = source to record
+        }
+        val arriving = if (restored) taken.values.groupBy({ it.first }, { it.second }).mapValues { (_, own) -> own.flatMap { it.stretches } } else emptyMap()
+        for ((id, its) in taken) {
+            val (source, record) = its
+            val rest = if (restored) db.replaceRestored(record, source, arriving.getValue(source)) else emptySet()
             for (it in record.samples) if (it.metric.id to it.start !in rest) db.execSQL(
                 "INSERT OR REPLACE INTO sample VALUES (?, ?, ?, ?, ?, ?, ?)",
                 arrayOf<Any>(it.metric.id, it.start, source, it.end, it.offset, it.value, id),

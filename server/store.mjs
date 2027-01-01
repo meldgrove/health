@@ -162,20 +162,23 @@ export class Store {
   }
 
   /**
-   * What the person chose last counts, on whichever phone. The first one also says the order of all other types. Another
-   * only adds those without any, because it does not know the sources of before.
+   * What the person chose last counts, on whichever phone, until they take it back there. The first phone also says the
+   * order of all other types. Another only adds those without any, because it does not know the sources of before.
    */
   #setOrder(order, chosen, phone, first) {
-    const before = JSON.parse(this.meta("order") ?? "{}"), kept = JSON.parse(this.meta("chosen") ?? "[]")
+    // chosen: on which phone, by type.
+    const all = JSON.parse(this.meta("order") ?? "{}"), by = JSON.parse(this.meta("chosen") ?? "{}"), own = String(phone)
     // What was chosen on this phone: when it told last, and now.
     const told = JSON.parse(this.meta(`order ${phone}`) ?? "{}"), now = Object.fromEntries(chosen.map((type) => [type, order[type]?.[0]]))
-    const types = [...new Set([...Object.keys(order), ...Object.keys(told)])].filter((type) => {
-      if (type in now) return now[type] !== told[type] || now[type] === before[type]?.[0]
-      if (first && type in told) return true
-      return order[type]?.length && (first ? !kept.includes(type) : !before[type]?.length)
-    })
-    this.setMeta("order", JSON.stringify({ ...before, ...Object.fromEntries(types.map((type) => [type, order[type] ?? []])) }))
-    this.setMeta("chosen", JSON.stringify([...kept.filter((type) => !types.includes(type)), ...types.filter((type) => type in now)]))
+    for (const type of new Set([...Object.keys(order), ...Object.keys(told)])) {
+      const back = by[type] === own && !(type in now)
+      if (back) delete by[type]
+      if (type in now && (now[type] !== told[type] || by[type] === own || (first && !by[type]))) by[type] = own
+      else if (by[type] || !(first ? back || order[type]?.length : !all[type]?.length)) continue
+      all[type] = order[type] ?? []
+    }
+    this.setMeta("order", JSON.stringify(all))
+    this.setMeta("chosen", JSON.stringify(by))
     this.setMeta(`order ${phone}`, JSON.stringify(now))
   }
 
@@ -224,7 +227,7 @@ export class Store {
     if (!texts.length && (profile ?? highestHeartRate) !== null) texts.push([])
     this.setMeta("restored", phone)
     if (profile) this.setMeta(`profile ${phone}`, profile)
-    const order = this.meta("order"), chosen = this.meta("chosen") ?? "[]", person = JSON.stringify(this.meta("person"))
+    const order = this.meta("order"), chosen = JSON.stringify(Object.keys(JSON.parse(this.meta("chosen") ?? "{}"))), person = JSON.stringify(this.meta("person"))
     return texts.map((sheets, i) => `{"version":1,"part":${i + 1},"parts":${texts.length},"phone":${phone},"highestHeartRate":${highestHeartRate},"profile":${profile},"order":${order},"chosen":${chosen},"person":${person},"sheets":[${sheets.join(",")}]}`)
   }
 

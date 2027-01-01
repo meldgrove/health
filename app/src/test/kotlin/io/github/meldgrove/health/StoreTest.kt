@@ -811,6 +811,18 @@ class StoreTest {
     }
 
     @Test
+    fun `a record that moves does not count where it was`() {
+        fun steps(id: String, from: Long, to: Long) = Record(GADGETBRIDGE, id, listOf(Sample(Metric.STEPS, from * MINUTE, to * MINUTE, 0, (to - from).toDouble())))
+        store.put(listOf(steps("whole", 0, 120)))
+        val phone = Store(ApplicationProvider.getApplicationContext(), null)
+        phone.restore(sheets().toList())
+        phone.put(listOf(steps("y", 60, 90)))
+        phone.put(listOf(steps("x", 0, 60), steps("y", 90, 120)))
+        assertEquals("60 to 90 is only in the whole", 120.0, StepSums().also { sums -> phone.steps(0).sortedBy { it.second.start }.forEach { (source, it) -> sums.add(source, it) } }.days.single().value, 0.0)
+        phone.close()
+    }
+
+    @Test
     fun `the file says whose openScale's measurements are`() {
         val people = listOf(Person(1, "Ada B"), Person(2, "Ben"))
         fun shown(store: Store) = store.days(Metric.WEIGHT, 0).map { it.value }
