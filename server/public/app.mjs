@@ -1,5 +1,5 @@
 import { chart, el, scale } from "./charts.mjs"
-import { DAY, HOUR, MINUTE, PERIODS, TYPED, bestSource, dayOf, runs, total, trend, usual } from "./numbers.mjs"
+import { DAY, HOUR, MINUTE, PERIODS, TYPED, ZEPP, bestSource, dayOf, runs, total, trend, usual } from "./numbers.mjs"
 
 const number = (value, digits = 0) => value.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits })
 const time = (millis) => {
@@ -27,7 +27,7 @@ const MEASURES = {
 }
 const STAGES = { A: ["Awake", "--awake"], R: ["REM", "--rem"], L: ["Light", "--light"], D: ["Deep", "--deep"], S: ["Asleep", "--sleep"] }
 const LANES = ["A", "R", "L", "D"]
-const SOURCES = { "nodomain.freeyourgadget.gadgetbridge": "Gadgetbridge", "com.health.openscale": "openScale", [TYPED]: "your own entries" }
+const SOURCES = { "nodomain.freeyourgadget.gadgetbridge": "Gadgetbridge", "com.health.openscale": "openScale", [ZEPP]: "Zepp export", [TYPED]: "your own entries" }
 
 const color = (name) => `var(${name})`
 /** "Amazfit Helio Strap, through Gadgetbridge". An app without a known name is left out if there is a device. */

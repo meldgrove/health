@@ -234,6 +234,11 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         )
     }
 
+    /** Takes an import back: as if this source had never been there. */
+    fun remove(source: String) = inTransaction { db ->
+        for (table in listOf("sample", "session", "record")) db.execSQL("DELETE FROM $table WHERE source = (SELECT id FROM source WHERE name = ?)", arrayOf(source))
+    }
+
     /** And for one blood pressure reading. */
     fun delete(reading: BloodPressure) = inTransaction { db ->
         db.forget(
@@ -421,6 +426,8 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         type.id, since,
     ) { getString(0) to Session(type, getLong(1), getLong(2), getInt(3), getString(4), decodeStages(getString(5), getLong(1))) }
 
+    fun has(source: String): Boolean = readableDatabase.rows("SELECT 1 FROM record JOIN source ON source.id = source WHERE name = ? LIMIT 1", source) { true }.isNotEmpty()
+
     fun delivered(metric: Metric): List<Delivered> = delivered("sample", metric.id)
 
     fun delivered(type: SessionType): List<Delivered> = delivered("session", type.id)
@@ -537,6 +544,9 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             values.forEachIndexed { i, it -> if (it is Number) query.bindLong(i + 1, it.toLong()) else query.bindString(i + 1, it.toString()) }
             android.database.sqlite.SQLiteCursor(driver, table, query)
         }, sql, null, "").use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.row()) } }
+
+    /** Everything that is stored meanwhile counts as a whole or not at all. */
+    fun together(work: () -> Unit) = inTransaction { work() }
 
     private fun <T> inTransaction(work: (SQLiteDatabase) -> T): T {
         val db = writableDatabase

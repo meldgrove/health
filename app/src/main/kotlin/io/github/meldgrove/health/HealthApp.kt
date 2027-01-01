@@ -128,6 +128,7 @@ class HealthApp : Application() {
     val healthConnect by lazy { HealthConnect(this, store) }
     val openScale by lazy { OpenScale(this, store) }
     val sync by lazy { Sync(this, store) }
+    val zepp by lazy { ZeppImport(this) }
     private val settings by lazy { getSharedPreferences("settings", Context.MODE_PRIVATE) }
     private val orders by lazy { getSharedPreferences("order", Context.MODE_PRIVATE) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -235,7 +236,8 @@ class HealthApp : Application() {
     /** Stores and sends what kind of activity it was. Null: what its source says. */
     fun choose(activity: Activity, sport: Sport?) = keep { choose(activity.recordings.map { it.session }, sport) }
 
-    private fun keep(entry: Store.() -> Unit) {
+    /** Changes something stored, then sends it. */
+    fun keep(entry: Store.() -> Unit) {
         scope.launch {
             withContext(Dispatchers.IO) { store.entry() }
             changes.value++
