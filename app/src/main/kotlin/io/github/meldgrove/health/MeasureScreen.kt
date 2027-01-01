@@ -188,11 +188,14 @@ fun History(data: Snapshot, app: HealthApp, measure: Measure, period: Period, en
     BackToToday(data, if (period == Period.ALL) data.today else end, onEnd)
 }
 
-/** Shows [content] once all values are read that it needs, also those before the period that it is compared with, and those of the calendar below. */
+/**
+ * Shows [content] once all values are read that it needs: also the period that it is compared with and the calendar below,
+ * and before these what was usual, which skin temperature and scores are worked out from.
+ */
 @Composable
 fun Older(data: Snapshot, app: HealthApp, measure: Measure, period: Period, end: LocalDate, content: @Composable () -> Unit) {
     // Today is as far as it always was: nothing waits there.
-    val there = data.since == null || period != Period.ALL && (end == data.today || data.begins(measure, end) && data.reaches(minOf(period.start(end).minusDays(period.days + Usual.DAYS), end.minusDays(CALENDAR))))
+    val there = data.since == null || period != Period.ALL && (end == data.today || data.begins(measure, end) && data.reaches(minOf(period.start(end).minusDays(period.days.toLong()), end.minusDays(CALENDAR)).minusDays(Usual.DAYS)))
     LaunchedEffect(there) { if (!there) app.readAll() }
     if (there) content() else Card { Soft("Reading older values …") }
 }
@@ -210,7 +213,7 @@ private fun YearsCard(data: Snapshot, measure: Measure, onOpen: (LocalDate) -> U
         for ((it, average) in years) {
             Hairline()
             Row(
-                Modifier.fillMaxWidth().clickable(onClickLabel = "Show this year", role = Role.Button) { onOpen(minOf(LocalDate.of(it.year, 12, 31), data.today)) }.heightIn(min = 48.dp).padding(vertical = 6.dp),
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Show this year", role = Role.Button) { onOpen(it.end(data.today)) }.heightIn(min = 48.dp).padding(vertical = 6.dp),
                 Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
             ) {
                 Label("${it.year}", 16, weight = FontWeight.Medium)

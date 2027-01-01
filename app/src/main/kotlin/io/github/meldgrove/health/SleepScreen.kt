@@ -74,8 +74,8 @@ fun SleepScreen(data: Snapshot, app: HealthApp, day: LocalDate, onDay: (LocalDat
         Label(if (day == data.today) "Last night" else day.long(data.today), 15, Modifier.weight(1f), FontWeight.SemiBold, align = TextAlign.Center)
         IconButton(Sign.NEXT, "Next night", enabled = day < data.today) { onDay(day.plusDays(1)) }
     }
-    // What was usual before this night has to be there too.
-    val there = data.since == null || data.reaches(day.minusDays(Usual.DAYS)) && (day == data.today || data.begins(Measure.SLEEP, day))
+    // What was usual before this night has to be there too, and what those values are worked out from.
+    val there = data.since == null || data.reaches(day.minusDays(2 * Usual.DAYS)) && (day == data.today || data.begins(Measure.SLEEP, day))
     LaunchedEffect(there) { if (!there) app.readAll() }
     val night = data.nights[day]
     val check = remember(data, day) { DayCheck(data.values, day, sources = data.sources) }

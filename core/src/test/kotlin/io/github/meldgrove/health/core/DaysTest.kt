@@ -247,9 +247,14 @@ class DaysTest {
         assertEquals("a line needs two points", 2, Trend.of(mapOf(today to 1.0), Period.ALL, today).points.size)
 
         assertEquals(
-            listOf(YearOfValues(2025, 60, 50.0), YearOfValues(2024, 40, 60.0)),
+            listOf(YearOfValues(2025, 60, 50.0, LocalDate.of(2025, 12, 31)), YearOfValues(2024, 40, 60.0, LocalDate.of(2024, 12, 19))),
             YearOfValues.of(old + new, today, running = true),
         )
         assertEquals(2026, YearOfValues.of(old + new, today).first().year)
+
+        fun end(vararg days: LocalDate) = YearOfValues.of(days.associateWith { 1.0 }, today).single().end(today)
+        assertEquals(LocalDate.of(2024, 12, 31), end(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 3)))
+        assertEquals("or the chart would be empty", LocalDate.of(2024, 1, 2), end(LocalDate.of(2024, 1, 2)))
+        assertEquals("not over yet", today, end(today))
     }
 }

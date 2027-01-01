@@ -291,13 +291,16 @@ enum class Period(val title: String, val days: Int, val step: Int, val before: S
     fun later(end: LocalDate, today: LocalDate): LocalDate = minOf(end.plusDays(days.toLong()), today)
 }
 
-/** A year with values: on how many [days], and their average. */
-data class YearOfValues(val year: Int, val days: Int, val average: Double) {
+/** A year with values: on how many [days], their average, and the [newest] day. */
+data class YearOfValues(val year: Int, val days: Int, val average: Double, val newest: LocalDate) {
+    /** Where [Period.YEAR] ends to show this year. It is a day or two shorter, so it ends earlier if only the first days have values. */
+    fun end(today: LocalDate): LocalDate = minOf(LocalDate.of(year, 12, 31), today).let { if (newest < Period.YEAR.start(it)) newest else it }
+
     companion object {
         /** The newest first. With [running], today is not over yet and does not count. */
         fun of(values: Map<LocalDate, Double>, today: LocalDate, running: Boolean = false): List<YearOfValues> =
-            values.entries.filter { it.key < today || it.key == today && !running }.groupBy({ it.key.year }, { it.value })
-                .map { (year, all) -> YearOfValues(year, all.size, all.average()) }.sortedByDescending { it.year }
+            values.entries.filter { it.key < today || it.key == today && !running }.groupBy { it.key.year }
+                .map { (year, all) -> YearOfValues(year, all.size, all.map { it.value }.average(), all.maxOf { it.key }) }.sortedByDescending { it.year }
     }
 }
 

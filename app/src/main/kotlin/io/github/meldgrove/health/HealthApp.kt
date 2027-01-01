@@ -80,7 +80,7 @@ class Snapshot(
     /** What each sleep score is made of. */
     val sleep: Map<LocalDate, SleepParts>,
     val effort: EffortTimes,
-    /** The newest ones. */
+    /** The newest ones, and none that is older than two years unless it is the newest. */
     val activities: List<Activity>,
     /** All of them with their recordings, the newest first. */
     val workouts: List<List<Pair<String, Session>>>,
@@ -439,7 +439,8 @@ class HealthApp : Application() {
         val from = minOf(evening, nights[today]?.start ?: evening)
         return Snapshot(
             today, today.minusDays(ALL).takeIf { older }, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone), sleep, effort,
-            activities(workouts.take(ACTIVITIES)), workouts,
+            // The heart rate of older ones is read when somebody looks at them. Today shows the newest one.
+            activities(workouts.take(ACTIVITIES).filterIndexed { i, it -> i == 0 || it.first().second.start >= daysAgo(ALL) }), workouts,
             // One source per day, so an app that has stopped does not hide today's values of another.
             from, order.of(Metric.HEART_RATE).let { by -> store.heartRate(from, daysAgo(0), by) + store.heartRate(daysAgo(0), System.currentTimeMillis(), by) }, order, answers, shape,
         )
