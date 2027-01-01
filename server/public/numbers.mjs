@@ -403,20 +403,22 @@ export function counted(rows) {
   })
 }
 
-/** Adds up stretches of one source. Null without any. */
-export const addUp = (rows) => counted(rows).reduce((sum, row) => sum + row.value, null)
+const sum = (stretches) => stretches.reduce((all, row) => all + row.value, null)
 
-/** In one part for each day by the clock, as if it was spread evenly. */
+/** Adds up stretches of one source. Null without any. */
+export const addUp = (rows) => sum(counted(rows))
+
+/** Steps in one part for each day by the clock, as if they were spread evenly. Each part is whole, and together they are as many as before. */
 function perDay(row) {
-  const midnight = (dayOf(row.start, row.offset) + 1) * DAY - row.offset * 1000
-  if (row.end <= midnight) return [row]
-  const part = (start, end) => ({ ...row, start, end, value: row.value * (end - start) / (row.end - row.start) })
-  return [part(row.start, midnight), ...perDay(part(midnight, row.end))]
+  const midnight = (dayOf(row.start, row.offset) + 1) * DAY - row.offset * 1000, steps = Math.round(row.value)
+  if (row.end <= midnight) return [{ ...row, value: steps }]
+  const before = Math.round(steps * (midnight - row.start) / (row.end - row.start))
+  return [{ ...row, end: midnight, value: before }, ...perDay({ ...row, start: midnight, value: steps - before })]
 }
 
 /** The steps of each day and source: [day, value, source]. rows: { source, start, end, offset, value }. */
 export const stepsPerDay = (rows) => [...Map.groupBy(rows, (row) => row.source)].flatMap(([source, own]) =>
-  [...Map.groupBy(counted(own).flatMap(perDay), (row) => dayOf(row.start, row.offset))].map(([day, parts]) => [day, Math.round(parts.reduce((sum, row) => sum + row.value, 0)), source]))
+  [...Map.groupBy(counted(own).flatMap(perDay), (row) => dayOf(row.start, row.offset))].map(([day, parts]) => [day, parts.reduce((sum, row) => sum + row.value, 0), source]))
 
 /**
  * An activity as its first recording measured it. What that did not measure comes from the first
@@ -437,8 +439,8 @@ export function combined(recordings, sport) {
     const put = (name, value, text) => { if (value !== null) facts.push([name, text(value)]) }
     const length = from.end - from.start
     if (detail === "distance") {
-      const distance = addUp(rows("distance")), divided = distance !== null && length > 0
-      const measured = counted(rows("distance")).reduce((sum, row) => sum + row.end - row.start, 0)
+      const stretches = counted(rows("distance")), distance = sum(stretches), divided = distance !== null && length > 0
+      const measured = stretches.reduce((all, row) => all + row.end - row.start, 0)
       if (measured > 0 && measured * 3 < length * 2) distanceTime = measured
       put("Distance", distance, (v) => distanceText(sport, v))
       put(`Average ${speedTitle(sport)}`, divided ? distance / ((distanceTime ?? length) / 1000) : mean("speed"), (v) => speedText(sport, v))

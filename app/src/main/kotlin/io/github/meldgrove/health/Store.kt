@@ -481,8 +481,9 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
 
     /** Up to when a source has delivered steps or heart rate since a time. A device measures its heart rate even while nobody walks. */
     fun until(source: String, since: Long): Long? = readableDatabase.rows(
-        "SELECT max(end) FROM sample JOIN source ON source.id = source WHERE type IN (${Metric.STEPS.id}, ${Metric.HEART_RATE.id}) AND start >= ? AND name = ?",
-        since, source,
+        "SELECT max(end) FROM sample JOIN source ON source.id = source WHERE type IN (${Metric.STEPS.id}, ${Metric.HEART_RATE.id}) AND start >= ? AND end > ? AND name = ?",
+        // What began before that time can reach into it.
+        since - 24 * HOUR, since, source,
     ) { if (isNull(0)) null else getLong(0) }.single()
 
     /** The average heart rate in each stretch of so many [minutes] of a day. */

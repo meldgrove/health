@@ -96,6 +96,8 @@ class StoreTest {
         assertEquals(210 * MINUTE, store.until("a", 0))
         assertNull(store.until("a", 24 * HOUR))
         assertEquals(listOf("a" to 100.0), store.steps(0).map { (source, it) -> source to it.value })
+        store.put(listOf(steps("over midnight", 23 * HOUR, 25 * HOUR, 60.0)))
+        assertEquals("what began yesterday counts up to its end", 25 * HOUR, store.until("a", 24 * HOUR))
     }
 
     @Test

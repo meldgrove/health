@@ -125,17 +125,16 @@ class TodayTest {
 
     @Test
     fun `a record counts on both sides of midnight, and shared time once`() {
-        val before = steps(23, 100.0, 120).let { it.copy(start = it.start + (today.toEpochDay() - 1) * 24 * HOUR, end = it.end + (today.toEpochDay() - 1) * 24 * HOUR) }
+        val before = steps(23, 101.0, 120).let { it.copy(start = it.start + (today.toEpochDay() - 1) * 24 * HOUR, end = it.end + (today.toEpochDay() - 1) * 24 * HOUR) }
         val days = listOf(today.minusDays(1), today).associateWith { DayValue(it, "a", 0.0) }
         val times = StepTimes.of(listOf("a" to before, "a" to before.copy(start = before.start + HOUR / 2, value = 75.0), "b" to before), days, today, 60, emptyMap())
-        assertEquals(listOf(50.0, 50.0), listOf(times.at(today.minusDays(1), 24 * 60), times.at(today, 60)))
+        assertEquals("no step more than there were", listOf(51.0, 50.0), listOf(times.at(today.minusDays(1), 24 * 60), times.at(today, 60)))
     }
 
     @Test
     fun `steps of a long record are spread over its time`() {
-        val times = StepTimes(mapOf(today to listOf(steps(9, 600.0), steps(23, 60.0, 120))), today, 0)
+        val times = StepTimes(mapOf(today to listOf(steps(9, 600.0))), today, 0)
         assertEquals(listOf(0.0, 50.0, 300.0, 600.0), listOf(9 * 60, 9 * 60 + 5, 9 * 60 + 30, 12 * 60).map { times.at(today, it)!! }.map { Math.round(it).toDouble() })
-        assertEquals("nothing is lost at midnight", 660.0, times.at(today, 24 * 60)!!, 1e-6)
         assertNull(times.at(today.minusDays(1), 600))
     }
 

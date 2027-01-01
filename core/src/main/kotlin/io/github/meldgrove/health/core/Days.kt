@@ -21,11 +21,12 @@ fun dayOf(time: Long, offset: Int): LocalDate = LocalDate.ofEpochDay(Math.floorD
 fun pickSource(values: List<DayValue>, by: Comparator<String> = compareBy(::rank)): Map<LocalDate, DayValue> =
     values.groupBy { it.day }.mapValues { (_, sameDay) -> sameDay.fromBest(by) { it.source }.first() }
 
-/** In one part for each day by the clock, as if it was spread evenly. */
+/** Steps in one part for each day by the clock, as if they were spread evenly. Each part is whole, and together they are as many as before. */
 internal fun Sample.perDay(): List<Sample> {
-    if (end <= midnight) return listOf(this)
-    fun part(from: Long, to: Long) = copy(start = from, end = to, value = value * (to - from) / (end - start))
-    return listOf(part(start, midnight)) + part(midnight, end).perDay()
+    val steps = value.roundToLong().toDouble()
+    if (end <= midnight) return listOf(copy(value = steps))
+    val before = (steps * (midnight - start) / (end - start)).roundToLong().toDouble()
+    return listOf(copy(end = midnight, value = before)) + copy(start = midnight, value = steps - before).perDay()
 }
 
 /** The steps of each day and source. */
@@ -38,7 +39,7 @@ class StepSums {
         for (it in new.getOrPut(source, ::Uncounted).of(record)?.perDay().orEmpty()) sums.merge(dayOf(it.start, it.offset) to source, it.value, Double::plus)
     }
 
-    val days: List<DayValue> get() = sums.map { (key, sum) -> DayValue(key.first, key.second, sum.roundToLong().toDouble()) }
+    val days: List<DayValue> get() = sums.map { (key, sum) -> DayValue(key.first, key.second, sum) }
 }
 
 /** The time of all sessions that begin on a day, per source. */

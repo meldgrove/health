@@ -143,10 +143,11 @@ class Workout(val source: String, val session: Session, private val samples: Map
 
     fun readings(metric: Metric): List<Sample> = samples[metric].orEmpty()
 
-    private val distance = total(readings(Metric.DISTANCE))
+    private val stretches = counted(readings(Metric.DISTANCE))
+    private val distance = sum(stretches)
 
     /** For so long the distance was measured, if that is less than two thirds of the time. */
-    val distanceTime: Long? = counted(readings(Metric.DISTANCE)).sumOf { it.end - it.start }.takeIf { it > 0 && it * 3 < (session.end - session.start) * 2 }
+    val distanceTime: Long? = stretches.sumOf { it.end - it.start }.takeIf { it > 0 && it * 3 < (session.end - session.start) * 2 }
 
     /** Whether the average speed is distance divided by time, and not from speed readings. */
     val speedFromDistance = distance != null && session.end > session.start
@@ -212,4 +213,6 @@ class Uncounted {
 fun counted(stretches: List<Sample>): List<Sample> = Uncounted().let { new -> stretches.sortedWith(compareBy({ it.start }, { -it.end })).mapNotNull(new::of) }
 
 /** Adds up stretches of one source. Null without any. */
-fun total(stretches: List<Sample>): Double? = counted(stretches).let { all -> if (all.isEmpty()) null else all.sumOf { it.value } }
+fun total(stretches: List<Sample>): Double? = sum(counted(stretches))
+
+private fun sum(stretches: List<Sample>): Double? = if (stretches.isEmpty()) null else stretches.sumOf { it.value }
