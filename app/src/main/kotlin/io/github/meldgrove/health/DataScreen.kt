@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,7 +46,7 @@ fun Trend.lastDays(count: Int) = copy(points = points.takeLast(count))
 
 /** Every value of the app in its group: today, or the average of a period. */
 @Composable
-fun DataScreen(data: Snapshot, onSettings: () -> Unit, onOpen: (Measure) -> Unit) {
+fun DataScreen(data: Snapshot, app: HealthApp, onSettings: () -> Unit, onOpen: (Measure) -> Unit) {
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val places = remember { mutableMapOf<Group, Int>() }
@@ -62,6 +63,10 @@ fun DataScreen(data: Snapshot, onSettings: () -> Unit, onOpen: (Measure) -> Unit
             }
         }
         period?.let {
+            if (it == Period.ALL) {
+                LaunchedEffect(Unit) { app.readAll() }
+                return@let Note(if (data.since == null) "Averages of all years." else "Reading older values … Until then these are the averages of the last 2 years.")
+            }
             val before = remember(data, it) { Measure.entries.any { measure -> data.trend(measure, it).change != null } }
             Note(if (before) "Averages, and the change from the ${it.before}." else "Averages. There is no ${it.before} to compare with yet.")
         }
@@ -94,7 +99,7 @@ private fun Line(data: Snapshot, measure: Measure, period: Period?, onOpen: () -
         } else {
             value = trend.average?.let(measure::text)
             // The skin temperature is a difference already.
-            below = if (value == null || measure == Measure.SKIN) "" else trend.change?.let { measure.change(it) ?: "No change" } ?: if (measure == Measure.EFFORT && period == Period.YEAR) "Last 6 months" else ""
+            below = if (value == null || measure == Measure.SKIN) "" else trend.change?.let { measure.change(it) ?: "No change" } ?: if (measure == Measure.EFFORT && period >= Period.YEAR) "Last 6 months" else ""
         }
     } else when {
         measure == Measure.HEART_RATE && data.pulse != null -> {
@@ -108,7 +113,7 @@ private fun Line(data: Snapshot, measure: Measure, period: Period?, onOpen: () -
         measure.lasting && data.check.value(measure) == null && data.check.last(measure) != null -> {
             val (day, last) = data.check.last(measure)!!
             value = measure.text(last)
-            below = "on ${day.format(DAY_MONTH)}"
+            below = "on ${day.text(data.today)}"
         }
         measure == Measure.HEART_RATE || data.check.value(measure) == null -> {
             value = null

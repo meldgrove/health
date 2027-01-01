@@ -65,6 +65,7 @@ import io.github.meldgrove.health.core.Tiles
 import io.github.meldgrove.health.core.Trend
 import io.github.meldgrove.health.core.Zones
 import io.github.meldgrove.health.core.time
+import java.time.LocalDate
 
 /**
  * Two columns. A wide one takes both, and so does a small one without a
@@ -220,7 +221,7 @@ private fun Content(data: Snapshot, tile: Tile, zones: Zones) {
             val (day, last) = data.check.last(measure)!!
             Value(measure.text(last), size = 26)
             if (tile.wide) TrendChart(remember(data) { data.trend(measure, Period.MONTH) }, measure, 72.dp, null)
-            Soft("on ${day.format(DAY_MONTH)}", size = 13)
+            Soft("on ${day.text(data.today)}", size = 13)
         }
         value == null -> {
             Missing()
@@ -242,8 +243,8 @@ private fun Content(data: Snapshot, tile: Tile, zones: Zones) {
 @Composable
 fun Missing(text: String = "No value today") = Label(text, 17, color = palette.soft)
 
-fun Snapshot.trend(measure: Measure, period: Period) =
-    Trend.of(values.getValue(measure), period, today, measure.running, measure.enough(period), sources[measure])
+fun Snapshot.trend(measure: Measure, period: Period, end: LocalDate = today) =
+    Trend.of(values.getValue(measure), period, today, measure.running, measure.enough(period), sources[measure], end)
 
 /** While editing: what the tile shows, and below it a handle, its size, and a button to remove it. */
 @Composable

@@ -2,6 +2,7 @@ package io.github.meldgrove.health.core
 
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import kotlin.math.roundToLong
 
@@ -278,10 +279,36 @@ enum class Period(val title: String, val days: Int, val step: Int, val before: S
     MONTH("4 weeks", 28, 1, "4 weeks before"),
     QUARTER("3 months", 91, 1, "3 months before"),
     YEAR("Year", 364, 7, "year before"),
+
+    /** From the first value on, so it has no length and nothing before it. */
+    ALL("All", 0, 0, "");
+
+    fun start(end: LocalDate): LocalDate = end.minusDays(days - 1L)
+
+    /** The end of the period before this one, or of the first one that is full. */
+    fun earlier(end: LocalDate, first: LocalDate): LocalDate = minOf(end, maxOf(end.minusDays(days.toLong()), first.plusDays(days - 1L)))
+
+    fun later(end: LocalDate, today: LocalDate): LocalDate = minOf(end.plusDays(days.toLong()), today)
 }
 
-/** The values of a period from old to new, a year as weekly averages. Null where there is no value. */
-data class Trend(val points: List<Point>, val average: Double?, val change: Double?) {
+/** A year with values: on how many [days], their average, and the [newest] day. */
+data class YearOfValues(val year: Int, val days: Int, val average: Double, val newest: LocalDate) {
+    /** Where [Period.YEAR] ends to show this year. It is a day or two shorter, so it ends earlier if only the first days have values. */
+    fun end(today: LocalDate): LocalDate = minOf(LocalDate.of(year, 12, 31), today).let { if (newest < Period.YEAR.start(it)) newest else it }
+
+    companion object {
+        /** The newest first. With [running], today is not over yet and does not count. */
+        fun of(values: Map<LocalDate, Double>, today: LocalDate, running: Boolean = false): List<YearOfValues> =
+            values.entries.filter { it.key < today || it.key == today && !running }.groupBy { it.key.year }
+                .map { (year, all) -> YearOfValues(year, all.size, all.map { it.value }.average(), all.maxOf { it.key }) }.sortedByDescending { it.year }
+    }
+}
+
+/**
+ * The values of a [period] from old to new: a year as weekly averages, all years as those of months. Null where there is no value.
+ * [devices]: the points from which on another device measured. Only all years tell.
+ */
+data class Trend(val points: List<Point>, val average: Double?, val change: Double?, val period: Period, val devices: List<Int> = emptyList()) {
     /** [usual]: what was usual on that day, not what is usual now. */
     data class Point(val from: LocalDate, val to: LocalDate, val value: Double?, val usual: Usual?)
 
@@ -292,23 +319,42 @@ data class Trend(val points: List<Point>, val average: Double?, val change: Doub
 
     companion object {
         /**
-         * With [running], a sum that still grows, such as steps, today is shown but not averaged.
+         * With [running], a sum that still grows, such as steps, today is shown but not averaged. [end]: the last day of the period.
          * Compared only when this period and the one before have [enough] values to say something, with [sources] from the newest one.
          */
-        fun of(values: Map<LocalDate, Double>, period: Period, today: LocalDate, running: Boolean = false, enough: Int = period.days / 4, sources: Map<LocalDate, String>? = null): Trend {
+        fun of(
+            values: Map<LocalDate, Double>, period: Period, today: LocalDate, running: Boolean = false, enough: Int = period.days / 4,
+            sources: Map<LocalDate, String>? = null, end: LocalDate = today,
+        ): Trend {
             val whole = if (running) values - today else values
+            if (period == Period.ALL) return all(whole, today, sources)
             val points = (period.days / period.step - 1 downTo 0).map { i ->
-                val to = today.minusDays(i.toLong() * period.step)
+                val to = end.minusDays(i.toLong() * period.step)
                 val from = to.minusDays(period.step - 1L)
                 Point(from, to, average(if (from == to) values else whole, from, to), Usual.of(values, to, sources = sources))
             }
             val start = points.first().from
-            val source = sources?.filterKeys { it <= today }?.maxByOrNull { it.key }?.value
+            val source = sources?.filterKeys { it <= end }?.maxByOrNull { it.key }?.value
             val alike = whole.filterKeys { sources?.get(it) == source }
             fun side(from: LocalDate, to: LocalDate) = if (alike.keys.count { it in from..to } < enough) null else average(alike, from, to)
-            val now = side(start, today)
+            val now = side(start, end)
             val before = side(start.minusDays(period.days.toLong()), start.minusDays(1))
-            return Trend(points, average(whole, start, today), if (now != null && before != null) now - before else null)
+            return Trend(points, average(whole, start, end), if (now != null && before != null) now - before else null, period)
+        }
+
+        /** Two months at least, or there would be no line. */
+        private fun all(values: Map<LocalDate, Double>, today: LocalDate, sources: Map<LocalDate, String>?): Trend {
+            val last = YearMonth.from(today)
+            val first = minOf(values.keys.filter { it <= today }.minOrNull()?.let(YearMonth::from) ?: last, last.minusMonths(1))
+            val points = generateSequence(first) { it.plusMonths(1) }.takeWhile { it <= last }
+                .map { month -> minOf(month.atEndOfMonth(), today).let { Point(month.atDay(1), it, average(values, month.atDay(1), it), null) } }.toList()
+            // Two devices can take turns, so the one with the most days stands for a month.
+            val most = points.map { point ->
+                generateSequence(point.from) { it.plusDays(1) }.takeWhile { it <= point.to }.filter { it in values }.mapNotNull { sources?.get(it) }
+                    .groupingBy { it }.eachCount().entries.minWithOrNull(compareBy({ -it.value }, { it.key }))?.key
+            }
+            val known = most.withIndex().filter { it.value != null }
+            return Trend(points, average(values, points.first().from, today), null, Period.ALL, known.zipWithNext().filter { (a, b) -> a.value != b.value }.map { it.second.index })
         }
 
         private fun average(values: Map<LocalDate, Double>, from: LocalDate, to: LocalDate): Double? {

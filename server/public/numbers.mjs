@@ -264,14 +264,24 @@ export function usual(values, today, sources) {
 export const PERIODS = {
   month: { title: "4 weeks", days: 28, step: 1, before: "4 weeks before" },
   quarter: { title: "3 months", days: 91, step: 1, before: "3 months before" },
-  year: { title: "1 year", days: 364, step: 7, before: "year before" }
+  year: { title: "1 year", days: 364, step: 7, before: "year before" },
+  // From the first value on, so it has no length and nothing before it.
+  all: { title: "All", days: 0, step: 0 }
 }
 
+/** The end of the period before this one, or of the first one that is full. */
+export const earlier = (period, end, first) => Math.min(end, Math.max(end - period.days, first + period.days - 1))
+export const later = (period, end, today) => Math.min(end + period.days, today)
+
+/** The first day of the month so many months after that of a day. */
+const monthOf = (day, after = 0) => { const date = new Date(day * DAY); return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + after, 1) / DAY }
+
 /**
- * running: a sum that still grows, such as steps. Today is then shown but not averaged.
+ * running: a sum that still grows, such as steps. Today is then shown but not averaged. end: the last day of the period.
  * enough: compared only when this period and the one before have so many values, with sources (a Map of day to device) from the newest one.
+ * devices: the points from which on another device measured. Only all years tell, which have a point per month.
  */
-export function trend(values, period, today, running = false, enough = Math.trunc(period.days / 4), sources) {
+export function trend(values, period, today, running = false, enough = Math.trunc(period.days / 4), sources, end = today) {
   const whole = running ? new Map([...values].filter(([day]) => day !== today)) : values
   const average = (from, to, of = whole) => {
     let sum = 0, count = 0
@@ -279,17 +289,33 @@ export function trend(values, period, today, running = false, enough = Math.trun
     return count ? sum / count : null
   }
   const points = []
+  if (period === PERIODS.all) {
+    // Two months at least, or there would be no line.
+    const first = Math.min(monthOf([...whole.keys()].filter((day) => day <= today).reduce((a, b) => Math.min(a, b), today)), monthOf(today, -1))
+    const devices = []
+    let device
+    for (let from = first; from <= today; from = monthOf(from, 1)) {
+      const to = Math.min(monthOf(from, 1) - 1, today), count = new Map()
+      for (let day = from; day <= to; day++) if (whole.has(day) && sources?.has(day)) count.set(sources.get(day), (count.get(sources.get(day)) ?? 0) + 1)
+      // Two devices can take turns, so the one with the most days stands for a month.
+      const [most] = [...count].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+      if (most && device && most[0] !== device) devices.push(points.length)
+      device = most?.[0] ?? device
+      points.push({ from, to, value: average(from, to) })
+    }
+    return { points, average: average(first, today), change: null, devices }
+  }
   for (let i = period.days / period.step - 1; i >= 0; i--) {
-    const to = today - i * period.step
+    const to = end - i * period.step
     const from = to - period.step + 1
     points.push({ from, to, value: average(from, to, from === to ? values : whole) })
   }
   const start = points[0].from
-  const source = sources?.get(Math.max(...[...sources.keys()].filter((day) => day <= today)))
+  const source = sources?.get(Math.max(...[...sources.keys()].filter((day) => day <= end)))
   const alike = new Map([...whole].filter(([day]) => sources?.get(day) === source))
   const side = (from, to) => [...alike.keys()].filter((day) => day >= from && day <= to).length >= enough ? average(from, to, alike) : null
-  const now = side(start, today), before = side(start - period.days, start - 1)
-  return { points, average: average(start, today), change: now !== null && before !== null ? now - before : null }
+  const now = side(start, end), before = side(start - period.days, start - 1)
+  return { points, average: average(start, end), change: now !== null && before !== null ? now - before : null, devices: [] }
 }
 
 /** The stretches of points without a value, as first and last index. */

@@ -117,6 +117,11 @@
   only two or more together are pointed out.
 - **The scores are only in the app,** not on the server's page yet, until they have proven themselves.
 - **Today shows no past days.** They are one tap away.
+- **Older values are read only when somebody looks at them.** The app reads the last two years, a year and the
+  one before it, and the rest once a page needs it, until the app is closed. Effort is worked out only for the last
+  6 months, because that reads every heart rate value.
+- **All years have a point per month and mark where the device changed.** They have no usual range and no
+  change, because most of them come from more than one device. In a month with two devices the one with more days stands for it.
 - **Four pages and "+" at the bottom.** Today is the look in the morning, Journal is what the person
   says, Insights is what the app finds out, Data is everything it has. What is set once is in the
   settings at the top, so that it takes no place below.

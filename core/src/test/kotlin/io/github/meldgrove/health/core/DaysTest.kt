@@ -215,4 +215,46 @@ class DaysTest {
         assertEquals(mapOf(LocalDate.of(2026, 1, 10) to 122.0, LocalDate.of(2026, 1, 11) to 130.0), BloodPressure.average(picked) { it.upper })
         assertEquals("122/80 mmHg", BloodPressure.text(122.0, 80.0))
     }
+
+    @Test
+    fun `a period moves into the past and stops at the first value and at today`() {
+        val first = today.minusDays(100)
+        assertEquals(today.minusDays(28), Period.MONTH.earlier(today, first))
+        assertEquals("the first 4 weeks are shown in full", first, Period.MONTH.start(Period.MONTH.earlier(today.minusDays(70), first)))
+        assertEquals("nothing before", today, Period.YEAR.earlier(today, first))
+        assertEquals(today, Period.MONTH.later(today.minusDays(3), today))
+
+        val values = (0L..100).associate { today.minusDays(it) to it.toDouble() }
+        val past = Trend.of(values, Period.MONTH, today, running = true, end = today.minusDays(28))
+        assertEquals(today.minusDays(28), past.points.last().to)
+        assertEquals(41.5, past.average!!, 1e-9)
+        assertEquals(-28.0, past.change!!, 1e-9)
+    }
+
+    @Test
+    fun `all years have a point per month and tell where another device began`() {
+        val today = LocalDate.of(2026, 1, 1)
+        val old = (0L until 40).associate { LocalDate.of(2024, 11, 10).plusDays(it) to 60.0 }
+        val new = (0L..60).associate { today.minusDays(it) to 50.0 }
+        val sources = old.mapValues { "old" } + new.mapValues { "new" }
+        val trend = Trend.of(old + new, Period.ALL, today, sources = sources)
+        assertEquals(15, trend.points.size)
+        assertEquals(LocalDate.of(2024, 11, 1), trend.points.first().from)
+        assertEquals(today, trend.points.last().to)
+        assertEquals(listOf(2..11), trend.gaps)
+        assertEquals("November 2025", listOf(12), trend.devices)
+        assertNull("nothing before it to compare with", trend.change)
+        assertEquals("a line needs two points", 2, Trend.of(mapOf(today to 1.0), Period.ALL, today).points.size)
+
+        assertEquals(
+            listOf(YearOfValues(2025, 60, 50.0, LocalDate.of(2025, 12, 31)), YearOfValues(2024, 40, 60.0, LocalDate.of(2024, 12, 19))),
+            YearOfValues.of(old + new, today, running = true),
+        )
+        assertEquals(2026, YearOfValues.of(old + new, today).first().year)
+
+        fun end(vararg days: LocalDate) = YearOfValues.of(days.associateWith { 1.0 }, today).single().end(today)
+        assertEquals(LocalDate.of(2024, 12, 31), end(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 3)))
+        assertEquals("or the chart would be empty", LocalDate.of(2024, 1, 2), end(LocalDate.of(2024, 1, 2)))
+        assertEquals("not over yet", today, end(today))
+    }
 }

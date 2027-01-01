@@ -36,6 +36,7 @@ button:disabled { opacity: .5; cursor: default; }
 .round { border-radius: 50%; width: 2.75rem; padding: 0; background: var(--card); font-size: 1.3rem; }
 .switch { display: flex; flex-wrap: wrap; background: var(--band); border-radius: .75rem; padding: 3px; }
 .switch button { background: none; min-height: 2.4rem; padding: .3rem 1rem; } .switch [aria-pressed=true] { background: var(--card); font-weight: 600; }
+.stretch { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 .25rem .9rem; font-weight: 600; } .stretch button { min-width: 2.4rem; min-height: 2.4rem; } .stretch :disabled { opacity: .35; cursor: default; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th { font-weight: 400; color: var(--soft); font-size: .9rem; } th, td { padding: .4rem 0; text-align: right; border-top: 1px solid var(--hair); } thead th { border: 0; }
 th:first-child, td:first-child { text-align: left; }

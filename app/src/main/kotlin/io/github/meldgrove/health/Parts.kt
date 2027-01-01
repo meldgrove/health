@@ -83,6 +83,7 @@ import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.StageKind
 import io.github.meldgrove.health.core.State
+import java.time.LocalDate
 
 /** Each color stands for one thing, the same on every screen. */
 @Immutable
@@ -334,7 +335,8 @@ fun <T> Switch(all: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit) = S
         Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(15.dp)).background(palette.band).padding(3.dp).selectableGroup(), Arrangement.spacedBy(2.dp),
     ) {
         for ((it, title) in all) Box(
-            Modifier.weight(1f).fillMaxHeight().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).background(if (it == chosen) palette.card else Color.Transparent)
+            // Of five, the longer words need more room on a narrow phone.
+            Modifier.weight(if (all.size < 5) 1f else 3f + title.length).fillMaxHeight().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).background(if (it == chosen) palette.card else Color.Transparent)
                 .selectable(it == chosen, role = Role.Tab) { onChoose(it) }.padding(horizontal = 2.dp),
             Alignment.Center,
         ) { Label(title, 14, weight = if (it == chosen) FontWeight.SemiBold else FontWeight.Medium, align = TextAlign.Center) }
@@ -348,6 +350,29 @@ fun SideBySideText(content: @Composable () -> Unit) =
 
 @Composable
 fun PeriodBar(period: Period, onChoose: (Period) -> Unit) = Switch(Period.entries.map { it to it.title }, period, onChoose)
+
+/**
+ * The stretch of time that a chart shows, and arrows to the ones before and after it. [first]: where the values begin,
+ * as far as they are read. [older]: there can be others before it that are not read yet. All years have no arrows.
+ */
+@Composable
+fun Stretch(data: Snapshot, period: Period, end: LocalDate, first: LocalDate?, older: Boolean, onEnd: (LocalDate) -> Unit) {
+    if (period == Period.ALL) return
+    val start = period.start(end)
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        IconButton(Sign.BACK, "${period.title} before", enabled = older || first != null && start > first) { onEnd(if (older) end.minusDays(period.days.toLong()) else period.earlier(end, first!!)) }
+        val from = start.format(if (start.year == end.year) DAY_MONTH else DAY_MONTH_YEAR)
+        Label("$from to ${if (end == data.today) "today" else end.format(DAY_MONTH_YEAR)}", 15, Modifier.weight(1f), FontWeight.SemiBold, align = TextAlign.Center)
+        IconButton(Sign.NEXT, "${period.title} after", enabled = end < data.today) { onEnd(period.later(end, data.today)) }
+    }
+}
+
+@Composable
+fun BackToToday(data: Snapshot, end: LocalDate, onEnd: (LocalDate) -> Unit) {
+    if (end != data.today) Box(Modifier.fillMaxWidth(), Alignment.Center) {
+        Box(Modifier.clip(CircleShape).clickable(role = Role.Button) { onEnd(data.today) }) { Chip("Back to today", false) }
+    }
+}
 
 /** A small round button with a text, filled when it is [on]. */
 @Composable

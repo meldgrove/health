@@ -473,10 +473,13 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         ) { DayValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getDouble(2)) }
     }
 
-    /** The value of each night, per source, for what may be measured all day but only tells something asleep; see [nightly]. */
-    fun asleep(metric: Metric, nights: Collection<Night>, since: Long = 0): List<DayValue> {
+    /**
+     * The value of each night, per source, for what may be measured all day but only tells something asleep; see [nightly].
+     * How often a source measures tell [all] nights, or a value would change once older ones are read.
+     */
+    fun asleep(metric: Metric, nights: Collection<Night>, since: Long = 0, all: Collection<Night> = nights): List<DayValue> {
         val asleep = during(metric, nights) { it.sleep }.map { it.first }
-        val inNight = during(metric, nights) { listOf(it.start to it.end + 1) }
+        val inNight = during(metric, all) { listOf(it.start to it.end + 1) }
         // A value for the whole night may stand at its very end.
         val whole = if (metric in AT_NIGHT) days(metric, since) else during(metric, nights) { night -> night.sessions.map { it.start to it.end + 1 } }.map { it.first }
         return nightly(asleep, inNight, whole)

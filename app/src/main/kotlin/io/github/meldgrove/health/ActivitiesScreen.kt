@@ -19,9 +19,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,35 +60,58 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** So many activities are shown at first, and more with each tap. */
+private const val MORE = 20
+
 private val WEEKDAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
 @Composable
-fun ActivitiesPage(data: Snapshot, store: Store, zones: Zones, appName: (String) -> String, onChoose: (Activity, Sport?) -> Unit, onDelete: (Activity, Activity) -> Unit) {
-    if (data.activities.isEmpty()) {
+fun ActivitiesPage(data: Snapshot, app: HealthApp, appName: (String) -> String) {
+    if (data.workouts.isEmpty()) {
         Card {
             Label("No activities yet", 18, color = palette.soft)
             Soft("Activities appear here when an app writes them to Health Connect.", Modifier.padding(top = 4.dp))
         }
         return
     }
+    val years = remember(data) { data.workouts.groupBy { all -> all.first().second.let { dayOf(it.start, it.offset) }.year }.toList().sortedByDescending { it.first }.toMap() }
+    var picked by rememberSaveable { mutableStateOf<Int?>(null) }
+    var count by rememberSaveable { mutableIntStateOf(MORE) }
+    val year = picked.takeIf { it in years } ?: years.keys.first()
+    val own = years.getValue(year)
+    if (years.size > 1) FlowRow(Modifier.fillMaxWidth().selectableGroup(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
+        for (it in years.keys) Box(Modifier.clip(CircleShape).selectable(it == year, role = Role.Tab) { picked = it; count = MORE }) { Chip("$it", it == year) }
+    }
+    // The newest ones are there already. Of the others the heart rate is read first.
+    val newest = remember(data, year) { data.activities.filter { dayOf(it.session.start, it.session.offset).year == year } }
+    val read by produceState<Pair<Int, List<Activity>>?>(null, data, year, count) {
+        // What was read before can hold an activity that is deleted by now.
+        value = if (newest.size < minOf(count, own.size)) withContext(Dispatchers.IO) { year to app.activities(own.take(count)) } else null
+    }
+    val all = read?.takeIf { it.first == year && it.second.size > newest.size }?.second ?: newest.take(count)
+    if (all.isEmpty()) {
+        Card { Soft("Reading …") }
+        return
+    }
     // Which recording is shown. Not the activity itself: it is another object after each reading and after a change.
     var chosen by remember { mutableStateOf<Triple<String, Long, Long>?>(null) }
     fun Activity.key() = Triple(source, session.start, session.end)
-    val open = data.activities.find { it.recordings.any { one -> one.key() == chosen } } ?: data.activities.first()
+    val open = all.find { it.recordings.any { one -> one.key() == chosen } } ?: all.first()
     val shown = open.recordings.find { it.key() == chosen } ?: open
-    Detail(open, shown, store, zones, data.today, appName, { chosen = it.key() }, { onChoose(open, it) }) {
+    Detail(open, shown, app.store, app.zones, data.today, appName, { chosen = it.key() }, { app.choose(open, it) }) {
         // What is left of the workout stays on the page.
         chosen = open.recordings.find { it !== shown }?.key()
-        onDelete(open, shown)
+        app.delete(open, shown)
     }
-    val others = data.activities.filter { it !== open }
+    val others = all.filter { it !== open }
     if (others.isNotEmpty()) Card {
         others.forEachIndexed { i, it ->
             if (i > 0) Hairline()
-            Item(it, zones, data.today) { chosen = it.key() }
+            Item(it, app.zones, data.today) { chosen = it.key() }
         }
+        if (own.size > all.size) Button("Show more", Modifier.padding(top = 8.dp)) { count = all.size + MORE }
     }
-    if (data.moreActivities) Note("The newest ${data.activities.size} activities.")
+    Note(if (own.size > all.size) "${all.size} of ${own.size} activities in $year." else if (own.size == 1) "1 activity in $year." else "${own.size} activities in $year.")
 }
 
 fun day(session: Session, today: LocalDate): String = dayOf(session.start, session.offset).let { if (it == today) "Today" else it.format(WEEKDAY) }
