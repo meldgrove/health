@@ -23,12 +23,14 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.meldgrove.health.core.APPLE
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.OPEN_SCALE
 import io.github.meldgrove.health.core.Order
 import io.github.meldgrove.health.core.Sheet
 import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.ZEPP
+import io.github.meldgrove.health.core.appOf
 import io.github.meldgrove.health.core.isImport
 import io.github.meldgrove.health.core.records
 import io.github.meldgrove.health.core.shortText
@@ -60,9 +62,9 @@ internal fun months(span: Pair<Long, Long>): String = listOf(span.first, span.se
 class Status(val text: String, val warn: Boolean = false, val there: Boolean = false)
 
 /** All that is listed on the page Sources. Read from the database, so not on the main thread. */
-class SourceStates(val healthConnect: Status, val openScale: Status, val zepp: Status) {
+class SourceStates(val healthConnect: Status, val openScale: Status, val zepp: Status, val apple: Status) {
     /** For the page that leads there: what needs the person first. */
-    val all: Status = listOf("Health Connect" to healthConnect, "openScale" to openScale, "Zepp" to zepp).let { all ->
+    val all: Status = listOf("Health Connect" to healthConnect, "openScale" to openScale, "Zepp" to zepp, "Apple Health" to apple).let { all ->
         val there = all.count { it.second.there }
         all.find { it.second.warn }?.let { (name, status) -> Status("$name: ${status.text.replaceFirstChar(Char::lowercase)}", warn = true) } ?:
             Status(if (there == 0) all.find { it.second.text == WAITING }?.second?.text ?: "Nothing connected yet" else if (there == 1) "1 source, all fine" else "$there sources, all fine")
@@ -71,7 +73,7 @@ class SourceStates(val healthConnect: Status, val openScale: Status, val zepp: S
     companion object {
         private const val WAITING = "Nothing has arrived yet"
 
-        fun of(app: HealthApp) = SourceStates(healthConnect(app), openScale(app), if (app.zepp.waiting != null) Status("Waits for its password", warn = true) else imported(app, ZEPP, app.zepp))
+        fun of(app: HealthApp) = SourceStates(healthConnect(app), openScale(app), if (app.zepp.waiting != null) Status("Waits for its password", warn = true) else imported(app, ZEPP, app.zepp), imported(app, APPLE, app.apple))
 
         private fun healthConnect(app: HealthApp): Status {
             val connect = app.healthConnect
@@ -103,7 +105,7 @@ class SourceStates(val healthConnect: Status, val openScale: Status, val zepp: S
 
         private fun imported(app: HealthApp, source: String, import: FileImport): Status {
             import.problem?.let { return Status(it, warn = true, there = app.store.has(source)) }
-            val span = app.store.span { it == source } ?: return Status("Bring your old data here")
+            val span = app.store.span { appOf(it) == source } ?: return Status("Bring your old data here")
             return Status(months(span), there = true)
         }
     }
@@ -118,14 +120,15 @@ fun sourceStates(app: HealthApp): SourceStates? {
 
 /** Where the values come from, one line each. Everything else is a page further. */
 @Composable
-fun SourcesScreen(app: HealthApp, onHealthConnect: () -> Unit, onOpenScale: () -> Unit, onZepp: () -> Unit, onFirst: () -> Unit, onBack: () -> Unit) = Screen {
+fun SourcesScreen(app: HealthApp, onHealthConnect: () -> Unit, onOpenScale: () -> Unit, onZepp: () -> Unit, onApple: () -> Unit, onFirst: () -> Unit, onBack: () -> Unit) = Screen {
     val states = sourceStates(app)
     fun way(title: String, status: Status?, open: () -> Unit) = WayTo(title, status?.text ?: " ", status?.warn == true, open)
     PageTitle("Sources", "", onBack)
     Section("Connection")
     Ways(listOf(way("Health Connect", states?.healthConnect, onHealthConnect), way("openScale", states?.openScale, onOpenScale)))
     Section("Import")
-    Ways(listOf(way("Zepp", if (app.zepp.running) Status("Importing …") else states?.zepp, onZepp)))
+    fun way(title: String, import: FileImport, status: Status?, open: () -> Unit) = way(title, if (import.running) Status(import.state) else status, open)
+    Ways(listOf(way("Zepp", app.zepp, states?.zepp, onZepp), way("Apple Health", app.apple, states?.apple, onApple)))
     if (choices(app).isNotEmpty()) Way("Which source counts", "Where several measure the same", onFirst)
 }
 

@@ -1,6 +1,7 @@
 package io.github.meldgrove.health
 
 import androidx.test.core.app.ApplicationProvider
+import io.github.meldgrove.health.core.APPLE
 import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.Detail
 import io.github.meldgrove.health.core.GADGETBRIDGE
@@ -866,8 +867,34 @@ class StoreTest {
         ))
         assertEquals(HOUR to 5 * HOUR, store.span(zepp))
         assertEquals(0L to 999 * MINUTE, store.span { it != ZEPP })
-        assertEquals(listOf("Heart rate" to HOUR, "Weight" to 2 * HOUR, "Activities" to 3 * HOUR), store.since(ZEPP))
+        assertEquals(listOf("Heart rate" to HOUR, "Weight" to 2 * HOUR, "Activities" to 3 * HOUR), store.since(zepp))
         assertEquals(setOf(GADGETBRIDGE, ZEPP), store.sources(Metric.HEART_RATE).toSet())
         assertEquals(listOf(ZEPP), store.sources(SessionType.ACTIVITY))
+    }
+
+    @Test
+    fun `an import goes with all of its devices, and counts after everything else`() {
+        fun steps(source: String, value: Double) = Record(source, "STEPS $source 0", listOf(Sample(Metric.STEPS, 0, HOUR, 0, value)), version = 1)
+        store.put(listOf(steps("$APPLE/A Phone", 1.0), steps("$APPLE/A Watch", 2.0), steps("a.app", 3.0)))
+        assertEquals(true, store.has(APPLE))
+        assertEquals(listOf("a.app", "$APPLE/A Watch", "$APPLE/A Phone"), store.sources(Metric.STEPS).sortedWith(store.order(0).of(Metric.STEPS)))
+        store.put(listOf(steps("$APPLE/A Watch", 9.0).copy(version = 0)))
+        assertEquals("an older export replaces nothing", 2.0, store.steps(0).single { it.first == "$APPLE/A Watch" }.second.value, 0.0)
+        store.remove(APPLE)
+        assertEquals(false, store.has(APPLE))
+        assertEquals(listOf("a.app"), store.sources(Metric.STEPS))
+    }
+
+    @Test
+    fun `what the person chose stays with the other recording when an import goes`() {
+        fun activity(source: String, start: Long, minutes: Int) = Record(source, "$start", sessions = listOf(Session(SessionType.ACTIVITY, start, start + minutes * MINUTE, 0, "Other")))
+        val own = activity("$APPLE/A Watch", 5 * HOUR, 90)
+        store.put(listOf(own, activity("a.app", 5 * HOUR + MINUTE, 89), activity("b.app", 5 * HOUR, 20), activity("$APPLE/A Watch", 9 * HOUR, 30)))
+        store.choose(own.sessions, Sport.POWERLIFTING)
+        store.choose(listOf(Session(SessionType.ACTIVITY, 9 * HOUR, 9 * HOUR + 30 * MINUTE, 0, "Other")), Sport.YOGA)
+        store.remove(APPLE)
+        assertEquals(
+            mapOf((5 * HOUR + MINUTE to 6 * HOUR + 30 * MINUTE) to Sport.POWERLIFTING, (9 * HOUR to 9 * HOUR + 30 * MINUTE) to Sport.YOGA), store.chosen(),
+        )
     }
 }

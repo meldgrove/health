@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.meldgrove.health.core.APPLE
 import io.github.meldgrove.health.core.Factor
 import io.github.meldgrove.health.core.Finding
 import io.github.meldgrove.health.core.Group
@@ -66,9 +67,10 @@ private const val SOURCES = "SOURCES"
 private const val HEALTH_CONNECT = "HEALTH_CONNECT"
 private const val OPENSCALE = "OPENSCALE"
 private const val FROM_ZEPP = "FROM_ZEPP"
+private const val FROM_APPLE = "FROM_APPLE"
 private const val FIRST_SOURCE = "FIRST_SOURCE"
 private const val COPY = "COPY"
-private val BEFORE_VALUES = setOf(SETTINGS, SOURCES, HEALTH_CONNECT, OPENSCALE, FROM_ZEPP, FIRST_SOURCE, COPY)
+private val BEFORE_VALUES = setOf(SETTINGS, SOURCES, HEALTH_CONNECT, OPENSCALE, FROM_ZEPP, FROM_APPLE, FIRST_SOURCE, COPY)
 private const val PROFILE = "PROFILE"
 private const val ASKED = "ASKED"
 
@@ -104,6 +106,8 @@ class MainActivity : ComponentActivity() {
     private fun openSettings() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
     private val picker = registerForActivityResult(OpenDocument()) { uri -> uri?.let(app.zepp::open) }
+
+    private val applePicker = registerForActivityResult(OpenDocument()) { uri -> uri?.let(app.apple::open) }
 
     private val restorePicker = registerForActivityResult(OpenDocument()) { uri -> uri?.let(app.restore::open) }
 
@@ -179,11 +183,12 @@ class MainActivity : ComponentActivity() {
             if (page in BEFORE_VALUES || data != null) states.SaveableStateProvider("$tab$path") {
                 val measure = Measure.entries.find { it.name == page }
                 when {
-                    page == SOURCES -> SourcesScreen(app, { open(HEALTH_CONNECT) }, { open(OPENSCALE) }, { open(FROM_ZEPP) }, { open(FIRST_SOURCE) }, ::leave)
+                    page == SOURCES -> SourcesScreen(app, { open(HEALTH_CONNECT) }, { open(OPENSCALE) }, { open(FROM_ZEPP) }, { open(FROM_APPLE) }, { open(FIRST_SOURCE) }, ::leave)
                     page == HEALTH_CONNECT -> HealthConnectScreen(app, ::sourceName, { ask(HealthConnect.Type.entries.map { it.permission } + HealthConnect.HISTORY) }, ::leave)
                     page == OPENSCALE -> OpenScaleScreen(app, ::sourceName, { ask(listOf(OpenScale.PERMISSION)) }, ::leave)
                     // Some apps hand over a ZIP without saying that it is one.
                     page == FROM_ZEPP -> ZeppScreen(app, { picker.launch(arrayOf("*/*")) }, ::leave)
+                    page == FROM_APPLE -> AppleScreen(app, { applePicker.launch(arrayOf("*/*")) }, ::leave)
                     page == FIRST_SOURCE -> FirstSourceScreen(app, ::sourceName, ::appName, ::leave)
                     page == COPY -> CopyScreen(
                         app,
@@ -259,7 +264,7 @@ class MainActivity : ComponentActivity() {
 
     private fun sourceName(source: String): String = sourceText(source, appName = ::appName)
 
-    private fun appName(app: String): String = if (app == TYPED) "your own entries" else if (app == ZEPP) "Zepp export" else try {
+    private fun appName(app: String): String = if (app == TYPED) "your own entries" else if (app == ZEPP) "Zepp export" else if (app == APPLE) "Apple Health" else try {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(app, 0)).toString()
     } catch (_: PackageManager.NameNotFoundException) {
         app

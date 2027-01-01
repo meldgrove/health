@@ -13,6 +13,10 @@ abstract class FileImport(protected val app: HealthApp) {
     var running by mutableStateOf(false)
         private set
 
+    /** What a button says meanwhile. */
+    open val state get() = doing
+    private var doing by mutableStateOf("")
+
     /** What came out of it. */
     var result by mutableStateOf<String?>(null)
         protected set
@@ -27,9 +31,13 @@ abstract class FileImport(protected val app: HealthApp) {
         null
     } ?: throw FileProblem("This file could not be read.")
 
+    /** Takes back what came from a [source]. */
+    protected fun removing(source: String) = run("Removing …") { app.store.remove(source) }
+
     /** Leaving the app does not stop it. If Android ends the app, nothing of it is stored. */
-    protected fun run(work: () -> Unit) {
+    protected fun run(doing: String = "Importing …", work: () -> Unit) {
         if (running) return
+        this.doing = doing
         running = true
         problem = null
         result = null

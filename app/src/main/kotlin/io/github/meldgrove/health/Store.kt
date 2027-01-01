@@ -168,6 +168,8 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             db.clear(id)
             taken[id] = source to record
         }
+        // Only for these there is something to compare with. Looking at every stretch of an import takes minutes.
+        val withGone = db.rows("SELECT DISTINCT source FROM record WHERE state = $GONE") { getLong(0) }.toSet()
         val arriving = if (restored) taken.values.groupBy({ it.first }, { it.second }).mapValues { (_, own) -> own.flatMap { it.stretches } } else emptyMap()
         for ((id, its) in taken) {
             val (source, record) = its
@@ -180,7 +182,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
                 "INSERT OR REPLACE INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 arrayOf<Any?>(id, it.type.id, source, it.start, it.end, it.offset, it.title, it.stages.encode(it.start), it.startOffset.takeIf { start -> start != it.offset }),
             )
-            for (it in db.overlapping(id, GONE)) db.drop(it)
+            if (source in withGone) for (it in db.overlapping(id, GONE)) db.drop(it)
         }
     }
 
@@ -379,9 +381,21 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         )
     }
 
-    /** Takes an import back: as if this source had never been there. */
-    fun remove(source: String) = inTransaction { db ->
-        for (table in listOf("sample", "session", "record")) db.execSQL("DELETE FROM $table WHERE source = (SELECT id FROM source WHERE name = ?)", arrayOf(source))
+    /**
+     * Takes an import back: as if the app had never been there, nor any of its devices. What the person chose for a
+     * workout stays with its other recordings. Without any it waits for the file to come back.
+     */
+    fun remove(app: String) = inTransaction { db ->
+        val chosen = chosen()
+        val left = if (chosen.isEmpty()) emptyList() else workouts(0).mapNotNull { recordings ->
+            val (own, rest) = recordings.partition { (source) -> appOf(source) == app }
+            own.map { it.second }.find { (it.start to it.end) in chosen }?.takeIf { rest.isNotEmpty() }?.let { it to rest.map { (_, session) -> session } }
+        }
+        for (table in listOf("sample", "session", "record")) db.execSQL("DELETE FROM $table WHERE source IN (SELECT id FROM source WHERE $SAME_APP)", sameApp(app))
+        for ((said, rest) in left) {
+            db.choose(said, null)
+            choose(rest, chosen.getValue(said.start to said.end))
+        }
     }
 
     /** And for one blood pressure reading. */
@@ -597,7 +611,8 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         type.id, since,
     ) { getString(0) to Session(type, getLong(1), getLong(2), getInt(3), getString(4), decodeStages(getString(5), getLong(1)), getInt(6)) }
 
-    fun has(source: String): Boolean = readableDatabase.rows("SELECT 1 FROM record JOIN source ON source.id = source WHERE name = ? LIMIT 1", source) { true }.isNotEmpty()
+    /** The app or any of its devices. */
+    fun has(app: String): Boolean = readableDatabase.rows("SELECT 1 FROM record JOIN source ON source.id = source WHERE $SAME_APP LIMIT 1", *sameApp(app)) { true }.isNotEmpty()
 
     /** From when to when some sources have values. Null without any. */
     fun span(from: (String) -> Boolean): Pair<Long, Long>? = begins(from).let { all ->
@@ -606,8 +621,8 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         ends.maxOrNull()?.let { end -> all.minOfOrNull { it.second }?.to(end) }
     }
 
-    /** Since when a source has values of each type, the oldest first. Without the details of activities. */
-    fun since(source: String): List<Pair<String, Long>> = begins { it == source }.filter { (type) -> type !in IN_WORKOUTS.map { it.title } }.sortedBy { it.second }
+    /** Since when some sources have values of each type, the oldest first. Without the details of activities. */
+    fun since(from: (String) -> Boolean): List<Pair<String, Long>> = begins(from).filter { (type) -> type !in IN_WORKOUTS.map { it.title } }.sortedBy { it.second }
 
     private fun begins(from: (String) -> Boolean): List<Pair<String, Long>> = ids(from).let { ids ->
         Metric.entries.mapNotNull { metric -> oldest("sample", metric.id, ids)?.let { metric.title to it } } +

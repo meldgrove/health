@@ -59,7 +59,7 @@ fun CopyScreen(
         if (sync == null) {
             Label("Off. The data exists only on this phone.", 16)
             Soft("With a server of your own, the app can keep a copy there. Scan the code your server shows with the camera, or copy its link and paste it here.", Modifier.padding(top = 4.dp))
-            QuietButton("Paste link", Modifier.padding(top = 12.dp), onPaste)
+            QuietButton("Paste link", Modifier.padding(top = 12.dp), onClick = onPaste)
             if (pasteProblem != null) Label(pasteProblem, 14, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = palette.warn)
         } else {
             Label("On, through ${sync.host}", 16)
@@ -82,7 +82,7 @@ fun CopyScreen(
                 Soft("To save battery, Android may not let the app send while it is closed. Under \"App battery usage\", tap \"Allow background usage\" and choose \"Unrestricted\".", Modifier.padding(top = 8.dp))
                 Button("Open app settings", Modifier.padding(top = 12.dp), onClick = onOpenSettings)
             }
-            QuietButton("Turn off", Modifier.padding(top = 12.dp), app::turnSyncOff)
+            QuietButton("Turn off", Modifier.padding(top = 12.dp), onClick = app::turnSyncOff)
         }
     }
     if (sync != null) RestoreCard(app.restore, onPickRestore)
