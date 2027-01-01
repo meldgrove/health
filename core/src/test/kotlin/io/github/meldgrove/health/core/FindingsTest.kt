@@ -48,7 +48,7 @@ class FindingsTest {
             assertEquals("all are tested", Question.entries.size * Outcome.entries.size, found.sumOf { it.clear.size + it.unclear.size })
             found.any { it.clear.isNotEmpty() }
         }
-        // One in twenty is allowed. Of 1000 it was 20.
+        // One in twenty is allowed. Of 1000 it was 21.
         assertTrue("$wrong of 200 people", wrong <= 10)
     }
 
@@ -88,19 +88,22 @@ class FindingsTest {
         val sauna = mapOf(answers(Question.SAUNA) { if (it % 3 == 0) 1.0 else 0.0 })
         val hrv = Finding.of(mapOf(Measure.HRV to nights({ if (it < 60) "new" else "old" }) { 50.0 }), sauna, today).of(Question.SAUNA, Outcome.HRV)
         assertEquals(120, hrv.more.values.size + hrv.less.values.size)
-        val lately = mapOf(answers(Question.SAUNA) { if (it > 40) null else if (it % 3 == 0) 1.0 else 0.0 })
-        assertEquals("the one worn since the journal began", 41, Finding.of(mapOf(Measure.HRV to nights({ if (it < 60) "new" else "old" }) { 50.0 }), lately, today).of(Question.SAUNA, Outcome.HRV).let { it.more.values.size + it.less.values.size })
+        val lately = mapOf(answers(Question.SAUNA) { if (it > 40) null else if (it % 3 == 0) 1.0 else 0.0 }, answers(Question.STRESS) { 0.0 })
+        assertEquals("the one worn since this was asked", 41, Finding.of(mapOf(Measure.HRV to nights({ if (it < 60) "new" else "old" }) { 50.0 }), lately, today).of(Question.SAUNA, Outcome.HRV).let { it.more.values.size + it.less.values.size })
     }
 
     @Test
     fun `many equal ratings do not make chance look small`() {
-        /** So many of both sides are rated 8, the others 7. The results are from the hypergeometric distribution. */
-        fun likely(more: Int, of: Int, less: Int, ofLess: Int) =
-            Finding.likely(List(of) { true to if (it < more) 8.0 else 7.0 } + List(ofLess) { false to if (it < less) 8.0 else 7.0 })
-        assertEquals(.0916, likely(8, 10, 42, 90), .006)
-        assertEquals(.00298, likely(5, 10, 8, 90), .00001)
-        assertEquals("the other way round", .00298, likely(8, 90, 5, 10), .00001)
-        assertEquals("too many nights to count, and rather too careful", .00434, likely(25, 40, 35, 100), .0015)
+        /** So many nights with each rating from 6 on. */
+        fun chance(more: List<Int>, less: List<Int>) =
+            Finding.counted(listOf(true to more, false to less).flatMap { (side, counts) -> counts.flatMapIndexed { i, count -> List(count) { side to 6.0 + i } } })
+        // Counted with a program of its own.
+        assertEquals(.09165, chance(listOf(2, 8), listOf(48, 42)), .00001)
+        assertEquals(.00298, chance(listOf(5, 5), listOf(82, 8)), .00001)
+        assertEquals("the other way round", .00298, chance(listOf(82, 8), listOf(5, 5)), .00001)
+        assertEquals(.06325, chance(listOf(14, 24, 0, 0), listOf(24, 12, 1, 1)), .00001)
+        assertEquals("all different", 2 / 184_756.0, Finding.counted(List(20) { (it < 10) to it.toDouble() }), 1e-12)
+        assertEquals(1.0, chance(listOf(10), listOf(10)), 0.0)
     }
 
     @Test

@@ -106,9 +106,6 @@ class Snapshot(
 
     val connections by lazy { Connection.of(values, today, answers.unusual) }
 
-    /** What the journal shows together with the nights. */
-    val findings by lazy { Finding.of(days, answers, today) }
-
     /** How many of the last [days] nights are left out of these. */
     fun unusual(days: Long) = answers.unusual.count { it > today.minusDays(days) && it <= today }
 
@@ -138,6 +135,10 @@ class HealthApp : Application() {
     /** Null until the database has answered. */
     var snapshot by mutableStateOf<Snapshot?>(null)
         private set
+
+    /** What the journal shows together with the nights. Comes a little after the [snapshot]. */
+    var findings by mutableStateOf<List<Finding>>(emptyList())
+        private set
     var reading by mutableStateOf(false)
         private set
 
@@ -160,9 +161,12 @@ class HealthApp : Application() {
             changes.collectLatest {
                 // Before the first screen, which waits with the values until the journal is answered.
                 answers = withContext(Dispatchers.IO) { store.answers() }
-                // Two years of heart rate and the findings take a moment, and Today does not need them.
+                // Two years of heart rate take a moment, and Today does not need them.
                 if (snapshot == null) snapshot = withContext(Dispatchers.IO) { load(RECENT, answers) }
-                snapshot = withContext(Dispatchers.IO) { load(ALL, answers).also { it.findings } }
+                val all = withContext(Dispatchers.IO) { load(ALL, answers) }
+                snapshot = all
+                // No page waits for these.
+                findings = withContext(Dispatchers.Default) { Finding.of(all.days, answers, all.today) }
             }
         }
     }

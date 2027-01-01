@@ -36,7 +36,7 @@ import kotlin.random.Random
 
 /** What happens on the same days. It shows what goes along with what, and never says why. */
 @Composable
-fun InsightsScreen(data: Snapshot, onSettings: () -> Unit) = Screen {
+fun InsightsScreen(data: Snapshot, findings: List<Finding>, onSettings: () -> Unit) = Screen {
     Title("Insights", "What happens on the same days") { SettingsButton(onSettings) }
     SideBySide(data)
     Card {
@@ -49,7 +49,7 @@ fun InsightsScreen(data: Snapshot, onSettings: () -> Unit) = Screen {
         Soft(ALONG + if (data.connections.any { it.enough && it.few }) " Few days on one side say little." else "", Modifier.padding(top = 16.dp), 13)
         LeftOut(data.unusual(Connection.DAYS))
     }
-    if (data.findings.isNotEmpty()) FromJournal(data)
+    if (findings.isNotEmpty()) FromJournal(findings, data.unusual(Finding.DAYS))
 }
 
 @Composable
@@ -59,10 +59,10 @@ private fun LeftOut(nights: Int) {
 
 /** The answers about a day next to the night after it. Says just as clearly where there is nothing to see. */
 @Composable
-private fun FromJournal(data: Snapshot) = Card {
+private fun FromJournal(findings: List<Finding>, unusual: Int) = Card {
     Heading("From your journal")
     Soft("The last ${Finding.DAYS} days: your answers about a day, next to the night after it.", Modifier.padding(top = 2.dp))
-    val (clear, rest) = data.findings.partition { it.clear.isNotEmpty() }
+    val (clear, rest) = findings.partition { it.clear.isNotEmpty() }
     val (unclear, missing) = rest.partition { it.unclear.isNotEmpty() }
     for (finding in clear) {
         Label(finding.question.title, 16, Modifier.padding(top = 18.dp).semantics { heading() }, FontWeight.SemiBold)
@@ -83,7 +83,7 @@ private fun FromJournal(data: Snapshot) = Card {
         Soft(missing.joinToString { "${it.question.title} (${if (it.nights < Finding.ENOUGH) "${it.nights}" else "too few in one half"})" }, Modifier.padding(top = 4.dp))
     }
     Soft("A difference shows only if chance alone would hardly make it, and if the older and the newer half of the nights agree. " + ALONG, Modifier.padding(top = 16.dp), 13)
-    LeftOut(data.unusual(Finding.DAYS))
+    LeftOut(unusual)
 }
 
 const val ALONG = "These values go along with each other. That does not show that one causes the other."
