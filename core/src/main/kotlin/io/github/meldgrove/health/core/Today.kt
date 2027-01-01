@@ -74,7 +74,7 @@ class StepTimes(days: Map<LocalDate, List<Sample>>, private val today: LocalDate
     companion object {
         /** [all]: every record with its source. Each day counts with the source of its value in [days]. */
         fun of(all: List<Pair<String, Sample>>, days: Map<LocalDate, DayValue>, today: LocalDate, until: Int, from: Map<LocalDate, Int>): StepTimes {
-            val parts = all.groupBy({ it.first }, { it.second }).flatMap { (source, own) -> counted(own).flatMap { it.perDay() }.filter { days[dayOf(it.start, it.offset)]?.source == source } }
+            val parts = all.groupBy({ it.first }, { it.second }).flatMap { (source, own) -> WholeSteps().let { own.flatMap(it::of) }.filter { days[dayOf(it.start, it.offset)]?.source == source } }
             return StepTimes(parts.groupBy { dayOf(it.start, it.offset) }, today, until, from)
         }
 

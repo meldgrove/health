@@ -408,17 +408,32 @@ const sum = (stretches) => stretches.reduce((all, row) => all + row.value, null)
 /** Adds up stretches of one source. Null without any. */
 export const addUp = (rows) => sum(counted(rows))
 
-/** Steps in one part for each day by the clock, as if they were spread evenly. Each part is whole, and together they are as many as before. */
+/** In one part for each day by the clock, as if it was spread evenly. */
 function perDay(row) {
-  const midnight = (dayOf(row.start, row.offset) + 1) * DAY - row.offset * 1000, steps = Math.round(row.value)
-  if (row.end <= midnight) return [{ ...row, value: steps }]
-  const before = Math.round(steps * (midnight - row.start) / (row.end - row.start))
-  return [{ ...row, end: midnight, value: before }, ...perDay({ ...row, start: midnight, value: steps - before })]
+  const midnight = (dayOf(row.start, row.offset) + 1) * DAY - row.offset * 1000
+  if (row.end <= midnight) return [row]
+  const part = (start, end) => ({ ...row, start, end, value: row.value * (end - start) / (row.end - row.start) })
+  return [part(row.start, midnight), ...perDay(part(midnight, row.end))]
+}
+
+/** What the records of steps of one source add to each day. Every part is whole, and together they are as many as there were. */
+function wholeSteps(rows) {
+  const whole = new Set(rows)
+  let sum = 0
+  return counted(rows).flatMap((row) => {
+    // Rounded as a sum for as long as records overlap, or each of them could add half a step.
+    if (whole.has(row)) sum = 0
+    return perDay(row).map((part) => {
+      const before = Math.round(sum)
+      sum += part.value
+      return { ...part, value: Math.round(sum) - before }
+    })
+  })
 }
 
 /** The steps of each day and source: [day, value, source]. rows: { source, start, end, offset, value }. */
 export const stepsPerDay = (rows) => [...Map.groupBy(rows, (row) => row.source)].flatMap(([source, own]) =>
-  [...Map.groupBy(counted(own).flatMap(perDay), (row) => dayOf(row.start, row.offset))].map(([day, parts]) => [day, parts.reduce((sum, row) => sum + row.value, 0), source]))
+  [...Map.groupBy(wholeSteps(own), (row) => dayOf(row.start, row.offset))].map(([day, parts]) => [day, parts.reduce((sum, row) => sum + row.value, 0), source]))
 
 /**
  * An activity as its first recording measured it. What that did not measure comes from the first
