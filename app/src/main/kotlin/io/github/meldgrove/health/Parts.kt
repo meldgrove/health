@@ -360,7 +360,8 @@ fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier, sides: Dp = 1
 fun Link(text: String, onClick: () -> Unit) = Row(
     Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick), Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
 ) {
-    Label(text, 15, weight = FontWeight.SemiBold)
+    // The sign keeps its place where the text needs two lines.
+    Label(text, 15, Modifier.weight(1f, false), FontWeight.SemiBold)
     Icon(Sign.NEXT, size = 16.dp)
 }
 

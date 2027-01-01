@@ -34,6 +34,42 @@ enum class Circumstance(override val title: String, override val after: String) 
  */
 internal class Split(val more: String, val less: String, val detail: String?, val days: Map<LocalDate, Boolean>)
 
+/** The mornings after something, to find them in a chart. [title] and [after] as in [Factor]. [detail]: what counts, where the title does not say it. */
+data class Marks(val name: String, val title: String, val after: String, val detail: String?, val days: Set<LocalDate>) {
+    companion object {
+        /** What the person said comes first. With the same sides as the findings. Unusual nights are marked too, here they are only looked at. */
+        fun of(values: Map<Measure, Map<LocalDate, DayValue>>, answers: Answers, today: LocalDate): List<Marks> {
+            val mornings = (0 until Finding.DAYS).map(today::minusDays)
+            val unusual = answers.unusual.filterTo(mutableSetOf()) { it in mornings }
+            return ((Question.entries + Circumstance.entries).mapNotNull { factor ->
+                factor.split(values, answers, mornings)?.let { Marks(factor.name, factor.title, factor.after, it.detail, it.days.filterValues { more -> more }.keys) }
+            } + Marks(Metric.UNUSUAL_NIGHT.name, Metric.UNUSUAL_NIGHT.title, "Unusual nights", null, unusual)).filter { it.days.isNotEmpty() }
+        }
+    }
+}
+
+/** Questions the person wants to come back to, the newest first. Keeping one tests nothing more: all are compared anyway. */
+data class Kept(val all: List<Pair<Factor, Outcome>> = emptyList()) {
+    operator fun contains(question: Pair<Factor, Outcome>) = question in all
+
+    fun add(question: Pair<Factor, Outcome>) = if (question in all) this else Kept(listOf(question) + all)
+
+    fun remove(question: Pair<Factor, Outcome>) = Kept(all - question)
+
+    fun encode(): String = all.joinToString(",") { (factor, outcome) -> "${factor.name}:${outcome.name}" }
+
+    companion object {
+        /** Leaves out what this version does not know. */
+        fun decode(text: String) = Kept(
+            text.split(',').mapNotNull { part ->
+                val factor = Factor.of(part.substringBefore(':'))
+                val outcome = Outcome.entries.find { it.name == part.substringAfter(':', "") }
+                if (factor == null || outcome == null) null else factor to outcome
+            }.distinct(),
+        )
+    }
+}
+
 /** Null if nothing is known about it. The mornings are those that count, and no night is looked at to choose where a side begins. */
 internal fun Factor.split(values: Map<Measure, Map<LocalDate, DayValue>>, answers: Answers, mornings: List<LocalDate>): Split? = when (this) {
     is Question -> split(answers[metric].orEmpty(), mornings)

@@ -19,7 +19,9 @@ import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.Journal
 import io.github.meldgrove.health.core.MINUTE
+import io.github.meldgrove.health.core.Kept
 import io.github.meldgrove.health.core.Mailbox
+import io.github.meldgrove.health.core.Marks
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Night
@@ -112,7 +114,7 @@ class Snapshot(
 }
 
 /** What the values of many nights say together. */
-class Insights(val findings: List<Finding>, val changes: List<Change>) {
+class Insights(val findings: List<Finding>, val changes: List<Change>, val marks: List<Marks>) {
     /** The largest difference first. */
     val clear = findings.filter { it.clear.isNotEmpty() }.sortedByDescending { it.strength }
 }
@@ -163,6 +165,7 @@ class HealthApp : Application() {
         sleepNeed = settings.getLong("sleep_need", SleepParts.NEED)
         tiles = settings.getString("tiles", null)?.let(Tiles::decode) ?: Tiles.DEFAULT
         asked = Asked.decode(settings.getString("asked", "")!!)
+        kept = Kept.decode(settings.getString("kept", "")!!)
         settings.getString("journal", null)?.let { journal = Journal.decode(it) }
         journalDone = settings.getLong("journal_done", 0).takeIf { it > 0 }?.let(LocalDate::ofEpochDay)
         sync.restoreJob()
@@ -173,7 +176,7 @@ class HealthApp : Application() {
                 // Two years of heart rate take a moment, and Today does not need them.
                 if (snapshot == null) snapshot = withContext(Dispatchers.IO) { load(RECENT, answers) }
                 val all = withContext(Dispatchers.IO) { load(ALL, answers) }
-                val found = withContext(Dispatchers.Default) { Insights(Finding.of(all.days, answers, all.today), Change.of(all.days, all.today)) }
+                val found = withContext(Dispatchers.Default) { Insights(Finding.of(all.days, answers, all.today), Change.of(all.days, all.today), Marks.of(all.days, answers, all.today)) }
                 // Together, so that they never show next to other nights than their own.
                 snapshot = all
                 insights = found
@@ -189,6 +192,15 @@ class HealthApp : Application() {
         if (tiles == this.tiles) return
         this.tiles = tiles
         settings.edit { putString("tiles", tiles.encode()) }
+    }
+
+    /** The questions about the nights that the person wants to come back to. */
+    var kept by mutableStateOf(Kept())
+        private set
+
+    fun keep(kept: Kept) {
+        this.kept = kept
+        settings.edit { putString("kept", kept.encode()) }
     }
 
     /** What the person wants to be asked for. */

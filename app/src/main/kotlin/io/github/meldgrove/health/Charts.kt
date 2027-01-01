@@ -111,6 +111,12 @@ class Plot(private val scope: DrawScope, private val measurer: TextMeasurer, val
     /** Behind days without a value, or an empty place would look like a low one. */
     fun gap(from: Float, to: Float) = drawRect(colors.soft.copy(alpha = GAP), Offset(from, 0f), Size(to - from, plot))
 
+    /** A day to look for: a thin line with a dot at the top, so that it is no gap. */
+    fun mark(x: Float) {
+        drawLine(colors.ink.copy(alpha = .35f), Offset(x, 3.dp.toPx()), Offset(x, plot), 1.5.dp.toPx())
+        drawCircle(colors.ink, 3.dp.toPx(), Offset(x, 3.dp.toPx()))
+    }
+
     /** The usual range as a band behind a line, open where nothing was usual. From left to right: x, upper and lower end. */
     fun band(places: List<Triple<Float, Float, Float>?>, color: Color) = stretches(places) { run ->
         val path = Path().apply {
@@ -214,6 +220,7 @@ fun Trend.reading(touch: Offset, measure: Measure): String = reading(touch) { po
 @Composable
 fun TrendChart(
     trend: Trend, measure: Measure, height: Dp, touch: Touch?, dates: Boolean = true, second: Trend? = null, average: String? = trend.average?.let(measure::text),
+    marks: Set<LocalDate> = emptySet(),
 ) {
     val points = trend.points
     val color = palette.of(measure)
@@ -226,6 +233,7 @@ fun TrendChart(
         fun x(i: Int) = edge + (wide - 2 * edge) * i / points.lastIndex
         val half = (x(1) - x(0)) / 2
         if (measure.daily) for (it in trend.gaps) gap((x(it.first) - half).coerceAtLeast(0f), (x(it.last) + half).coerceAtMost(wide))
+        if (!weeks) points.forEachIndexed { i, it -> if (it.to in marks) mark(x(i)) }
         if (values.isEmpty()) return@Chart
         val (low, high) = measure.scale(values)
         val scale = Scale(low, high, plot, 5.dp.toPx())

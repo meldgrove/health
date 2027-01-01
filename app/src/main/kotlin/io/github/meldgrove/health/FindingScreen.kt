@@ -143,7 +143,7 @@ fun ChangeScreen(change: Change?, measure: Measure, onOpen: (Measure) -> Unit, o
 
 /** The days of both sides as dots on one scale, with the middle value of each, and the ends of the scale. */
 @Composable
-private fun Sides(first: Finding.Side, second: Finding.Side, color: Color, text: (Double) -> String) = Column {
+fun Sides(first: Finding.Side, second: Finding.Side, color: Color, text: (Double) -> String) = Column {
     val sides = listOf(first, second)
     val all = sides.flatMap { it.values }
     val low = all.min()

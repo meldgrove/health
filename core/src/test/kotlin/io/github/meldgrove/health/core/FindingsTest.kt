@@ -207,6 +207,31 @@ class FindingsTest {
     }
 
     @Test
+    fun `marks the mornings after something`() {
+        val answers = mapOf(
+            answers(Question.ALCOHOL) { if (it == 2 || it == 5) 2.0 else if (it < 20) 0.0 else null }, answers(Question.STRESS) { 0.0 },
+            Metric.UNUSUAL_NIGHT to mapOf(mornings[5] to Disturbance.NOISE.value, today.minusDays(Finding.DAYS) to Disturbance.NOISE.value),
+        )
+        val marks = Marks.of(emptyMap(), answers, today).associateBy { it.name }
+        assertEquals("not what never happened", listOf("ALCOHOL", "WEEKEND", "UNUSUAL_NIGHT"), marks.keys.toList())
+        assertEquals("an unusual one too", setOf(mornings[2], mornings[5]), marks.getValue("ALCOHOL").days)
+        assertEquals(setOf(mornings[5]), marks.getValue("UNUSUAL_NIGHT").days)
+    }
+
+    @Test
+    fun `keeps questions, the newest first`() {
+        val kept = Kept().add(Question.ALCOHOL to Outcome.HRV).add(Circumstance.WEEKEND to Outcome.SLEEP).add(Question.ALCOHOL to Outcome.HRV)
+        assertEquals("WEEKEND:SLEEP,ALCOHOL:HRV", kept.encode())
+        assertEquals(kept, Kept.decode(kept.encode()))
+        assertEquals(Kept(listOf(Question.ALCOHOL to Outcome.HRV)), kept.remove(Circumstance.WEEKEND to Outcome.SLEEP))
+        assertEquals("what a newer version stored is left out", kept, Kept.decode("WEEKEND:SLEEP,MOON:HRV,NAP:HAPPINESS,NAP,ALCOHOL:HRV"))
+        assertEquals(Kept(), Kept.decode(""))
+    }
+
+    @Test
+    fun `names of factors are stored, so each is there once`() = assertEquals(Factor.all.size, Factor.all.map { it.name }.toSet().size)
+
+    @Test
     fun `the sides have names`() {
         fun names(scale: Scale) = scale.answers.drop(1).map { scale.sides(it.value).first }
         assertEquals(listOf("Yes"), names(Scale.YES_NO))
