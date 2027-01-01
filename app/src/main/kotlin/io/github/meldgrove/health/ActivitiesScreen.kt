@@ -106,7 +106,7 @@ private fun Detail(
     if (workout.others.isNotEmpty()) Recordings(workout, activity, appName, onShow)
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Fact(time(session.end - session.start), "Time", Modifier.weight(1f))
-        Fact(average(readings)?.let { number(it) + " bpm" } ?: "none", "Average heart rate", Modifier.weight(1f))
+        Fact(average(readings, session.end)?.let { number(it) + " bpm" } ?: "none", "Average heart rate", Modifier.weight(1f))
     }
     for (pair in measured?.facts.orEmpty().chunked(2)) Row(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
         for (it in pair) Fact(it.value, it.name, Modifier.weight(1f))
@@ -209,7 +209,7 @@ private const val REST = MINUTE / 6
 @Composable
 private fun Curve(
     name: String, session: Session, readings: List<Sample>, color: Color, touch: Touch, modifier: Modifier = Modifier, lines: List<Int> = emptyList(), top: String = "highest",
-    shortestGap: Long = 20 * MINUTE, format: (Double) -> String,
+    shortestGap: Long = 2 * MINUTE, format: (Double) -> String,
 ) = Column(modifier) {
     val runs = remember(readings) { runs(readings, shortestGap) }
     val low = readings.minOf { it.value }
@@ -243,7 +243,7 @@ private fun Item(activity: Activity, zones: Zones, today: LocalDate, onOpen: () 
     Head(activity.name, date(activity.session, today))
     Row(Modifier.fillMaxWidth()) {
         Soft(time(activity.session.end - activity.session.start), Modifier.weight(1f), 16)
-        val average = remember(activity) { average(activity.heartRate) }
+        val average = remember(activity) { average(activity.heartRate, activity.session.end) }
         if (average == null) Soft("No heart rate", size = 16, align = TextAlign.End) else Label(number(average) + " bpm", 16)
     }
     if (activity.heartRate.isNotEmpty()) ZoneBar(zones.times(activity.heartRate, activity.session.end), activity.session)

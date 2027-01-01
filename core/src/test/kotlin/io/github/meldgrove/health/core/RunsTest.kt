@@ -43,6 +43,22 @@ class RunsTest {
     }
 
     @Test
+    fun `the last reading of a workout does not last into the rest after it`() {
+        val workout = (0 until 3600).map { Sample(Metric.HEART_RATE, it * 1000L, it * 1000L, 0, 150.0) }
+        val rest = (3..8).map { Sample(Metric.HEART_RATE, it * HOUR / 2, it * HOUR / 2, 0, 60.0) }
+        val lengths = lengths(workout + rest)
+        assertEquals(HOUR, lengths.take(3600).sum())
+        assertEquals(List(6) { HOUR / 2 }, lengths.drop(3600))
+    }
+
+    @Test
+    fun `two readings count the time between them`() = assertEquals(listOf(HOUR / 2, HOUR / 2), lengths(at(0, 30), end = HOUR))
+
+    @Test
+    fun `an average counts the last reading until the end`() =
+        assertEquals((60 * 2 + 150 / 6.0) / (2 + 1 / 6.0), average(listOf(60.0, 60.0, 150.0).mapIndexed { i, it -> Sample(Metric.HEART_RATE, i * MINUTE, i * MINUTE, 0, it) }, 2 * MINUTE + 10_000)!!, .001)
+
+    @Test
     fun `a gap counts as long as the reading before it, also in a part with many readings`() {
         val seconds = (0..59).map { Sample(Metric.HEART_RATE, it * 1000L, it * 1000L, 0, 180.0) }
         assertEquals(MINUTE, lengths(seconds, end = HOUR).sum())

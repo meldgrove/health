@@ -193,8 +193,11 @@ class EffortTimes(readings: Map<LocalDate, Map<String, List<Sample>>>, effort: E
     private companion object {
         const val DAY = 24 * 60
 
-        /** So many minutes each reading counts. */
-        fun List<Sample>.withLengths(): List<Pair<Sample, Double>> = lengths(this).mapIndexed { i, it -> this[i] to it.toDouble() / MINUTE }
+        /** So many minutes each reading counts, until midnight at most. */
+        fun List<Sample>.withLengths(): List<Pair<Sample, Double>> = lengths(this).mapIndexed { i, it ->
+            val left = 24 * HOUR - Math.floorMod(this[i].start + this[i].offset * 1000L, 24 * HOUR)
+            this[i] to minOf(it, left).toDouble() / MINUTE
+        }
     }
 }
 

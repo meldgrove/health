@@ -163,7 +163,7 @@
 - **Breathing rate, blood oxygen and skin temperature count only during the
   night.** Some devices measure all day, and movement and warm rooms change the
   values.
-- **Each half hour counts once in the average heart rate of a day,** and each minute once within it.
+- **Each half hour counts once in the average heart rate of a day,** and each ten minutes once within it.
   Devices measure every second during a workout, but only every one to ten minutes otherwise.
   Averaged per reading, an hour of sport would outweigh the day. Days measured for less than two
   thirds are left out.

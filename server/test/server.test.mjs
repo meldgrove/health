@@ -78,7 +78,7 @@ test("counts like the app", () => {
   }
   for (const { readings, end, highest, expected, missing, average, runs } of zones) {
     assert.deepEqual(Numbers.zoneTimes(readings, end, highest), expected)
-    assert.deepEqual([Numbers.missingTime(expected, end), readings.length ? rounded(Numbers.average(readings)) : Numbers.average(readings), Numbers.runs(readings, 2 * Numbers.MINUTE).map((run) => run.length)], [missing, average, runs])
+    assert.deepEqual([Numbers.missingTime(expected, end), readings.length ? rounded(Numbers.average(readings, end)) : Numbers.average(readings, end), Numbers.runs(readings, 2 * Numbers.MINUTE).map((run) => run.length)], [missing, average, runs])
   }
 })
 

@@ -152,7 +152,7 @@ class VectorsTest {
                     val times = Zones(it.number("highest").toInt()).times(readings, it.number("end"))
                     add(JsonObject(it + mapOf(
                         "expected" to JsonArray(times.map(::JsonPrimitive)), "missing" to JsonPrimitive(Zones.missing(times, it.number("end"))),
-                        "average" to num(average(readings)), "runs" to JsonArray(runs(readings, 2 * MINUTE).map { run -> JsonPrimitive(run.size) }),
+                        "average" to num(average(readings, it.number("end"))), "runs" to JsonArray(runs(readings, 2 * MINUTE).map { run -> JsonPrimitive(run.size) }),
                     )))
                 }
             })

@@ -324,7 +324,7 @@ const nameOf = (a) => a.chosen || a.title || "Activity"
 const notMeasured = (a) => missingTime(a.zones, a.end - a.start)
 const zoneBar = (a) => el("div", { class: "zones", role: "img", "aria-label": [...a.zones.map((z, i) => z && `zone ${i + 1}: ${time(z)}`), notMeasured(a) && `not measured: ${time(notMeasured(a))}`].filter(Boolean).join(", ") },
   a.zones.map((z, i) => z > 0 && el("i", { style: `flex:${z};background:var(--zone${i + 1})` })), notMeasured(a) > 0 && el("i", { style: `flex:${notMeasured(a)};background:var(--hair)` }))
-const pulse = (a) => `${number(average(a.heart))} bpm`
+const pulse = (a) => `${number(average(a.heart, a.end))} bpm`
 const when = (a) => { const d = dayOf(a.start, a.offset); return `${d === today() ? "Today" : day(d, "week")}, ${clock(a.start, a.offset)}` }
 
 const recordings = (a) => [a, ...a.others]
@@ -336,13 +336,13 @@ const nameAmong = (source, all, name) => new Set(all.filter((s) => name(s) === n
   : `${shortName(source)}, through ${SOURCES[source.split("/")[0]] ?? source.split("/")[0]}`
 
 /** Readings during an activity, all on the same time axis. lines: drawn across with their number. */
-function curve({ title, a, readings, stroke, text, top = "highest", lines = [], shortest, height = 90 }) {
+function curve({ title, a, readings, stroke, text, top = "highest", lines = [], shortest = 2 * MINUTE, height = 90 }) {
   const values = readings.map((r) => r[1]), low = Math.min(...values), high = Math.max(...values), length = a.end - a.start, split = runs(readings, shortest)
   const highest = `${top} ${text(high)}`, above = head(title, highest)
   return [above.node, chart({
     label: `${title} during the activity, ${highest}`, height, right: 34,
     onPoint(at) {
-      const found = at === null ? null : closest(split, a.start + at * length, shortest && shortest / 4)
+      const found = at === null ? null : closest(split, a.start + at * length, shortest / 4)
       above.show(at === null ? null : `${time(at * length)} · ${found ? text(found[1]) : "no value"}`)
     },
     draw({ wide, height, grid, line, axis }) {

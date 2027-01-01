@@ -444,12 +444,12 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     ) { if (isNull(0)) null else getLong(0) }.single()
 
     /**
-     * The average heart rate in each stretch of so many [minutes] of a day. Each minute counts once:
-     * during a workout some devices write a reading every second, which would outweigh the rest of the day.
+     * The average heart rate in each stretch of so many [minutes] of a day. Ten minutes count once:
+     * during a workout some devices write a reading every second, but only every ten minutes before and after it.
      */
     fun heartRateByTime(since: Long, minutes: Int): List<SlotValue> = readableDatabase.rows(
-        "SELECT (minute * 60 + offset_s) / 86400 AS day, name, (minute * 60 + offset_s) % 86400 / ${minutes * 60} AS slot, avg(value) FROM " +
-            "(SELECT start / $MINUTE AS minute, source, offset_s, avg(value) AS value FROM sample WHERE type = ? AND start >= ? GROUP BY minute, source, offset_s) " +
+        "SELECT (ten * 600 + offset_s) / 86400 AS day, name, (ten * 600 + offset_s) % 86400 / ${minutes * 60} AS slot, avg(value) FROM " +
+            "(SELECT start / ${10 * MINUTE} AS ten, source, offset_s, avg(value) AS value FROM sample WHERE type = ? AND start >= ? GROUP BY ten, source, offset_s) " +
             "$FROM_SOURCE GROUP BY day, source, slot",
         Metric.HEART_RATE.id, since,
     ) { SlotValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getInt(2), getDouble(3)) }

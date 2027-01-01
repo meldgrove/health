@@ -2586,7 +2586,7 @@
      ],
      [
       "Average power",
-      "166 W"
+      "171 W"
      ],
      [
       "Average cadence",
@@ -3285,14 +3285,14 @@
    "end": 3300000,
    "highest": 190,
    "expected": [
-    3000000,
+    2780000,
     0,
     300000,
     0,
     0
    ],
    "missing": 0,
-   "average": 73.636364,
+   "average": 73.896104,
    "runs": [
     22
    ]
