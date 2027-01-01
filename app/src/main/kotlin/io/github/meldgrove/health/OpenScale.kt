@@ -43,7 +43,8 @@ class OpenScale(private val context: Context, private val store: Store) {
             val same = before?.among(people)
             val chosen = same.takeIf { person == before?.id } ?: people.find { it.id == person } ?: same ?: people.firstOrNull()
             if (chosen != null) {
-                val measurements = query("measurements/${chosen.id}") { measurement() }
+                val offsets = store.scaleOffsets()
+                val measurements = query("measurements/${chosen.id}") { measurement(offsets) }
                 person = chosen.id
                 store.setPerson(chosen, people)
                 store.put(measurements)
@@ -58,11 +59,11 @@ class OpenScale(private val context: Context, private val store: Store) {
         store.save(OPEN_SCALE, Progress(null, System.currentTimeMillis(), true, error))
     }
 
-    private fun Cursor.measurement(): Record {
+    private fun Cursor.measurement(offsets: Map<Long, Int>): Record {
         val body = getString(column("values_json"))?.let(BodyMeasurement::parse) ?: throw OldVersion()
         val time = getLong(column("datetime"))
-        // openScale names no time zone, so the phone's own one has to do.
-        val offset = ZoneId.systemDefault().rules.getOffset(Instant.ofEpochMilli(time)).totalSeconds
+        // openScale names no time zone, so the phone's own one has to do: that of the first time it was read, or a trip would move it to another day.
+        val offset = offsets[time] ?: ZoneId.systemDefault().rules.getOffset(Instant.ofEpochMilli(time)).totalSeconds
         val samples = listOf(Metric.WEIGHT to body.weightKg, Metric.BODY_FAT to body.fatPercent, Metric.MUSCLE to body.musclePercent)
             .mapNotNull { (metric, value) -> value?.let { Sample(metric, time, time, offset, it) } }
         // Not by openScale's own number: those start again when it is reset.

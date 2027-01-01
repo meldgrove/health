@@ -45,11 +45,11 @@ data class Sheet(val type: String, val source: String, val day: Long, val rows: 
 /**
  * The content of a package. [number] grows with every package, so an old one never replaces a newer one.
  * [phone] tells the server whether this is a new phone that does not have the history. Null for one that sent before there were such numbers.
- * [highestHeartRate] and [profile] are null until the person sets them.
+ * [highestHeartRate] and [profile] are null until the person sets them. [person]: whose openScale's measurements are, null without any.
  */
-fun packageText(number: Long, phone: Long?, highestHeartRate: Int?, profile: Profile?, order: Order, sheets: List<String>): String {
+fun packageText(number: Long, phone: Long?, highestHeartRate: Int?, profile: Profile?, order: Order, person: String?, sheets: List<String>): String {
     val lists = JsonObject(order.lists.mapValues { (_, sources) -> JsonArray(sources.map(::JsonPrimitive)) })
-    return "{\"version\":1,\"number\":$number,\"phone\":$phone,\"highestHeartRate\":$highestHeartRate,\"profile\":${profile?.json()},\"order\":$lists,\"sheets\":[${sheets.joinToString(",")}]}"
+    return "{\"version\":1,\"number\":$number,\"phone\":$phone,\"highestHeartRate\":$highestHeartRate,\"profile\":${profile?.json()},\"order\":$lists,\"chosen\":${JsonArray(order.chosen.sorted().map(::JsonPrimitive))},\"person\":${JsonPrimitive(person)},\"sheets\":[${sheets.joinToString(",")}]}"
 }
 
 /** Where the copy goes. The link that carries it: `meldgrove-health://pair?mailbox=https%3A%2F%2F…&key=…`. */

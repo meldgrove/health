@@ -50,10 +50,11 @@ A SQLite database in the app's private storage. The code is
   again does not bring them back.
 - **openScale** has one measurement per person and time. The time is the id here,
   because openScale's own numbers start again when it is reset. If somebody changes
-  the time of a measurement there, the old one stays and can be deleted here.
+  the time of a measurement there, the old one stays and can be deleted here. openScale names no
+  time zone, so a measurement keeps the one the phone had when it was read first.
 - **Restored from the [encrypted copy](sync.md#the-way-back):** the server does not know the ids of
   records. So these get names that begin with `restored`, and the state "deleted by its source".
-  When the source delivers the same time again, its record takes their place.
+  When the source has delivered all of the same time again, its records take their place.
 - **Typed values** have the source `io.github.meldgrove.health` and one record per type and
   day, named after both. A day in the past gets its noon. Deleting one leaves nothing
   behind, because nothing could bring it back.

@@ -86,6 +86,10 @@ class VectorsTest {
             put("meant", JsonArray(file["meant"]!!.jsonArray.map { it.jsonObject }.map {
                 JsonObject(it + ("expected" to JsonPrimitive(meant(it.number("end"), it["ends"]!!.jsonArray.map { end -> end.jsonPrimitive.long }))))
             }))
+            put("covers", JsonArray(file["covers"]!!.jsonArray.map { it.jsonObject }.map {
+                val stretches = it["stretches"]!!.jsonArray.map { it.jsonArray }.map { (from, to) -> from.jsonPrimitive.long to to.jsonPrimitive.long }
+                JsonObject(it + ("expected" to JsonPrimitive(covers(stretches, it.number("start"), it.number("end")))))
+            }))
             put("workouts", JsonArray(file["workouts"]!!.jsonArray.map { it.jsonObject }.map {
                 val given = it["given"]!!.jsonArray.map { it.jsonArray }
                 val details = given.associate { (source, start, _, details) -> (source.jsonPrimitive.content to start.jsonPrimitive.long) to details.jsonPrimitive.int }

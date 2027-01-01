@@ -110,8 +110,11 @@ class SyncTest {
         assertEquals(1, send("a", "b"))
         assertEquals("nothing new", 1, send("a", "b"))
         assertEquals(2, send("b", "a"))
-        assertTrue(Box(key).open(packages.last())!!.endsWith("\"highestHeartRate\":190,\"profile\":null,\"order\":{\"weight\":[\"b\",\"a\"]},\"sheets\":[]}"))
+        assertTrue(Box(key).open(packages.last())!!.endsWith("\"highestHeartRate\":190,\"profile\":null,\"order\":{\"weight\":[\"b\",\"a\"]},\"chosen\":[],\"person\":null,\"sheets\":[]}"))
         assertEquals("nothing new", 2, send("b", "a"))
+        store.setPerson(Person(1, "Ada B"), emptyList())
+        sync.send(190, null, Order().preferring(mapOf("weight" to listOf("b")))) {}
+        assertTrue("\"chosen\":[\"weight\"],\"person\":\"1 Ada B\"," in Box(key).open(packages.last())!!)
     }
 
     @Test

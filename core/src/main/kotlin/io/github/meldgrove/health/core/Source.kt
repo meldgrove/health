@@ -59,9 +59,9 @@ fun rank(source: String): String = when {
 /**
  * Two sources can measure the same thing. Their values are never added up: per day,
  * the first one in this order that has values wins. There is an order for each type, by
- * its name in a [Sheet]. What was typed into this app always comes first.
+ * its name in a [Sheet]. What was typed into this app always comes first. [chosen]: the types for which the person has put a source first.
  */
-class Order(val lists: Map<String, List<String>> = emptyMap()) {
+class Order(val lists: Map<String, List<String>> = emptyMap(), val chosen: Set<String> = emptySet()) {
     fun of(type: String): Comparator<String> {
         val places = lists[type].orEmpty().withIndex().associate { it.value to it.index }
         return compareBy({ if (it == TYPED) -1 else places[it] ?: places.size }, ::rank)
@@ -71,7 +71,8 @@ class Order(val lists: Map<String, List<String>> = emptyMap()) {
     fun of(type: SessionType) = of(Sheet.typeOf(type))
 
     /** The same, but what the person has put first per type comes first. */
-    fun preferring(own: Map<String, List<String>>) = Order((lists.keys + own.keys).associateWith { type -> (own[type].orEmpty() + lists[type].orEmpty()).distinct() })
+    fun preferring(own: Map<String, List<String>>) =
+        Order((lists.keys + own.keys).associateWith { type -> (own[type].orEmpty() + lists[type].orEmpty()).distinct() }, own.filterValues { it.isNotEmpty() }.keys)
 
     companion object {
         /** So many days decide which source is in use now. */

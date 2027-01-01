@@ -41,7 +41,7 @@ type `sport` with the source `io.github.meldgrove.health`.
 A **package** holds many sheets as JSON:
 
 ```json
-{"version":1,"number":1800000000000,"phone":4503599627370495,"highestHeartRate":190,"profile":{"birthday":"1988-04-12","sex":"male","height":180.0,"heartMedicine":false,"hand":"right","sleepNeed":null},"order":{"weight":["com.health.openscale"]},"sheets":[
+{"version":1,"number":1800000000000,"phone":4503599627370495,"highestHeartRate":190,"profile":{"birthday":"1988-04-12","sex":"male","height":180.0,"heartMedicine":false,"hand":"right","sleepNeed":null},"order":{"weight":["com.health.openscale"]},"chosen":["weight"],"person":"1 Ada","sheets":[
   {"type":"weight","source":"com.health.openscale","day":20833,"rows":[[1800000000000,1800000000000,3600,75.5]]},
   {"type":"sleep","source":"example","day":20833,"rows":[[1800000000000,1800003600000,3600,"","L0-1800,D1800-3600"]]}]}
 ```
@@ -50,7 +50,10 @@ A **package** holds many sheets as JSON:
   activities and mindfulness the title and the stages (seconds since the start).
   A night has the offset at its end, and then that at its start if the time zone changed.
 - `order` says for each type which source counts first, so the dashboard shows the same.
-  When only this, `highestHeartRate` or `profile` has changed, a package without sheets is sent.
+  `chosen` names the types for which the person has put a source first. Another phone than the first only adds
+  types without an order, and what was chosen on it: a new one does not know the sources of before.
+- `person` is whose measurements those of openScale are, by number and name there.
+- When only one of these, `highestHeartRate` or `profile` has changed, a package without sheets is sent.
 - `number` always grows. The server ignores a sheet with a lower number than the one
   it has, so an old package cannot bring back old values.
 - `phone` is a random number of each installation, or null if it sent before there were such
@@ -73,14 +76,20 @@ the phone, encrypted with the same key, each after its length in 4 bytes. Each s
 of how many it is, so a file that is not complete is refused. The app reads all of it or nothing.
 
 - **On the phone,** restored values are stored like those their source has deleted: they
-  stay until the source delivers the same again, which then takes their place. So nothing
-  counts twice, whichever comes first. What is already on the phone stays as it is, and so does
-  what was deleted there after an earlier restore.
+  stay until the source delivers the same again, which then takes their place. What is already on the phone
+  stays as it is, and so does what was deleted there after an earlier restore.
+- **A part never takes the place of the whole.** Of steps, distance, calories, sleep and mindfulness, a value goes only
+  when others cover all of its time. If they cover a part, both stay, and the time they share counts once. If
+  both begin at the same time, only the longer one is stored. An activity goes as soon as another one of the same source shares time with it.
+- **openScale:** if somebody else is chosen there on the new phone, the measurements of the file are put aside.
+- **Settings:** the file brings the highest heart rate, the profile and the sources that were put first. What the person has set on the phone stays.
 - **On the server,** a new phone often has only a part of a day. So a sheet replaces only
-  what the same phone sent before, and what it has for the same time; the rest of the day
+  what the same phone sent before, and what it has for the same time, by the same rule; the rest of the day
   stays. Only one phone replaces whole sheets: the one the
   server had first, and after a restore the one that
   has read the file. It knows its new `phone` number from there, and sends everything once more.
+  The server keeps the numbers of the phones before, so a package of theirs that comes late brings back nothing old.
+- What was typed on two phones about one day is in the file once, the last one.
 - An old file also brings back what was deleted after it was made.
 
 ## Another algorithm

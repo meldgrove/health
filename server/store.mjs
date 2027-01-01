@@ -3,7 +3,7 @@ import { randomInt } from "node:crypto"
 import { renameSync, rmSync, statSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import {
-  againstUsual, appOf, bestSource, combined, decodeStages, DETAILS, heartRateSource, HOUR, inOrder, meant, nightly, nights, ownHeartRateSource, pickPressure, pickSource, stepsPerDay, timePerDay, TYPED, workouts
+  againstUsual, appOf, bestSource, combined, covers, decodeStages, DETAILS, heartRateSource, HOUR, inOrder, meant, nightly, nights, ownHeartRateSource, pickPressure, pickSource, stepsPerDay, timePerDay, TYPED, workouts
 } from "./public/numbers.mjs"
 
 // Every type the phone sends: vectors/types.json. A package with any other is refused as a whole.
@@ -19,6 +19,9 @@ export const SAMPLES = [
 export const SESSIONS = ["sleep", "activity", "mindfulness"]
 
 const AT_NIGHT = ["hrv", "hrv_sdnn"]
+
+/** Measured over a stretch of time. What two of them share counts once. */
+const STRETCHES = ["steps", "distance", "elevation_gained", "active_calories", "total_calories", "sleep", "mindfulness"]
 
 const isNumber = Number.isFinite
 const isTime = Number.isSafeInteger
@@ -87,11 +90,12 @@ export class Store {
    * not understand.
    *
    * A new phone may have only a part of a day. So a sheet only replaces what the
-   * same phone sent, and what it has for the same time. The phone that has read
+   * same phone sent, and what it has for the same time: of a stretch of time only what
+   * it covers, or a part would take the place of the whole. The phone that has read
    * the file from restore() takes over everything.
    */
   apply(text) {
-    const { version, number, phone = null, highestHeartRate, profile, order, sheets } = JSON.parse(text)
+    const { version, number, phone = null, highestHeartRate, profile, order, chosen = [], person = null, sheets } = JSON.parse(text)
     if (version !== 1 || !isTime(number) || (phone !== null && !isTime(phone)) || !Array.isArray(sheets)) throw new Error("This package is from a newer version of the app.")
     const sample = this.db.prepare("INSERT INTO sample VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
     const session = this.db.prepare("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -111,10 +115,18 @@ export class Store {
         const near = "type = ? AND source = ? AND day BETWEEN ? - 1 AND ? + 1 AND phone IS NOT ?"
         const others = this.db.prepare(`SELECT 1 FROM ${table} WHERE ${near} LIMIT 1`).get(type, source, day, day, own)
         const same = this.db.prepare(`DELETE FROM ${table} WHERE ${near} AND (start = ? OR (start < ? AND end > ?))`)
+        const where = [type, source, day, day, own], stays = new Set()
+        if (others && STRETCHES.includes(type)) {
+          const before = this.db.prepare(`SELECT start, end FROM ${table} WHERE type = ? AND source = ? AND day BETWEEN ? - 1 AND ? + 1 AND phone IS ?`).all(...where)
+          const here = [...before.map((r) => [r.start, r.end]), ...rows].sort((a, b) => a[0] - b[0]), gone = this.db.prepare(`DELETE FROM ${table} WHERE ${near} AND start = ? AND end = ?`)
+          for (const { start, end } of this.db.prepare(`SELECT start, end FROM ${table} WHERE ${near}`).all(...where)) if (covers(here, start, end)) gone.run(...where, start, end); else stays.add(start)
+        }
         for (const [start, end, offset, value, stages, startOffset = null] of rows) {
           const valid = isTime(start) && isTime(end) && isTime(offset) && (table === "sample" ? isNumber(value) : typeof value === "string" && typeof stages === "string" && (startOffset === null || isTime(startOffset)))
           if (!valid) throw new Error("This package holds something unknown.")
-          if (others) same.run(type, source, day, day, own, start, end, start)
+          if (others && !STRETCHES.includes(type)) same.run(...where, start, end, start)
+          // Only one can begin at the same time: the longer one, which the other phone has.
+          if (table === "sample" && stays.has(start)) continue
           if (table === "sample") sample.run(type, source, day, start, end, offset, value, own)
           else session.run(type, source, day, start, end, offset, value, stages, own, startOffset)
         }
@@ -131,8 +143,16 @@ export class Store {
           this.setMeta("profile", JSON.stringify({ ...this.profile(), ...told }))
           this.setMeta(`profile ${phone}`, JSON.stringify(profile))
         }
-        // Older versions of the app send none.
-        if (order) this.setMeta("order", JSON.stringify(order))
+        if (person !== null && (own === null || this.meta("person") === null)) this.setMeta("person", person)
+        // Older versions of the app send none. Another phone than the first only adds types without an order and what the
+        // person chose on it: a new one does not know the sources of before.
+        const told = JSON.stringify([order, chosen])
+        if (order && told !== this.meta(`order ${phone}`)) {
+          this.setMeta(`order ${phone}`, told)
+          const before = JSON.parse(this.meta("order") ?? "{}"), types = Object.keys(order).filter((type) => order[type].length && (own === null || !before[type]?.length || chosen.includes(type)))
+          this.setMeta("order", JSON.stringify({ ...before, ...Object.fromEntries(types.map((type) => [type, order[type]])) }))
+          this.setMeta("chosen", JSON.stringify([...JSON.parse(this.meta("chosen") ?? "[]").filter((type) => !types.includes(type)), ...types.filter((type) => chosen.includes(type))]))
+        }
       }
       this.db.exec("COMMIT")
     } catch (e) {
@@ -149,7 +169,11 @@ export class Store {
     if (phone === this.meta("phone")) return null
     if (phone !== null && phone === this.meta("restored")) {
       for (const table of ["sample", "session"]) this.db.prepare(`UPDATE ${table} SET phone = NULL WHERE phone IS NOT NULL`).run()
-      this.db.exec("DELETE FROM sheet; DELETE FROM other_sheet; DELETE FROM meta WHERE name = 'number' OR name LIKE 'number %'")
+      // The numbers of the phones before stay, or a package of theirs that comes late would bring back old values.
+      const before = this.meta("phone") ?? 0
+      this.db.prepare("INSERT OR REPLACE INTO other_sheet (phone, type, source, day, number) SELECT ?, type, source, day, number FROM sheet").run(before)
+      this.db.exec("DELETE FROM sheet")
+      this.db.prepare("UPDATE OR REPLACE meta SET name = ? WHERE name = 'number'").run(`number ${before}`)
       this.setMeta("restored", null)
     } else if (this.meta("phone") !== null || this.db.prepare("SELECT 1 FROM sheet LIMIT 1").get()) return phone ?? 0
     this.setMeta("phone", phone)
@@ -166,7 +190,11 @@ export class Store {
     const phone = randomInt(1, 2 ** 48 - 1)
     for (const [types, columns] of [[SAMPLES, "start, end, offset_s, value"], [SESSIONS, "start, end, offset_s, title, stages, start_offset_s"]]) {
       const table = types === SAMPLES ? "sample" : "session"
-      const rows = this.db.prepare(`SELECT ${columns} FROM ${table} WHERE type = ? AND source = ? AND day = ? ORDER BY start`)
+      // What the person typed on two phones about one day counts once: the last one, as on the page. The app keeps one per day.
+      const last = table === "session" ? "" : `AND (source != '${TYPED}' OR type = 'sport' OR NOT EXISTS (SELECT 1 FROM sample AS later
+        WHERE later.type = sample.type AND later.source = sample.source AND later.day BETWEEN sample.day - 1 AND sample.day + 1 AND later.start > sample.start
+        AND (later.start / 1000 + later.offset_s) / 86400 = (sample.start / 1000 + sample.offset_s) / 86400))`
+      const rows = this.db.prepare(`SELECT ${columns} FROM ${table} WHERE type = ? AND source = ? AND day = ? ${last} ORDER BY start`)
       for (const { type, source, day } of this.db.prepare(`SELECT DISTINCT type, source, day FROM ${table} ORDER BY day`).all()) {
         const text = JSON.stringify({ type, source, day, rows: rows.all(type, source, day).map((row) => Object.values(row).filter((value) => value !== null)) })
         if (size + text.length > length) { texts.push([]); size = 0 }
@@ -178,7 +206,8 @@ export class Store {
     if (!texts.length && (profile ?? highestHeartRate) !== null) texts.push([])
     this.setMeta("restored", phone)
     if (profile) this.setMeta(`profile ${phone}`, profile)
-    return texts.map((sheets, i) => `{"version":1,"part":${i + 1},"parts":${texts.length},"phone":${phone},"highestHeartRate":${highestHeartRate},"profile":${profile},"sheets":[${sheets.join(",")}]}`)
+    const order = this.meta("order"), chosen = this.meta("chosen") ?? "[]", person = JSON.stringify(this.meta("person"))
+    return texts.map((sheets, i) => `{"version":1,"part":${i + 1},"parts":${texts.length},"phone":${phone},"highestHeartRate":${highestHeartRate},"profile":${profile},"order":${order},"chosen":${chosen},"person":${person},"sheets":[${sheets.join(",")}]}`)
   }
 
   /** Decides between sources in the order the phone has for a type. */

@@ -410,6 +410,13 @@ export function counted(rows) {
 
 const sum = (stretches) => stretches.reduce((all, row) => all + row.value, null)
 
+/** Whether some stretches of time, [start, end] in the order in which they begin, together hold all from start to end. */
+export function covers(stretches, start, end) {
+  let until = start
+  for (const [from, to] of stretches) if (from <= until) until = Math.max(until, to)
+  return until >= end
+}
+
 /** Adds up stretches of one source. Null without any. */
 export const addUp = (rows) => sum(counted(rows))
 

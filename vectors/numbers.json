@@ -250,6 +250,96 @@
    "expected": 3000000
   }
  ],
+ "covers": [
+  {
+   "stretches": [],
+   "start": 0,
+   "end": 10,
+   "expected": false
+  },
+  {
+   "stretches": [
+    [
+     0,
+     10
+    ]
+   ],
+   "start": 0,
+   "end": 10,
+   "expected": true
+  },
+  {
+   "stretches": [
+    [
+     0,
+     4
+    ],
+    [
+     4,
+     10
+    ]
+   ],
+   "start": 0,
+   "end": 10,
+   "expected": true
+  },
+  {
+   "stretches": [
+    [
+     0,
+     4
+    ],
+    [
+     5,
+     10
+    ]
+   ],
+   "start": 0,
+   "end": 10,
+   "expected": false
+  },
+  {
+   "stretches": [
+    [
+     0,
+     8
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     8,
+     12
+    ]
+   ],
+   "start": 1,
+   "end": 10,
+   "expected": true
+  },
+  {
+   "stretches": [
+    [
+     1,
+     10
+    ]
+   ],
+   "start": 0,
+   "end": 10,
+   "expected": false
+  },
+  {
+   "stretches": [
+    [
+     0,
+     9
+    ]
+   ],
+   "start": 0,
+   "end": 10,
+   "expected": false
+  }
+ ],
  "workouts": [
   {
    "given": [

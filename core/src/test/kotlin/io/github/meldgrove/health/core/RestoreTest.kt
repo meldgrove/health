@@ -27,6 +27,8 @@ class RestoreTest {
         assertEquals(given["sheets"]!!.jsonArray.map { it.jsonPrimitive.content }, read(file).map { it.json() })
         assertEquals(given["phone"]!!.jsonPrimitive.long, Restore.open(file, key).phone)
         assertEquals(185, Restore.open(file, key).highestHeartRate)
+        assertEquals("only where the person chose", mapOf("sleep" to "b"), Restore.open(file, key).first)
+        assertEquals("1 Ada B", Restore.open(file, key).person)
         assertEquals(Profile(LocalDate.of(1988, 4, 12), Sex.FEMALE, 170.5), Restore.open(file, key).profile)
     }
 

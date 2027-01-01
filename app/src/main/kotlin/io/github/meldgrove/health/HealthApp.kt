@@ -277,6 +277,9 @@ class HealthApp : Application() {
         if ("highest_heart_rate" !in settings) setHighestHeartRate(bpm)
     }
 
+    /** The same for what the person has put first, by type. */
+    fun restoreFirst(sources: Map<String, String>) = orders.edit { for ((type, source) in sources) if (type !in orders) putString(type, JSONArray(listOf(source)).toString()) }
+
     fun setHighestHeartRate(bpm: Int) {
         zones = Zones(bpm.coerceIn(120, 230))
         settings.edit { putInt("highest_heart_rate", zones.highest) }
@@ -339,13 +342,8 @@ class HealthApp : Application() {
         changes.value++
     }
 
-    /** Deletes something the person no longer wants to see. */
-    fun delete(work: Store.() -> Unit) {
-        scope.launch {
-            withContext(Dispatchers.IO) { store.work() }
-            changes.value++
-        }
-    }
+    /** Deletes something the person no longer wants to see, also from the copy. */
+    fun delete(work: Store.() -> Unit) = keep(work)
 
     /** Deletes one recording of a workout. The others stay, and so does what the person said it was. */
     fun delete(workout: Activity, recording: Activity) = delete {

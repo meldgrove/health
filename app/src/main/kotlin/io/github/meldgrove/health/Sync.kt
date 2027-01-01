@@ -84,7 +84,8 @@ class Sync(private val context: Context, private val store: Store) {
             saved.edit(commit = true) { putInt("format", Box.FORMAT) }
         }
         // The same package without its number and sheets. A change of the order alone has to arrive too.
-        val settings = packageText(0, null, highestHeartRate, profile, order, emptyList())
+        val person = store.person()?.text
+        val settings = packageText(0, null, highestHeartRate, profile, order, person, emptyList())
         val error = try {
             var fetched = call(mailbox, box, "status", null)
             while (true) {
@@ -92,7 +93,7 @@ class Sync(private val context: Context, private val store: Store) {
                 val phone = phone
                 val sheets = store.waiting(PACKAGE)
                 if (sheets.isEmpty() && saved.getString("settings", null) == settings) break
-                val sealed = box.seal(packageText(nextNumber(), phone, highestHeartRate, profile, order, sheets.map { it.sheet.json() }))
+                val sealed = box.seal(packageText(nextNumber(), phone, highestHeartRate, profile, order, person, sheets.map { it.sheet.json() }))
                 // Turned off or moved to another mailbox meanwhile: nothing more goes to this one.
                 if (this.mailbox != mailbox) return
                 fetched = call(mailbox, box, "packages", sealed)
@@ -128,7 +129,7 @@ class Sync(private val context: Context, private val store: Store) {
     fun restore(file: ByteArray): Pair<Int, Restore> {
         val restore = Restore.open(file, mailbox?.key ?: throw FileProblem("Connect this phone to your server first."))
         var count = 0
-        store.together { restore.read { count += store.restore(it) } }
+        store.together { restore.read { count += store.restore(it, restore.person?.let(Person::of)) } }
         if (count > 0 || phone != restore.phone) {
             store.sendAll()
             saved.edit(commit = true) { putLong("phone", restore.phone) }
