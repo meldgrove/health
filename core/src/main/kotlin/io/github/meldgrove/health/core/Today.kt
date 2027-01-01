@@ -95,14 +95,37 @@ data class SlotValue(val day: LocalDate, val source: String, val slot: Int, val 
  * two thirds of the day, or one with only a workout would look like a hard day. Not so today, because it is not over.
  */
 fun heartRateOfDay(day: LocalDate, readings: List<Sample>, today: LocalDate): Double? {
-    val last = readings.last()
     // Nobody knows yet how long the last one of today holds.
-    val end = last.start + if (day == today) MINUTE else 24 * HOUR - Math.floorMod(last.start + last.offset * 1000L, 24 * HOUR)
-    val lengths = lengths(readings, end)
+    val lengths = if (day == today) lengths(readings).let { it.dropLast(1) + it.last().coerceAtMost(MINUTE) } else lengths(readings, readings.last().midnight)
     // An hour more or less after the clocks were changed.
-    val whole = 24 * HOUR + (readings.first().offset - last.offset) * 1000L
+    val whole = 24 * HOUR + (readings.first().offset - readings.last().offset) * 1000L
     return if (day != today && lengths.sum() * 3 < whole * 2) null else readings.indices.sumOf { readings[it].value * lengths[it] } / lengths.sum()
 }
+
+/** The average heart rate over time in each stretch of so many [minutes] of a [day], from the [readings] of one source. */
+fun heartRateByTime(day: LocalDate, source: String, readings: List<Sample>, minutes: Int): List<SlotValue> {
+    val size = minutes * MINUTE
+    val beats = DoubleArray((24 * HOUR / size).toInt())
+    val measured = LongArray(beats.size)
+    lengths(readings, readings.last().midnight).forEachIndexed { i, length ->
+        var time = readings[i].clock
+        val end = minOf(time + length, 24 * HOUR)
+        while (time < end) {
+            val slot = (time / size).toInt()
+            val part = minOf(end, (slot + 1) * size) - time
+            beats[slot] += readings[i].value * part
+            measured[slot] += part
+            time += part
+        }
+    }
+    return beats.indices.filter { measured[it] > 0 }.map { SlotValue(day, source, it, beats[it] / measured[it]) }
+}
+
+/** The time since midnight by the clock. */
+private val Sample.clock get() = Math.floorMod(start + offset * 1000L, 24 * HOUR)
+
+/** When the day of a reading ends. */
+internal val Sample.midnight get() = start + 24 * HOUR - clock
 
 /** What is usual at each time of the day, with one source per day. */
 fun usualByTime(values: List<SlotValue>, slots: Int, today: LocalDate, by: Comparator<String> = compareBy(::rank)): List<Usual?> {

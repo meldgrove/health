@@ -202,6 +202,14 @@ class ScoresTest {
     }
 
     @Test
+    fun `what a reading of the band lasts into the next day does not count at the start of its own`() {
+        val day = today.minusDays(1)
+        fun beats(minutes: IntProgression, bpm: (Int) -> Double) = minutes.map { at(day, 0.0) + it * MINUTE to bpm(it) }.map { (time, value) -> Sample(Metric.HEART_RATE, time, time, 0, value) }
+        val both = mapOf("band" to beats(15..1425 step 30) { if (it == 1425) 150.0 else 70.0 }, "app/Polar H10/strap" to beats(1430..1439) { 60.0 })
+        assertEquals("only 23:45 to 23:50", Effort.score(5 * effort.points(150.0)), times(mapOf(day to both)).days.getValue(day).value, 0.0)
+    }
+
+    @Test
     fun `a reading of the band counts only until the strap starts`() {
         val band = (0 until 288).map { at(today, 0.0) + (it * 5 - 2) * MINUTE }.drop(1).map { Sample(Metric.HEART_RATE, it, it, 0, 150.0) }
         val strap = (720 until 750).map { at(today, 0.0) + it * MINUTE }.map { Sample(Metric.HEART_RATE, it, it, 0, 150.0) }

@@ -150,7 +150,7 @@ class EffortTimes(readings: Map<LocalDate, Map<String, List<Sample>>>, effort: E
         }
         // Of a reading that lasts into the time of the strap only what is before and after it counts, or that time would count twice.
         val rest = sources.getValue(main).withLengths().flatMap { (it, length) ->
-            val end = it.start + (length * MINUTE).toLong()
+            val end = minOf(it.start + (length * MINUTE).toLong(), it.midnight)
             val during = worn.filter { (from, to) -> from < end && to > it.start }
             val starts = listOf(it.start) + during.map { (_, to) -> to }
             val ends = during.map { (from, _) -> from } + end
