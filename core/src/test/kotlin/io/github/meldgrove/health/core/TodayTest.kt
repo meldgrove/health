@@ -171,7 +171,7 @@ class TodayTest {
 
     @Test
     fun `the usual day is that of one source`() {
-        val values = (1L..7).flatMap { listOf(SlotValue(today.minusDays(it), GADGETBRIDGE, 1, 60.0), SlotValue(today.minusDays(it), "other", 1, 90.0), SlotValue(today.minusDays(it), "other", 2, 90.0)) }
+        val values = (1L..8).flatMap { listOf(SlotValue(today.minusDays(it), GADGETBRIDGE, 1, 60.0), SlotValue(today.minusDays(it), "other", 1, 90.0), SlotValue(today.minusDays(it), "other", 2, 90.0)) }
         fun usual(now: String?, all: List<SlotValue> = values) = usualByTime(all, 3, today, compareBy(::rank), now)
         val none = listOf(null, null, null)
         assertEquals(listOf(null, Usual(60.0, 60.0, 60.0, 60.0), null), usual(GADGETBRIDGE))
