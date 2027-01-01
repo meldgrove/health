@@ -121,6 +121,9 @@ class Snapshot(
     /** The first day with a value, as far as it is read. */
     fun first(measure: Measure): LocalDate? = if (measure == Measure.BLOOD_PRESSURE) bloodPressure.minOfOrNull { it.day } else values.getValue(measure).keys.minOrNull()
 
+    /** Whether a value up to this [day] is read. If not, only the older ones tell whether there is any. */
+    fun begins(measure: Measure, day: LocalDate) = first(measure)?.let { it <= day } == true
+
     /** Whether everything from a [day] on is read. */
     fun reaches(day: LocalDate) = since == null || day >= since
 

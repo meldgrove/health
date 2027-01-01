@@ -314,7 +314,8 @@ fun Spark(trend: Trend, usual: Usual?, measure: Measure, modifier: Modifier) {
         }
     }
     Canvas(modifier) {
-        val points = if (measure.running) trend.points.dropLast(1) else trend.points
+        // Today is not over. Weeks and months leave it out already.
+        val points = if (measure.running && trend.period.step == 1) trend.points.dropLast(1) else trend.points
         val values = points.mapNotNull { it.value } + listOfNotNull(usual?.low, usual?.high)
         if (points.none { it.value != null }) return@Canvas
         val air = if (values.max() > values.min()) 0.0 else 1.0
@@ -348,10 +349,16 @@ fun Meter(measure: Measure, value: Double, usual: Usual, modifier: Modifier = Mo
     }
 }
 
+/** So many weeks touch each day of a year: [YearCard] has a column for each. */
+private const val WEEKS = 53
+
+/** What [YearCard] shows begins at most so many days before its end. */
+const val CALENDAR = WEEKS * 7L
+
 /** The year up to [end] as a calendar with a column per week, darker for more. A day without a value is an outline. */
 @Composable
 fun YearCard(values: Map<LocalDate, Double>, measure: Measure, today: LocalDate, end: LocalDate) {
-    val first = end.minusDays(51 * 7L + end.dayOfWeek.value - 1)
+    val first = end.minusDays((WEEKS - 1) * 7L + end.dayOfWeek.value - 1)
     // What still grows would look like a low day.
     val open = today.takeIf { measure.running }
     val shown = remember(values, end) { values.filterKeys { it >= first && it <= end && it != open }.values.sorted() }
@@ -361,14 +368,14 @@ fun YearCard(values: Map<LocalDate, Double>, measure: Measure, today: LocalDate,
     val low = shown[(shown.lastIndex * .04).toInt()]
     val high = shown[(shown.lastIndex * .96).toInt()]
     val touch = rememberTouch(values, end)
-    val text = touch.value?.let { first.plusDays((it.x * 52).toInt().coerceAtMost(51) * 7L + (it.y * 7).toInt().coerceAtMost(6)) }?.takeIf { it <= end }
+    val text = touch.value?.let { first.plusDays((it.x * WEEKS).toInt().coerceAtMost(WEEKS - 1) * 7L + (it.y * 7).toInt().coerceAtMost(6)) }?.takeIf { it <= end }
         ?.let { "${it.format(DAY_MONTH)} · ${values[it]?.let(measure::text) ?: "no value"}${if (it == open && it in values) " so far" else ""}" }
     Card {
         Head(if (measure.group == Group.SLEEP) "Every night of the year" else "Every day of the year", text ?: "", Modifier.padding(bottom = 10.dp))
         BoxWithConstraints {
-            val cell = maxWidth / 52
+            val cell = maxWidth / WEEKS
             Chart("${measure.title} on ${shown.size} days of the year to ${end.format(DAY_MONTH_YEAR)}, from ${measure.text(shown.first())} to ${measure.text(shown.last())}", cell * 7, touch, line = false) {
-                val side = wide / 52
+                val side = wide / WEEKS
                 val gap = 1.dp.toPx()
                 var month = first.month
                 var day = first

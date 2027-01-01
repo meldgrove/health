@@ -71,7 +71,7 @@ fun MeasureScreen(
             PressureToday(data, app)
             PeriodBar(period, onPeriod)
             Stretch(data, period, end, data.first(measure), data.since != null, onEnd)
-            Older(data, app, period, end) {
+            Older(data, app, measure, period, end) {
                 PressureTrend(data, period, end)
                 if (period == Period.ALL) YearsCard(data, measure) { onPeriod(Period.YEAR); onEnd(it) }
             }
@@ -176,7 +176,7 @@ private fun PulseToday(data: Snapshot, app: HealthApp) = Card {
 fun History(data: Snapshot, app: HealthApp, measure: Measure, period: Period, end: LocalDate, onPeriod: (Period) -> Unit, onEnd: (LocalDate) -> Unit, more: @Composable () -> Unit = {}) {
     // The effort of older days is never worked out.
     Stretch(data, period, end, data.first(measure), data.since != null && measure != Measure.EFFORT, onEnd)
-    Older(data, app, period, end) {
+    Older(data, app, measure, period, end) {
         TrendCard(data, measure, period, end)
         when (period) {
             Period.MONTH -> {}
@@ -188,11 +188,11 @@ fun History(data: Snapshot, app: HealthApp, measure: Measure, period: Period, en
     BackToToday(data, if (period == Period.ALL) data.today else end, onEnd)
 }
 
-/** Shows [content] once all values are read that it needs, also those before the period that it is compared with. */
+/** Shows [content] once all values are read that it needs, also those before the period that it is compared with, and those of the calendar below. */
 @Composable
-fun Older(data: Snapshot, app: HealthApp, period: Period, end: LocalDate, content: @Composable () -> Unit) {
+fun Older(data: Snapshot, app: HealthApp, measure: Measure, period: Period, end: LocalDate, content: @Composable () -> Unit) {
     // Today is as far as it always was: nothing waits there.
-    val there = data.since == null || period != Period.ALL && (end == data.today || data.reaches(period.start(end).minusDays(period.days + Usual.DAYS)))
+    val there = data.since == null || period != Period.ALL && (end == data.today || data.begins(measure, end) && data.reaches(minOf(period.start(end).minusDays(period.days + Usual.DAYS), end.minusDays(CALENDAR))))
     LaunchedEffect(there) { if (!there) app.readAll() }
     if (there) content() else Card { Soft("Reading older values …") }
 }

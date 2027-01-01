@@ -85,7 +85,8 @@ fun ActivitiesPage(data: Snapshot, app: HealthApp, appName: (String) -> String) 
     // The newest ones are there already. Of the others the heart rate is read first.
     val newest = remember(data, year) { data.activities.filter { dayOf(it.session.start, it.session.offset).year == year } }
     val read by produceState<Pair<Int, List<Activity>>?>(null, data, year, count) {
-        if (newest.size < minOf(count, own.size)) value = withContext(Dispatchers.IO) { year to app.activities(own.take(count)) }
+        // What was read before can hold an activity that is deleted by now.
+        value = if (newest.size < minOf(count, own.size)) withContext(Dispatchers.IO) { year to app.activities(own.take(count)) } else null
     }
     val all = read?.takeIf { it.first == year && it.second.size > newest.size }?.second ?: newest.take(count)
     if (all.isEmpty()) {
