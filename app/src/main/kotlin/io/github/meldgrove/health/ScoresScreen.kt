@@ -299,9 +299,7 @@ private fun Felt(measure: Measure, data: Snapshot, app: HealthApp, onJournal: ()
             },
             Modifier.padding(top = 4.dp),
         )
-        if (agreement.fits == null) Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(8.dp).clip(CircleShape).background(palette.band)) {
-            Box(Modifier.fillMaxWidth(agreement.mornings / Agreement.ENOUGH.toFloat()).height(8.dp).clip(CircleShape).background(palette.of(measure)))
-        }
+        if (agreement.fits == null) Progress(agreement.mornings / Agreement.ENOUGH.toFloat(), palette.of(measure), Modifier.padding(top = 10.dp))
         if (app.journal.on != true) Link("Turn on the journal", onJournal)
     }
 }

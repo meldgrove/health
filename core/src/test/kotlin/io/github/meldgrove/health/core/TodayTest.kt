@@ -8,6 +8,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TodayTest {
+    @Test
+    fun `the usual night is the middle of the last ones`() {
+        val day = LocalDate.of(2026, 12, 31)
+        fun values(nights: Int) = mapOf(Measure.SLEEP to 470.0, Measure.FELL_ASLEEP to -30.0, Measure.WOKE_UP to 445.0)
+            .mapValues { (_, middle) -> (0L until nights).associate { day.minusDays(it) to (middle + if (it == 0L) 200 else it.toInt() % 3 - 1) * MINUTE } }
+        assertEquals(null, UsualNight.of(values(6), day))
+        assertEquals(UsualNight(470.0 * MINUTE, -30.0 * MINUTE, 445.0 * MINUTE, 7), UsualNight.of(values(7), day))
+    }
+
     private val today = LocalDate.of(2026, 3, 1)
     private fun days(vararg values: Double, from: Long = 1) = values.withIndex().associate { today.minusDays(it.index + from) to it.value }
     private fun hours(value: Double) = value * HOUR
@@ -141,43 +150,6 @@ class TodayTest {
         assertEquals("STEPS:wide", tiles.remove(Measure.SLEEP).resize(Measure.STEPS).encode())
         assertTrue(Measure.STEPS in tiles)
         assertFalse(Measure.HRV in tiles)
-    }
-
-    @Test
-    fun `connections split nights at the person's own middle`() {
-        val nights = (0L until 40).associate { today.minusDays(it) to if (it % 2 == 0L) -hours(1.0) else hours(.52) }
-        val connections = Connection.of(
-            mapOf(
-                Measure.FELL_ASLEEP to nights,
-                Measure.SLEEP to nights.mapValues { hours(8.0) - it.value },
-                Measure.HRV to nights.mapValues { if (it.value < 0) 55.0 else 45.0 } + (today.minusDays(200) to 10.0),
-                Measure.ACTIVITIES to mapOf(today.minusDays(1) to hours(1.0)),
-            ),
-            today,
-        )
-        val (sleep, hrv, resting) = connections
-        assertEquals(listOf(hours(9.0)), sleep.first.values)
-        assertFalse(sleep.enough)
-        assertEquals("Asleep from 23:46 on", hrv.first.name)
-        assertEquals(45.0 to 55.0, hrv.first.middle to hrv.second.middle)
-        assertTrue(hrv.enough && !hrv.few)
-        assertNull(resting.first.middle)
-    }
-
-    @Test
-    fun `connections leave out unusual nights`() {
-        val nights = (0L until 20).associate { today.minusDays(it) to hours(if (it == 0L) 2.0 else 8.0) }
-        fun sleep(unusual: Set<LocalDate>) = Connection.of(mapOf(Measure.SLEEP to nights), today, unusual).first().second.values
-        assertTrue(hours(2.0) in sleep(emptySet()))
-        assertEquals(List(19) { hours(8.0) }, sleep(setOf(today)))
-    }
-
-    @Test
-    fun `nights that differ little still make two groups, and none make no numbers`() {
-        val nights = (0L until 20).associate { today.minusDays(it) to if (it % 2 == 0L) hours(7.0) else hours(7.0) + 10 * MINUTE }
-        val resting = Connection.of(mapOf(Measure.SLEEP to nights, Measure.RESTING to nights.mapValues { 50.0 }), today).last()
-        assertEquals(listOf("Nights under 7 h 5 min" to 10, "Longer nights" to 10), listOf(resting.first, resting.second).map { it.name to it.values.size })
-        assertEquals(listOf("Nights after an activity", "Asleep later", "Shorter nights"), Connection.of(emptyMap(), today).map { it.first.name })
     }
 
     @Test

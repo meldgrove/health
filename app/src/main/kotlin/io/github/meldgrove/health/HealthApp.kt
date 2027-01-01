@@ -9,7 +9,7 @@ import androidx.core.content.edit
 import io.github.meldgrove.health.core.Answers
 import io.github.meldgrove.health.core.Asked
 import io.github.meldgrove.health.core.BloodPressure
-import io.github.meldgrove.health.core.Connection
+import io.github.meldgrove.health.core.Change
 import io.github.meldgrove.health.core.DayCheck
 import io.github.meldgrove.health.core.DayValue
 import io.github.meldgrove.health.core.Effort
@@ -104,13 +104,17 @@ class Snapshot(
     /** When a value was measured last, up to a [day]. */
     fun newest(measure: Measure, day: LocalDate = today): LocalDate? = values.getValue(measure).keys.filter { it <= day }.maxOrNull()
 
-    val connections by lazy { Connection.of(values, today, answers.unusual) }
-
     /** How many of the last [days] nights are left out of these. */
     fun unusual(days: Long) = answers.unusual.count { it > today.minusDays(days) && it <= today }
 
     /** The newest heart rate of today, not one from the evening before. */
     val pulse = heartRate.lastOrNull()?.takeIf { dayOf(it.start, it.offset) == today }
+}
+
+/** What the values of many nights say together. */
+class Insights(val findings: List<Finding>, val changes: List<Change>) {
+    /** The largest difference first. */
+    val clear = findings.filter { it.clear.isNotEmpty() }.sortedByDescending { it.strength }
 }
 
 /**
@@ -141,8 +145,8 @@ class HealthApp : Application() {
     var snapshot by mutableStateOf<Snapshot?>(null)
         private set
 
-    /** What the journal shows together with the nights. Empty until the [snapshot] has all days. */
-    var findings by mutableStateOf<List<Finding>>(emptyList())
+    /** Null until the [snapshot] has all days. */
+    var insights by mutableStateOf<Insights?>(null)
         private set
     var reading by mutableStateOf(false)
         private set
@@ -169,10 +173,10 @@ class HealthApp : Application() {
                 // Two years of heart rate take a moment, and Today does not need them.
                 if (snapshot == null) snapshot = withContext(Dispatchers.IO) { load(RECENT, answers) }
                 val all = withContext(Dispatchers.IO) { load(ALL, answers) }
-                val found = withContext(Dispatchers.Default) { Finding.of(all.days, answers, all.today) }
+                val found = withContext(Dispatchers.Default) { Insights(Finding.of(all.days, answers, all.today), Change.of(all.days, all.today)) }
                 // Together, so that they never show next to other nights than their own.
                 snapshot = all
-                findings = found
+                insights = found
             }
         }
     }

@@ -30,12 +30,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.DayCheck
+import io.github.meldgrove.health.core.Finding
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.Order
+import io.github.meldgrove.health.core.Outcome
 import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.StageKind
@@ -54,7 +56,7 @@ private val PARTS = Group.SLEEP.measures - Measure.SLEEP
 
 /** One night, or sleep over a longer time. */
 @Composable
-fun SleepScreen(data: Snapshot, app: HealthApp, sourceName: (String) -> String, onOpen: (Measure) -> Unit, onConnections: () -> Unit, onBack: () -> Unit) = Screen {
+fun SleepScreen(data: Snapshot, app: HealthApp, sourceName: (String) -> String, onOpen: (Measure) -> Unit, onFinding: (Finding, Outcome) -> Unit, onInsights: () -> Unit, onBack: () -> Unit) = Screen {
     var period by rememberSaveable { mutableStateOf<Period?>(null) }
     var ago by rememberSaveable(data.today) { mutableStateOf(0L) }
     val day = data.today.minusDays(ago)
@@ -64,7 +66,7 @@ fun SleepScreen(data: Snapshot, app: HealthApp, sourceName: (String) -> String, 
         TrendCard(data, Measure.SLEEP, it)
         NightsCard(data, 28)
         if (it != Period.MONTH) YearCard(data.values.getValue(Measure.SLEEP), Measure.SLEEP, data.today)
-        Along(data, onConnections)
+        Along(app.insights, onFinding, onInsights)
         return@Screen
     }
 
@@ -88,7 +90,7 @@ fun SleepScreen(data: Snapshot, app: HealthApp, sourceName: (String) -> String, 
         NightCard(night, check)
         Parts(data.shown(PARTS), check, onOpen)
         PulseCard(night, app.store, data.order)
-        Along(data, onConnections)
+        Along(app.insights, onFinding, onInsights)
     }
     Row(Modifier.fillMaxWidth(), Arrangement.Center) { PinButton(Measure.SLEEP, app.tiles, app::arrange) }
     if (night != null) {
@@ -247,26 +249,27 @@ private fun PulseCard(night: Night, store: Store, order: Order) {
 
 /** Nights from falling asleep to waking, in front of the usual times for both. */
 @Composable
-private fun NightsCard(data: Snapshot, count: Int) = Card {
+fun NightsCard(data: Snapshot, count: Int, title: String = "Falling asleep and waking", top: @Composable () -> Unit = {}) = Card {
     val days = (count - 1L downTo 0).map(data.today::minusDays)
     val asleep = data.values.getValue(Measure.FELL_ASLEEP)
     val awake = data.values.getValue(Measure.WOKE_UP)
     val touch = rememberTouch(data)
-    Heading("Falling asleep and waking")
+    Heading(title)
+    top()
     Reading(
         touch.value?.let { days[(it.x * count).toInt().coerceAtMost(count - 1)] }?.let { day ->
             "${day.format(DAY_MONTH)} · " + (asleep[day]?.let { "${Measure.FELL_ASLEEP.text(it)} to ${Measure.WOKE_UP.text(awake.getValue(day))}" } ?: "no value")
         }, "Last $count nights. Bands: your usual times",
     )
     val shown = days.filter { it in asleep }
-    val top = minOf(-HOUR.toDouble(), shown.minOfOrNull { asleep.getValue(it) } ?: 0.0) - HOUR / 4
+    val first = minOf(-HOUR.toDouble(), shown.minOfOrNull { asleep.getValue(it) } ?: 0.0) - HOUR / 4
     val bottom = maxOf(8.0 * HOUR, shown.maxOfOrNull { awake.getValue(it) } ?: 0.0) + HOUR / 4
     Chart("Falling asleep and waking in the last $count nights", 150.dp, touch, right = 40.dp) {
-        fun y(time: Double) = ((time - top) / (bottom - top) * plot).toFloat()
+        fun y(time: Double) = ((time - first) / (bottom - first) * plot).toFloat()
         for ((values, usual) in listOf(asleep, awake).map { it to Usual.of(it, data.today) }) if (usual != null && values.isNotEmpty()) {
             bar(0f, y(usual.low), wide, maxOf(2.dp.toPx(), y(usual.high) - y(usual.low)), colors.sleep.copy(alpha = .15f))
         }
-        for (hour in -12..20 step 4) if (hour * HOUR >= top && hour * HOUR <= bottom) grid(y(hour.toDouble() * HOUR), "%02d:00".format((hour + 24) % 24))
+        for (hour in -12..20 step 4) if (hour * HOUR >= first && hour * HOUR <= bottom) grid(y(hour.toDouble() * HOUR), "%02d:00".format((hour + 24) % 24))
         val slot = wide / count
         val thick = minOf(12.dp.toPx(), slot - 2.dp.toPx())
         days.forEachIndexed { i, day ->
@@ -278,10 +281,12 @@ private fun NightsCard(data: Snapshot, count: Int) = Card {
     }
 }
 
-/** The connection that is about sleep, and the way to the others. */
+/** What clearly goes along with longer or shorter nights, and the way to all others. */
 @Composable
-private fun Along(data: Snapshot, onConnections: () -> Unit) = Card {
+private fun Along(insights: Insights?, onFinding: (Finding, Outcome) -> Unit, onInsights: () -> Unit) = Card {
     Heading("Goes along with")
-    data.connections.find { it.measure == Measure.SLEEP }?.let { Comparison(it) }
-    Link("More insights", onConnections)
+    val found = insights?.clear.orEmpty().filter { it[Outcome.SLEEP]?.clear == true }
+    for (it in found) FindingLine(it, it[Outcome.SLEEP]!!) { onFinding(it, Outcome.SLEEP) }
+    if (insights != null && found.isEmpty()) Soft("Nothing clear so far.", Modifier.padding(top = 4.dp))
+    Link("More insights", onInsights)
 }

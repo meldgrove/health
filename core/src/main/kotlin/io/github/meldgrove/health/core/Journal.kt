@@ -59,38 +59,38 @@ enum class Topic(val title: String) {
  * What the journal can ask about the day before. [hint] says what counts, so
  * that the same day always gets the same answer.
  */
-enum class Question(val metric: Metric, val topic: Topic, val scale: Scale, val hint: String = "") {
-    ALCOHOL(Metric.ALCOHOL, Topic.FOOD, Scale.DRINKS, "Drinks: a small beer, a glass of wine or a shot. A bottle of wine is 5."),
-    CAFFEINE(Metric.CAFFEINE, Topic.FOOD, Scale.CUPS, "Cups of coffee or tea, or cans"),
-    LAST_CAFFEINE(Metric.LAST_CAFFEINE, Topic.FOOD, Scale.CLOCK, "When you had the last one"),
-    MEAL_TO_SLEEP(Metric.MEAL_TO_SLEEP, Topic.FOOD, Scale.BEFORE_SLEEP, "From the last bite, snacks too"),
-    INTERMITTENT_FASTING(Metric.INTERMITTENT_FASTING, Topic.FOOD, Scale.FASTED, "Hours in a row without food"),
-    WATER_FASTING(Metric.WATER_FASTING, Topic.FOOD, Scale.YES_NO, "Only water all day"),
-    SCREEN_TO_SLEEP(Metric.SCREEN_TO_SLEEP, Topic.NIGHT, Scale.BEFORE_SLEEP, "Phone, computer or TV"),
-    READ_IN_BED(Metric.READ_IN_BED, Topic.NIGHT, Scale.YES_NO),
-    SHARED_BED(Metric.SHARED_BED, Topic.NIGHT, Scale.YES_NO),
-    SLEPT_AWAY(Metric.SLEPT_AWAY, Topic.NIGHT, Scale.YES_NO),
-    STRESS(Metric.STRESS, Topic.DAY, Scale.LEVEL),
-    DAYLIGHT(Metric.DAYLIGHT, Topic.DAY, Scale.MINUTES),
-    COMPANY(Metric.COMPANY, Topic.DAY, Scale.YES_NO),
-    WORKED_FROM_HOME(Metric.WORKED_FROM_HOME, Topic.DAY, Scale.YES_NO),
-    TRAVEL(Metric.TRAVEL, Topic.DAY, Scale.ON_THE_WAY, "Hours on the way, not to work and back"),
-    NAP(Metric.NAP, Topic.RECOVERY, Scale.MINUTES),
-    SAUNA(Metric.SAUNA, Topic.RECOVERY, Scale.YES_NO),
-    COLD_BATH(Metric.COLD_BATH, Topic.RECOVERY, Scale.YES_NO),
-    STRETCHING(Metric.STRETCHING, Topic.RECOVERY, Scale.YES_NO),
-    NICOTINE(Metric.NICOTINE, Topic.SUBSTANCES, Scale.TIMES, "How many times"),
-    CANNABIS(Metric.CANNABIS, Topic.SUBSTANCES, Scale.YES_NO),
-    MELATONIN(Metric.MELATONIN, Topic.SUBSTANCES, Scale.YES_NO),
-    MAGNESIUM(Metric.MAGNESIUM, Topic.SUBSTANCES, Scale.YES_NO),
-    PAINKILLERS(Metric.PAINKILLERS, Topic.SUBSTANCES, Scale.YES_NO),
-    ILLNESS(Metric.ILLNESS, Topic.BODY, Scale.LEVEL),
-    PAIN(Metric.PAIN, Topic.BODY, Scale.LEVEL),
-    HEADACHE(Metric.HEADACHE, Topic.BODY, Scale.LEVEL),
-    PERIOD(Metric.PERIOD, Topic.BODY, Scale.YES_NO),
-    SEX(Metric.SEX, Topic.BODY, Scale.YES_NO);
+enum class Question(val metric: Metric, val topic: Topic, val scale: Scale, override val after: String, val hint: String = "") : Factor {
+    ALCOHOL(Metric.ALCOHOL, Topic.FOOD, Scale.DRINKS, "After alcohol", "Drinks: a small beer, a glass of wine or a shot. A bottle of wine is 5."),
+    CAFFEINE(Metric.CAFFEINE, Topic.FOOD, Scale.CUPS, "After caffeine", "Cups of coffee or tea, or cans"),
+    LAST_CAFFEINE(Metric.LAST_CAFFEINE, Topic.FOOD, Scale.CLOCK, "After caffeine", "When you had the last one"),
+    MEAL_TO_SLEEP(Metric.MEAL_TO_SLEEP, Topic.FOOD, Scale.BEFORE_SLEEP, "After an early last meal", "From the last bite, snacks too"),
+    INTERMITTENT_FASTING(Metric.INTERMITTENT_FASTING, Topic.FOOD, Scale.FASTED, "After intermittent fasting", "Hours in a row without food"),
+    WATER_FASTING(Metric.WATER_FASTING, Topic.FOOD, Scale.YES_NO, "After water fasting", "Only water all day"),
+    SCREEN_TO_SLEEP(Metric.SCREEN_TO_SLEEP, Topic.NIGHT, Scale.BEFORE_SLEEP, "After turning screens off early", "Phone, computer or TV"),
+    READ_IN_BED(Metric.READ_IN_BED, Topic.NIGHT, Scale.YES_NO, "After reading in bed"),
+    SHARED_BED(Metric.SHARED_BED, Topic.NIGHT, Scale.YES_NO, "In a shared bed"),
+    SLEPT_AWAY(Metric.SLEPT_AWAY, Topic.NIGHT, Scale.YES_NO, "Away from home"),
+    STRESS(Metric.STRESS, Topic.DAY, Scale.LEVEL, "After stress"),
+    DAYLIGHT(Metric.DAYLIGHT, Topic.DAY, Scale.MINUTES, "After daylight"),
+    COMPANY(Metric.COMPANY, Topic.DAY, Scale.YES_NO, "After time with friends or family"),
+    WORKED_FROM_HOME(Metric.WORKED_FROM_HOME, Topic.DAY, Scale.YES_NO, "After working from home"),
+    TRAVEL(Metric.TRAVEL, Topic.DAY, Scale.ON_THE_WAY, "After travel", "Hours on the way, not to work and back"),
+    NAP(Metric.NAP, Topic.RECOVERY, Scale.MINUTES, "After a nap"),
+    SAUNA(Metric.SAUNA, Topic.RECOVERY, Scale.YES_NO, "After a sauna"),
+    COLD_BATH(Metric.COLD_BATH, Topic.RECOVERY, Scale.YES_NO, "After a cold bath or shower"),
+    STRETCHING(Metric.STRETCHING, Topic.RECOVERY, Scale.YES_NO, "After stretching"),
+    NICOTINE(Metric.NICOTINE, Topic.SUBSTANCES, Scale.TIMES, "After nicotine", "How many times"),
+    CANNABIS(Metric.CANNABIS, Topic.SUBSTANCES, Scale.YES_NO, "After cannabis"),
+    MELATONIN(Metric.MELATONIN, Topic.SUBSTANCES, Scale.YES_NO, "After melatonin"),
+    MAGNESIUM(Metric.MAGNESIUM, Topic.SUBSTANCES, Scale.YES_NO, "After magnesium"),
+    PAINKILLERS(Metric.PAINKILLERS, Topic.SUBSTANCES, Scale.YES_NO, "After painkillers"),
+    ILLNESS(Metric.ILLNESS, Topic.BODY, Scale.LEVEL, "When ill"),
+    PAIN(Metric.PAIN, Topic.BODY, Scale.LEVEL, "With pain"),
+    HEADACHE(Metric.HEADACHE, Topic.BODY, Scale.LEVEL, "With a headache"),
+    PERIOD(Metric.PERIOD, Topic.BODY, Scale.YES_NO, "During your period"),
+    SEX(Metric.SEX, Topic.BODY, Scale.YES_NO, "After sex");
 
-    val title get() = metric.title
+    override val title get() = metric.title
 
     /** What "No to the rest" answers. Null where that would be a guess: everybody falls asleep at some time. */
     val none: Double? get() = 0.0.takeIf { scale != Scale.BEFORE_SLEEP }
