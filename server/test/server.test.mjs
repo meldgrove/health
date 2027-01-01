@@ -52,9 +52,10 @@ test("counts like the app", () => {
   const values = new Map(usual.values)
   assert.deepEqual(Numbers.usual(values, usual.today), usual.expected)
   assert.equal(Numbers.usual(new Map([...values].slice(-6)), usual.today), null)
-  for (const { period, running, enough, values: own, average, change, points } of trends) {
+  for (const { period, running, enough, values: own, average, change, points, gaps } of trends) {
     const t = Numbers.trend(own ? new Map(own) : values, Numbers.PERIODS[period], usual.today, running, enough)
     assert.deepEqual([t.average, t.change, t.points.map((p) => p.value)].flat().map((v) => v && Number(v.toFixed(6))), [average, change, ...points])
+    assert.deepEqual(Numbers.gaps(t.points), gaps)
   }
   const rounded = (v) => Number(v.toFixed(6)), sorted = (all) => all.map(([day, value, source]) => [day, rounded(value), source]).sort((a, b) => a[0] - b[0] || (a[2] < b[2] ? -1 : 1))
   assert.deepEqual(sorted(Numbers.againstUsual(againstUsual.values)), againstUsual.expected)

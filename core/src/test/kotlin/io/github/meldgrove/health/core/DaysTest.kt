@@ -49,6 +49,13 @@ class DaysTest {
     }
 
     @Test
+    fun `a night without sleep is no night of 0 minutes`() {
+        val awake = sleep(at(9, 23), at(10, 7), Stage(StageKind.AWAKE, at(9, 23), at(10, 7)))
+        assertEquals(emptyMap<LocalDate, Night>(), Night.of(listOf(GADGETBRIDGE to awake)))
+        assertEquals("another source did measure sleep", "some.watch", Night.of(listOf(GADGETBRIDGE to awake, "some.watch" to sleep(at(9, 23), at(10, 7)))).values.single().source)
+    }
+
+    @Test
     fun `the same night from two sources is shown once`() {
         val nights = Night.of(listOf("some.watch" to sleep(at(9, 22), at(10, 8)), GADGETBRIDGE to sleep(at(9, 23), at(10, 7))))
         assertEquals(GADGETBRIDGE, nights.values.single().source)
@@ -69,6 +76,23 @@ class DaysTest {
         assertEquals(listOf(50.0, null, 60.0), trend.points.takeLast(3).map { it.value })
         assertEquals(55.0, trend.average!!, 0.0)
         assertNull("nothing to compare with", trend.change)
+        assertEquals("the days before the first value, and the one between two", listOf(0..24, 26..26), trend.gaps)
+    }
+
+    @Test
+    fun `only what is measured every day has gaps`() {
+        assertEquals(listOf(true, true, true), listOf(Measure.SLEEP, Measure.RECOVERY, Measure.STEPS).map { it.daily })
+        assertEquals(listOf(false, false, false), listOf(Measure.WEIGHT, Measure.BLOOD_PRESSURE, Measure.ACTIVITIES).map { it.daily })
+    }
+
+    @Test
+    fun `a scale has air, but a score none below 1 or above 100`() {
+        assertEquals(47.0 to 103.0, Measure.HRV.scale(listOf(50.0, 100.0)))
+        assertEquals(1.0 to 100.0, Measure.RECOVERY.scale(listOf(1.0, 99.0)))
+        assertEquals("a single value still has a scale", 1.0 to 2.0, Measure.RECOVERY.scale(listOf(1.0)))
+        assertEquals("no line at 99.5 that reads 100 too", listOf(99.0, 100.0), Measure.RECOVERY.ticks(99.0, 100.0))
+        assertEquals("no line at 0", listOf(50.0, 100.0), Measure.RECOVERY.ticks(1.0, 100.0))
+        assertEquals(listOf(74.0, 74.5, 75.0), Measure.WEIGHT.ticks(74.0, 75.2))
     }
 
     @Test

@@ -128,7 +128,6 @@ class ScoresTest {
             Night.of(listOf("a" to Session(SessionType.SLEEP, at(day, late), at(day, late + 8), 0, stages = listOf(Stage(StageKind.DEEP, at(day, late + 1), at(day, late + 2)))))).toList()
         }.toMap()
         assertEquals("the usual hours are those of the whole nights", .75, SleepParts.of(nights, SleepParts.NEED).getValue(today).inHours!!, .001)
-        assertNull("awake all the time", parts(Stage(StageKind.AWAKE, at(today, 0.0), at(today, 8.0))).undisturbed)
     }
 
     // Effort

@@ -1,5 +1,5 @@
 import { chart, el, scale } from "./charts.mjs"
-import { DAY, HOUR, MINUTE, PERIODS, TYPED, ZEPP, bestSource, dayOf, number, runs, speedText, speedTitle, total, trend, usual } from "./numbers.mjs"
+import { DAY, HOUR, MINUTE, PERIODS, TYPED, ZEPP, bestSource, dayOf, gaps, number, runs, speedText, speedTitle, total, trend, usual } from "./numbers.mjs"
 
 const time = (millis) => {
   const minutes = Math.round(millis / MINUTE)
@@ -14,7 +14,7 @@ const signed = (v) => { const amount = number(Math.abs(v), 1); return amount ===
 const pair = ([upper, lower]) => `${number(upper)}/${number(lower)}`
 // lasting: hardly changes from day to day, so the newest value still tells something. tape: measured once a week or less.
 // against: already a difference, so it has no change of its own.
-// sessions: the time of what somebody does on some days. pair: two numbers, never shown alone. Both have no usual range.
+// seldom: not measured every day. sessions: the time of what somebody does on some days. pair: two numbers, never shown alone. Both have no usual range.
 // optional: left out until its first value. note: what the name does not tell. scale: only estimated by most scales, so not among the tiles.
 const tape = (title) => ({ title, color: "--body", lasting: true, tape: true, optional: true, ...plain(" cm", 1) })
 const MEASURES = {
@@ -29,7 +29,7 @@ const MEASURES = {
   hrv_sdnn: { title: "HRV (SDNN)", color: "--heart", optional: true, note: "Calculated in another way than RMSSD. The two can't be compared", ...plain(" ms", 0) },
   resting_heart_rate: { title: "Resting heart rate", color: "--heart", ...plain(" bpm", 0) },
   blood_pressure: { title: "Blood pressure", color: "--heart", optional: true, pair: true, note: "Upper and lower, as the average of each day", text: (v) => `${pair(v)} mmHg` },
-  vo2_max: { title: "VO₂ max", color: "--heart", optional: true, note: "Most devices estimate it from pulse and pace", ...plain(" ml/kg/min", 1) },
+  vo2_max: { title: "VO₂ max", color: "--heart", optional: true, seldom: true, note: "Most devices estimate it from pulse and pace", ...plain(" ml/kg/min", 1) },
   steps: { title: "Steps", color: "--steps", running: true, ...plain("", 0), short: (v) => (v >= 1000 ? `${number(v / 1000, 1)}k` : number(v)) },
   mindfulness: { title: "Mindfulness", color: "--steps", running: true, sessions: true, optional: true, note: "The average of days with a session", text: time, short: shortTime, change: time },
   weight: { title: "Weight", color: "--body", lasting: true, ...plain(" kg", 1) },
@@ -170,6 +170,8 @@ function trendCard(name) {
   const title = head(measure.title, change)
   if (t.average === null) return card(title.node, el("p", { class: "none" }, "No values in this period"))
   const label = p.step > 1 ? "month" : "day", average = measure.text(each((one) => one.average))
+  // A day without what nobody measures every day is no gap.
+  const missing = measure.lasting || measure.pair || measure.sessions || measure.seldom ? [] : gaps(t.points)
   return card(title.node, value(average, { after: " average" }), measure.note && el("p", { class: "soft note" }, `${measure.note}.`), chart({
     label: `${measure.title}, ${p.title}: average ${average}. ${change}`, height: 80,
     onPoint(at) {
@@ -179,6 +181,8 @@ function trendCard(name) {
     draw({ wide, height, grid, line, bar, add, axis }) {
       const lines = both || [t], values = lines.flatMap((one) => one.points.map((q) => q.value)).filter((v) => v !== null), slot = wide / t.points.length
       const x = (i) => (i + 0.5) * slot
+      // Or an empty place would look like 0, or like a low value.
+      for (const [from, to] of missing) add("rect", { x: from * slot, y: 0, width: (to - from + 1) * slot, height, fill: "var(--soft)", opacity: 0.13 })
       if (measure.running) {
         grid(height)
         const w = Math.min(24, slot - Math.min(2, slot / 3))
@@ -200,7 +204,7 @@ function trendCard(name) {
       }
       axis([[0, day(t.points[0].from, label)], [wide / 2, day(t.points[t.points.length >> 1].from, label)], [wide, day(t.points.at(-1).to, label)]])
     }
-  }))
+  }), missing.length > 0 && el("p", { class: "soft" }, "Grey: no value"))
 }
 
 function trends() {

@@ -167,11 +167,12 @@ fun TrendCard(data: Snapshot, measure: Measure, period: Period) = Card {
     }
     Reading(touch.value?.let { trend.reading(it, measure) }, before)
     TrendChart(trend, measure, 150.dp, touch)
-    Legend(period)
+    Legend(period, gapNote(measure, trend))
 }
 
 @Composable
-private fun Legend(period: Period) = Soft("Band: what was usual at the time" + if (period == Period.YEAR) ". A point is the average of a week" else "", Modifier.padding(top = 6.dp), 13)
+private fun Legend(period: Period, gaps: String? = null) =
+    Soft(listOfNotNull("Band: what was usual at the time", "A point is the average of a week".takeIf { period == Period.YEAR }, gaps).joinToString(". "), Modifier.padding(top = 6.dp), 13)
 
 /** The newest reading. Two numbers have no single usual range, so it shows when that was instead. */
 @Composable

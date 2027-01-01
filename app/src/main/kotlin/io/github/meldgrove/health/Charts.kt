@@ -45,9 +45,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import io.github.meldgrove.health.core.Group
-import io.github.meldgrove.health.core.Kind
-import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Measure
+import io.github.meldgrove.health.core.Recovery
 import io.github.meldgrove.health.core.State
 import io.github.meldgrove.health.core.Trend
 import io.github.meldgrove.health.core.Usual
@@ -55,7 +54,6 @@ import io.github.meldgrove.health.core.state
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.ceil
 
 val DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 
@@ -95,6 +93,9 @@ class Plot(private val scope: DrawScope, private val measurer: TextMeasurer, val
         drawPath(path, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 
+    /** Behind days without a value, or an empty place would look like a low one. */
+    fun gap(from: Float, to: Float) = drawRect(colors.soft.copy(alpha = GAP), Offset(from, 0f), Size(to - from, plot))
+
     /** The usual range as a band behind a line, open where nothing was usual. From left to right: x, upper and lower end. */
     fun band(places: List<Triple<Float, Float, Float>?>, color: Color) = stretches(places) { run ->
         val path = Path().apply {
@@ -130,6 +131,7 @@ class Plot(private val scope: DrawScope, private val measurer: TextMeasurer, val
 }
 
 private const val BAND = .15f
+private const val GAP = .13f
 
 /** Where the finger is on a chart, from 0 to 1 in both directions. Null without one. Charts that share it are read together. */
 typealias Touch = MutableState<Offset?>
@@ -167,21 +169,19 @@ fun Chart(description: String, height: Dp, touch: Touch?, axis: Dp = 20.dp, righ
     }
 }
 
+/** What the grey in a [TrendChart] says. Null if there is none. */
+fun gapNote(measure: Measure, trend: Trend): String? = when {
+    !measure.daily || trend.gaps.isEmpty() -> null
+    measure == Measure.RECOVERY -> "Grey: no score. It needs HRV, resting heart rate and ${Recovery.ENOUGH} nights before"
+    else -> "Grey: no value"
+}
+
 @Composable
 fun rememberTouch(vararg keys: Any?): Touch = remember(*keys) { mutableStateOf(null) }
 
 /** Maps values to the height of a plot, with some air at both ends. */
 class Scale(private val low: Double, private val high: Double, private val height: Float, private val air: Float) {
     fun y(value: Double): Float = air + (height - 2 * air) * (1 - (value - low) / (high - low)).toFloat()
-}
-
-/** Round values between two others, at most three. */
-private fun ticks(measure: Measure, low: Double, high: Double): List<Double> {
-    val unit = if (measure.kind == Kind.NUMBER) 1.0 else MINUTE.toDouble()
-    val steps = if (measure.kind == Kind.NUMBER) listOf(.1, .2, .5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10_000.0)
-    else listOf(1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 240.0, 480.0)
-    val step = (steps.find { (high - low) / (it * unit) <= 3 } ?: steps.last()) * unit
-    return generateSequence(ceil(low / step) * step) { it + step }.takeWhile { it <= high }.toList()
 }
 
 /** The value under the finger, such as "12 Dec · 48 ms". */
@@ -205,14 +205,14 @@ fun TrendChart(
     Chart(title, height, touch, axis = if (dates) 20.dp else 0.dp, right = 40.dp) {
         val trends = listOfNotNull(trend, second)
         val values = trends.flatMap { it.points }.flatMap { listOf(it.value, it.usual?.low, it.usual?.high) }.filterNotNull()
-        if (values.isEmpty()) return@Chart
-        val air = (values.max() - values.min()).takeIf { it > 0 }?.let { it * .06 } ?: 1.0
-        val low = values.min() - air
-        val high = values.max() + air
-        val scale = Scale(low, high, plot, 5.dp.toPx())
         val edge = 5.dp.toPx()
         fun x(i: Int) = edge + (wide - 2 * edge) * i / points.lastIndex
-        for (it in ticks(measure, low, high)) grid(scale.y(it), measure.short(it))
+        val half = (x(1) - x(0)) / 2
+        if (measure.daily) for (it in trend.gaps) gap((x(it.first) - half).coerceAtLeast(0f), (x(it.last) + half).coerceAtMost(wide))
+        if (values.isEmpty()) return@Chart
+        val (low, high) = measure.scale(values)
+        val scale = Scale(low, high, plot, 5.dp.toPx())
+        for (it in measure.ticks(low, high)) grid(scale.y(it), measure.short(it))
         // A day that is not over would look like a fall, so it stands alone.
         val open = measure.running && !weeks
         for ((points) in trends) {

@@ -125,7 +125,11 @@
   source count. What was looked at and not found is named too, and no single night is explained.
 - **The tiles are kept on the phone** and are not part of the encrypted copy.
 - **"Not allowed", "nothing yet" and "failed" stay apart,** and a missing value is
-  never shown as 0.
+  never shown as 0. In the trend of what is measured every day, days without a value are grey,
+  and a comparison names the lowest and the highest day: an empty place or the left end of a
+  scale looks like 0 otherwise.
+- **A night without a minute of sleep is no night.** Some devices write one when somebody only
+  lay awake. As 0 minutes it would pull down averages and the sleep score.
 - **A night belongs to the day it ends.** Sessions less than 90 minutes apart are
   one night, because some devices end a session when somebody gets up. The longest
   one per day counts; time awake does not.
