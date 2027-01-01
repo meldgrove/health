@@ -84,6 +84,10 @@ enum class Metric(val id: Int, val title: String) {
     SLEEP_RATING(62, "Sleep rating"),
     READINESS(63, "Readiness"),
     UNUSUAL_NIGHT(64, "Unusual night"),
+
+    // With the tape too.
+    NECK(65, "Neck"),
+    NARROW_WAIST(66, "Narrowest waist"),
 }
 
 /** Something with a beginning, an end and parts. */

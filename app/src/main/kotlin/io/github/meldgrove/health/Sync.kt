@@ -15,6 +15,7 @@ import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.FileProblem
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Order
+import io.github.meldgrove.health.core.Profile
 import io.github.meldgrove.health.core.Restore
 import io.github.meldgrove.health.core.packageText
 import java.io.IOException
@@ -74,7 +75,7 @@ class Sync(private val context: Context, private val store: Store) {
     }
 
     /** Sends until nothing is left. What fails stays on the list for the next time. */
-    fun send(highestHeartRate: Int?, order: Order, onProgress: () -> Unit) {
+    fun send(highestHeartRate: Int?, profile: Profile?, order: Order, onProgress: () -> Unit) {
         val mailbox = mailbox?.takeIf { networkAllowed } ?: return
         val box = Box(mailbox.key)
         // A new mailbox, or an update has replaced the format and the server could not read what was on its way.
@@ -83,7 +84,7 @@ class Sync(private val context: Context, private val store: Store) {
             saved.edit(commit = true) { putInt("format", Box.FORMAT) }
         }
         // The same package without its number and sheets. A change of the order alone has to arrive too.
-        val settings = packageText(0, null, highestHeartRate, order, emptyList())
+        val settings = packageText(0, null, highestHeartRate, profile, order, emptyList())
         val error = try {
             var fetched = call(mailbox, box, "status", null)
             while (true) {
@@ -91,7 +92,7 @@ class Sync(private val context: Context, private val store: Store) {
                 val phone = phone
                 val sheets = store.waiting(PACKAGE)
                 if (sheets.isEmpty() && saved.getString("settings", null) == settings) break
-                val sealed = box.seal(packageText(nextNumber(), phone, highestHeartRate, order, sheets.map { it.sheet.json() }))
+                val sealed = box.seal(packageText(nextNumber(), phone, highestHeartRate, profile, order, sheets.map { it.sheet.json() }))
                 // Turned off or moved to another mailbox meanwhile: nothing more goes to this one.
                 if (this.mailbox != mailbox) return
                 fetched = call(mailbox, box, "packages", sealed)
@@ -122,9 +123,9 @@ class Sync(private val context: Context, private val store: Store) {
 
     /**
      * Stores what the person's server had, and tells it everything once more, now as the phone
-     * that has all of it. Returns how many values are new here.
+     * that has all of it. Returns how many values are new here, and the file.
      */
-    fun restore(file: ByteArray): Pair<Int, Int?> {
+    fun restore(file: ByteArray): Pair<Int, Restore> {
         val restore = Restore.open(file, mailbox?.key ?: throw FileProblem("Connect this phone to your server first."))
         var count = 0
         store.together { restore.read { count += store.restore(it) } }
@@ -132,7 +133,7 @@ class Sync(private val context: Context, private val store: Store) {
             store.sendAll()
             saved.edit(commit = true) { putLong("phone", restore.phone) }
         }
-        return count to restore.highestHeartRate
+        return count to restore
     }
 
     /** Later than every number before, also after the app was installed again. */

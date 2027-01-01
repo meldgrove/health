@@ -74,8 +74,8 @@ val Measure.sign
         Measure.STEPS -> Sign.SHOE
         Measure.ACTIVITIES -> Sign.BOAT
         Measure.WEIGHT -> Sign.SCALE
-        Measure.WAIST, Measure.CHEST, Measure.HIPS, Measure.RIGHT_UPPER_ARM, Measure.LEFT_UPPER_ARM, Measure.RIGHT_THIGH, Measure.LEFT_THIGH -> Sign.TAPE
-        Measure.BODY_FAT -> Sign.DROP
+        Measure.WAIST, Measure.NARROW_WAIST, Measure.CHEST, Measure.HIPS, Measure.NECK, Measure.WAIST_TO_HEIGHT, Measure.RIGHT_UPPER_ARM, Measure.LEFT_UPPER_ARM, Measure.RIGHT_THIGH, Measure.LEFT_THIGH -> Sign.TAPE
+        Measure.BODY_FAT, Measure.BODY_FAT_ESTIMATE -> Sign.DROP
         Measure.MUSCLE -> Sign.ARM
     }
 

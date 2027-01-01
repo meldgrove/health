@@ -15,7 +15,7 @@ const pair = ([upper, lower]) => `${number(upper)}/${number(lower)}`
 // lasting: hardly changes from day to day, so the newest value still tells something. tape: measured once a week or less.
 // against: already a difference, so it has no change of its own.
 // seldom: not measured every day. sessions: the time of what somebody does on some days. pair: two numbers, never shown alone. Both have no usual range.
-// optional: left out until its first value. note: what the name does not tell. scale: only estimated by most scales, so not among the tiles.
+// optional: left out until its first value. note: what the name does not tell. scale: only an estimate, by this app or by most scales, so not among the tiles.
 const tape = (title) => ({ title, color: "--body", lasting: true, tape: true, optional: true, ...plain(" cm", 1) })
 const MEASURES = {
   sleep: { title: "Sleep", color: "--sleep", text: time, short: shortTime, change: time },
@@ -33,8 +33,12 @@ const MEASURES = {
   steps: { title: "Steps", color: "--steps", running: true, ...plain("", 0), short: (v) => (v >= 1000 ? `${number(v / 1000, 1)}k` : number(v)) },
   mindfulness: { title: "Mindfulness", color: "--steps", running: true, sessions: true, optional: true, note: "The average of days with a session", text: time, short: shortTime, change: time },
   weight: { title: "Weight", color: "--body", lasting: true, ...plain(" kg", 1) },
-  waist: tape("Waist"), chest: tape("Chest"), hips: tape("Hips"),
+  waist: tape("Waist"), narrow_waist: tape("Narrowest waist"), chest: tape("Chest"), hips: tape("Hips"), neck: tape("Neck"),
   right_upper_arm: tape("Right upper arm"), left_upper_arm: tape("Left upper arm"), right_thigh: tape("Right thigh"), left_thigh: tape("Left thigh"),
+  waist_to_height: { ...tape("Waist to height"), note: "Calculated: the waist at the navel divided by the height", ...plain("", 2) },
+  body_fat_estimate: {
+    ...tape("Body fat estimate"), scale: true, note: "Calculated from height and tape with a formula of the US Navy. It can be off by 3 to 4 percentage points", ...plain(" %", 1)
+  },
   body_fat: { title: "Body fat", color: "--body", lasting: true, optional: true, scale: true, ...plain(" %", 1) },
   muscle: { title: "Muscle", color: "--body", lasting: true, optional: true, scale: true, ...plain(" %", 1) }
 }

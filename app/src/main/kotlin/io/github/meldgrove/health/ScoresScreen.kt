@@ -201,7 +201,7 @@ fun ScoreScreen(measure: Measure, data: Snapshot, app: HealthApp, period: Period
     when (measure) {
         Measure.RECOVERY -> OfRecovery(data, onOpen)
         Measure.SLEEP_SCORE -> OfSleep(data, onSettings) { onOpen(Measure.SLEEP) }
-        else -> OfEffort(data, onSettings) { onOpen(Measure.ACTIVITIES) }
+        else -> OfEffort(data, app.profile.heartMedicine == true, onSettings) { onOpen(Measure.ACTIVITIES) }
     }
     if (measure != Measure.EFFORT) Felt(measure, data, app, onJournal)
     val periods = Period.entries.filter { measure != Measure.EFFORT || it != Period.YEAR }
@@ -262,7 +262,7 @@ private fun Part(name: String, details: String, value: Double?) = Column {
 }
 
 @Composable
-private fun OfEffort(data: Snapshot, onSettings: () -> Unit, onActivities: () -> Unit) {
+private fun OfEffort(data: Snapshot, medicine: Boolean, onSettings: () -> Unit, onActivities: () -> Unit) {
     Card {
         val touch = rememberTouch(data)
         Heading("Heart rate")
@@ -279,6 +279,7 @@ private fun OfEffort(data: Snapshot, onSettings: () -> Unit, onActivities: () ->
         Heading("What it can't see")
         val lifted = data.activities.any { dayOf(it.session.start, it.session.offset) == data.today && (it.chosen in Sport.OF_STRENGTH || it.strength) }
         Soft((if (lifted) "You did strength training today, so the score is too low: " else "Strength training counts too little: ") + "it tires the muscles without raising the heart rate for long.", Modifier.padding(top = 4.dp))
+        if (medicine) Soft("Your medicine holds the heart rate down, so this score is less reliable. Only compare days on the same dose.", Modifier.padding(top = 8.dp))
     }
 }
 

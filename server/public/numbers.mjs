@@ -93,6 +93,36 @@ export const meant = (end, ends) => ends.toSorted((a, b) => Math.abs(a - end) - 
 
 export const dayOf = (time, offset) => Math.floor((time / 1000 + offset) / 86_400)
 
+/** So many days the numbers of one tape value may lie apart. */
+const APART = 28
+
+/**
+ * What is worked out from the height and a tape: every day on which one of the parts was measured gets
+ * a value, with the newest of the others. parts: for each the [day, value, source] of its days.
+ */
+function fromTape(parts, value) {
+  const maps = parts.map((rows) => new Map(rows.map((row) => [row[0], row])))
+  return [...new Set(maps.flatMap((m) => [...m.keys()]))].sort((a, b) => a - b).flatMap((day) => {
+    const found = maps.map((m) => Array.from({ length: APART + 1 }, (_, ago) => m.get(day - ago)).find(Boolean))
+    const result = found.every(Boolean) ? value(...found.map((row) => row[1])) : null
+    return result === null ? [] : [[day, result, found[0][2]]]
+  })
+}
+
+export const waistToHeight = ({ height }, { waist }) => height ? fromTape([waist], (w) => w / height) : []
+
+/** In percent: the formulas of the US Navy (Hodgdon and Beckett 1984). Nothing without height and sex, or if the numbers can't belong to one person. */
+export function bodyFatEstimate({ sex, height }, { waist, narrow_waist, hips, neck }) {
+  const of = (base, forGirth, girth, forHeight) => {
+    const fat = girth > 0 ? 495 / (base - forGirth * Math.log10(girth) + forHeight * Math.log10(height)) - 450 : 0
+    return fat >= 2 && fat <= 70 ? fat : null
+  }
+  if (!height) return []
+  if (sex === "male") return fromTape([waist, neck], (w, n) => of(1.0324, 0.19077, w - n, 0.15456))
+  if (sex === "female") return fromTape([narrow_waist, hips, neck], (w, h, n) => of(1.29579, 0.35004, w + h - n, 0.221))
+  return []
+}
+
 /** "L0-1800,D1800-3600", in seconds from the start. */
 export function decodeStages(text, start) {
   return text.split(",").filter(Boolean).map((part) => {

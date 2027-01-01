@@ -48,8 +48,9 @@ abstract class FileImport(protected val app: HealthApp) {
 /** Brings back what the person's server has. */
 class RestoreImport(app: HealthApp) : FileImport(app) {
     fun open(uri: Uri) = run {
-        val (count, highest) = app.sync.restore(bytes(uri))
-        highest?.let(app::restoreHighestHeartRate)
-        result = if (count == 0) "Everything in this file was already here." else "Restored: %,d values.".format(Locale.ENGLISH, count)
+        val (count, file) = app.sync.restore(bytes(uri))
+        file.highestHeartRate?.let(app::restoreHighestHeartRate)
+        file.profile?.let { app.tell(app.profile.filledFrom(it)) }
+        result = if (count == 0) "Restore complete, without new values." else "Restored: %,d values.".format(Locale.ENGLISH, count)
     }
 }

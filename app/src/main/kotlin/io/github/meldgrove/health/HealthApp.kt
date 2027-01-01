@@ -26,10 +26,12 @@ import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.Order
+import io.github.meldgrove.health.core.Profile
 import io.github.meldgrove.health.core.Recovery
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
+import io.github.meldgrove.health.core.Shape
 import io.github.meldgrove.health.core.SleepParts
 import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.State
@@ -84,6 +86,8 @@ class Snapshot(
     val heartRate: List<Sample>,
     val order: Order,
     private val answers: Answers,
+    /** What the values from height and tape are made of. */
+    val shape: Shape,
 ) {
     val values: Map<Measure, Map<LocalDate, Double>> = days.mapValues { (_, all) -> all.mapValues { it.value.value } }
     val empty = nights.isEmpty() && activities.isEmpty() && heartRate.isEmpty() && arrived.isEmpty()
@@ -162,7 +166,8 @@ class HealthApp : Application() {
     override fun onCreate() {
         super.onCreate()
         zones = Zones(settings.getInt("highest_heart_rate", Zones.DEFAULT))
-        sleepNeed = settings.getLong("sleep_need", SleepParts.NEED)
+        // The sleep somebody needs had a place of its own before there was a profile.
+        profile = settings.getString("profile", null)?.let(Profile::decode) ?: Profile(sleepNeed = settings.getLong("sleep_need", 0).takeIf { it > 0 })
         tiles = settings.getString("tiles", null)?.let(Tiles::decode) ?: Tiles.DEFAULT
         asked = Asked.decode(settings.getString("asked", "")!!)
         kept = Kept.decode(settings.getString("kept", "")!!)
@@ -275,15 +280,20 @@ class HealthApp : Application() {
         changes.value++
     }
 
-    /** How long the person needs to sleep, in milliseconds. */
-    var sleepNeed by mutableStateOf(SleepParts.NEED)
+    var profile by mutableStateOf(Profile())
         private set
 
-    fun needSleep(time: Long) {
-        sleepNeed = time.coerceIn(SleepParts.NEEDS)
-        settings.edit { putLong("sleep_need", sleepNeed) }
+    fun tell(profile: Profile) {
+        this.profile = profile
+        settings.edit { putString("profile", profile.json().toString()) }
+        // What is worked out from it changes on all days.
         changes.value++
     }
+
+    /** How long the person needs to sleep, in milliseconds. */
+    val sleepNeed get() = (profile.sleepNeed ?: SleepParts.NEED).coerceIn(SleepParts.NEEDS)
+
+    fun needSleep(time: Long) = tell(profile.copy(sleepNeed = time.coerceIn(SleepParts.NEEDS)))
 
     private var work: Job? = null
 
@@ -304,7 +314,7 @@ class HealthApp : Application() {
                 }
                 reading = false
                 changes.value++
-                withContext(Dispatchers.IO) { sync.send(settings.getInt("highest_heart_rate", 0).takeIf { it > 0 }, order()) { changes.value++ } }
+                withContext(Dispatchers.IO) { sync.send(settings.getInt("highest_heart_rate", 0).takeIf { it > 0 }, profile.takeIf { it != Profile() || "profile" in settings }, order()) { changes.value++ } }
             } finally {
                 reading = false
                 changes.value++
@@ -363,7 +373,7 @@ class HealthApp : Application() {
         val workouts = store.workouts(since)
         val chosen = store.chosen()
         val asleep = nightValues(nights)
-        val measured = (Measure.entries - Group.SCORES.measures.toSet()).associateWith { measure ->
+        val measured = Measure.entries.filter { it.group != Group.SCORES && !it.fromTape }.associateWith { measure ->
             if (measure == Measure.ACTIVITIES) timeActive(workouts.map { it.first() }) else asleep[measure] ?: pickSource(
                 when (measure) {
                     Measure.MINDFULNESS -> timePerDay(store.sessions(SessionType.MINDFULNESS, since))
@@ -380,7 +390,8 @@ class HealthApp : Application() {
         val sleep = SleepParts.of(nights, sleepNeed)
         val resting = median((0..Usual.DAYS).mapNotNull { measured.getValue(Measure.RESTING)[today.minusDays(it)]?.value })
         val effort = resting?.takeIf { it < zones.highest }?.let { EffortTimes(store.heartRateDays(daysAgo(EFFORT)), Effort(it, zones.highest), today, order.of(Metric.HEART_RATE)) }
-        val days = measured + mapOf(
+        val shape = Shape(profile, measured)
+        val days = measured + Measure.entries.filter { it.fromTape }.associateWith(shape::days) + mapOf(
             Measure.RECOVERY to Recovery.of(measured.getValue(Measure.HRV), measured.getValue(Measure.RESTING)),
             Measure.SLEEP_SCORE to sleep.mapValues { (day, parts) -> DayValue(day, nights.getValue(day).source, parts.score) },
             Measure.EFFORT to effort?.days.orEmpty(),
@@ -395,7 +406,7 @@ class HealthApp : Application() {
             today, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone), sleep, effort,
             workouts.take(ACTIVITIES).map { all -> activity(all, all.firstNotNullOfOrNull { chosen[it.second.start to it.second.end] }) }, workouts.size > ACTIVITIES,
             // One source per day, so an app that has stopped does not hide today's values of another.
-            from, order.of(Metric.HEART_RATE).let { by -> store.heartRate(from, daysAgo(0), by) + store.heartRate(daysAgo(0), System.currentTimeMillis(), by) }, order, answers,
+            from, order.of(Metric.HEART_RATE).let { by -> store.heartRate(from, daysAgo(0), by) + store.heartRate(daysAgo(0), System.currentTimeMillis(), by) }, order, answers, shape,
         )
     }
 

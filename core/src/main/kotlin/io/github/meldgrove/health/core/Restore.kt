@@ -21,7 +21,7 @@ open class FileProblem(message: String) : Exception(message)
  * the phone sends, each after its length. docs/sync.md, "The way back".
  * [phone]: under this number the server lets a phone replace everything, because it has read this file.
  */
-class Restore private constructor(private val box: Box, private val parts: List<ByteArray>, val phone: Long, val highestHeartRate: Int?) {
+class Restore private constructor(private val box: Box, private val parts: List<ByteArray>, val phone: Long, val highestHeartRate: Int?, val profile: Profile?) {
     /** One part after the other, because all of them together can be large. */
     fun read(onSheets: (List<Sheet>) -> Unit) = parts.forEachIndexed { i, part ->
         val content = content(box, part)
@@ -38,7 +38,7 @@ class Restore private constructor(private val box: Box, private val parts: List<
             val parts = split(file)
             val first = content(box, parts.first())
             if (first.number("parts") != parts.size.toLong()) throw FileProblem(DAMAGED)
-            return Restore(box, parts, first.number("phone"), first["highestHeartRate"]?.jsonPrimitive?.intOrNull)
+            return Restore(box, parts, first.number("phone"), first["highestHeartRate"]?.jsonPrimitive?.intOrNull, (first["profile"] as? JsonObject)?.let(Profile::of))
         }
 
         private fun split(file: ByteArray): List<ByteArray> {

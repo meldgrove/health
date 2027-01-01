@@ -2,7 +2,7 @@
 // proxy in front decides who gets in.
 import { createServer } from "node:http"
 import { readFile } from "node:fs/promises"
-import { CHOSEN_SPORTS, zoneTimes } from "./public/numbers.mjs"
+import { bodyFatEstimate, CHOSEN_SPORTS, waistToHeight, zoneTimes } from "./public/numbers.mjs"
 
 const FILES = {
   "/": ["index.html", "text/html"], "/app.mjs": ["app.mjs", "text/javascript"], "/charts.mjs": ["charts.mjs", "text/javascript"],
@@ -15,7 +15,7 @@ const HEADERS = {
 const ACTIVITIES = 100
 /** What the page shows per day. The other types are only stored. */
 const SHOWN = [
-  "steps", "resting_heart_rate", "hrv", "hrv_sdnn", "vo2_max", "weight", "waist", "chest", "hips", "right_upper_arm", "left_upper_arm", "right_thigh", "left_thigh", "body_fat", "muscle"
+  "steps", "resting_heart_rate", "hrv", "hrv_sdnn", "vo2_max", "weight", "waist", "narrow_waist", "chest", "hips", "neck", "right_upper_arm", "left_upper_arm", "right_thigh", "left_thigh", "body_fat", "muscle"
 ]
 
 /** The same, but only during the night. */
@@ -25,10 +25,11 @@ const ASLEEP = ["respiratory_rate", "oxygen_saturation", "skin_temperature"]
 function summary(store, status) {
   const highest = store.meta("highest") ?? 190
   const activities = store.workouts(), chosen = store.chosenSports(), nights = [...store.nights().values()]
+  const days = Object.fromEntries(SHOWN.map((type) => [type, store.days(type)])), profile = store.profile()
   return {
     status: status(), highest,
     days: {
-      ...Object.fromEntries(SHOWN.map((type) => [type, store.days(type)])),
+      ...days, waist_to_height: waistToHeight(profile, days), body_fat_estimate: bodyFatEstimate(profile, days),
       ...Object.fromEntries(ASLEEP.map((type) => [type, store.asleep(type, nights)])),
       mindfulness: store.mindfulness()
     },

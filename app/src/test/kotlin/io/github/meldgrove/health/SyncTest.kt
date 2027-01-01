@@ -12,6 +12,7 @@ import io.github.meldgrove.health.core.GADGETBRIDGE
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Order
+import io.github.meldgrove.health.core.Profile
 import io.github.meldgrove.health.core.Record
 import io.github.meldgrove.health.core.Sample
 import java.net.InetSocketAddress
@@ -73,21 +74,21 @@ class SyncTest {
         shadowOf(context).grantPermissions(Manifest.permission.INTERNET)
         store.put(listOf(Record(GADGETBRIDGE, "a", listOf(Sample(Metric.HEART_RATE, 0, 0, 0, 60.0)))))
         sync.turnOn(Mailbox("http://127.0.0.1:${server.address.port}", key))
-        repeat(2) { sync.send(190, Order()) {} }
+        repeat(2) { sync.send(190, null, Order()) {} }
         assertNull(sync.state!!.error)
         assertEquals(1, packages.size)
 
         // As the version before formats left it.
         context.getSharedPreferences("sync", Context.MODE_PRIVATE).edit(commit = true) { remove("format") }
-        repeat(2) { sync.send(190, Order()) {} }
+        repeat(2) { sync.send(190, null, Order()) {} }
         assertEquals(2, packages.size)
         assertTrue("60" in Box(key).open(packages.last())!!)
 
         // The server may have missed that a value was deleted.
         store.put(listOf(Record(GADGETBRIDGE, "a", emptyList())))
-        sync.send(190, Order()) {}
+        sync.send(190, null, Order()) {}
         context.getSharedPreferences("sync", Context.MODE_PRIVATE).edit(commit = true) { remove("format") }
-        sync.send(190, Order()) {}
+        sync.send(190, null, Order()) {}
         assertEquals(4, packages.size)
         assertTrue("\"rows\":[]" in Box(key).open(packages.last())!!)
     }
@@ -102,22 +103,30 @@ class SyncTest {
     fun `a new order is sent even if no day has changed`() {
         turnOn()
         fun send(vararg sources: String): Int {
-            sync.send(190, Order(mapOf("weight" to sources.toList()))) {}
+            sync.send(190, null, Order(mapOf("weight" to sources.toList()))) {}
             assertNull(sync.state!!.error)
             return packages.size
         }
         assertEquals(1, send("a", "b"))
         assertEquals("nothing new", 1, send("a", "b"))
         assertEquals(2, send("b", "a"))
-        assertTrue(Box(key).open(packages.last())!!.endsWith("\"highestHeartRate\":190,\"order\":{\"weight\":[\"b\",\"a\"]},\"sheets\":[]}"))
+        assertTrue(Box(key).open(packages.last())!!.endsWith("\"highestHeartRate\":190,\"profile\":null,\"order\":{\"weight\":[\"b\",\"a\"]},\"sheets\":[]}"))
         assertEquals("nothing new", 2, send("b", "a"))
+    }
+
+    @Test
+    fun `a changed profile is sent even if no day has changed`() {
+        turnOn()
+        for (height in listOf(180.0, 180.0, 181.0)) sync.send(190, Profile(height = height), Order()) {}
+        assertEquals(2, packages.size)
+        assertTrue("\"profile\":{\"birthday\":null,\"sex\":null,\"height\":181.0," in Box(key).open(packages.last())!!)
     }
 
     @Test
     fun `after it was turned off nothing is sent, even in the middle`() {
         turnOn()
         onRequest = sync::turnOff
-        sync.send(190, Order()) {}
+        sync.send(190, null, Order()) {}
         assertEquals(0, packages.size)
     }
 }

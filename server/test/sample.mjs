@@ -44,7 +44,7 @@ function sheetsOf(day, ago, now) {
   add("body_fat", SCALE, [[at(430), at(430), offset, 18 + r(20) / 10]])
   if (ago < 45) add("muscle", SCALE, [[at(430), at(430), offset, 41 + r(15) / 10]])
   if (ago % 7 === 2) add("waist", HAND, [[at(435), at(435), offset, 84 + Math.round(ago / 10) / 2 + r(10) / 10]])
-  if (ago % 28 === 2) for (const [type, size] of [["chest", 101], ["hips", 97], ["right_upper_arm", 33], ["right_thigh", 56]]) add(type, HAND, [[at(435), at(435), offset, size + r(10) / 10]])
+  if (ago % 28 === 2) for (const [type, size] of [["chest", 101], ["hips", 97], ["neck", 38], ["right_upper_arm", 33], ["right_thigh", 56]]) add(type, HAND, [[at(435), at(435), offset, size + r(10) / 10]])
   if (ago % 4 === 1) for (const time of [440, 1260]) for (const [type, low, range] of [["systolic", 116, 12], ["diastolic", 74, 9]]) add(type, CUFF, [[at(time), at(time), offset, low + r(range)]])
   if (ago % 2 === 1) add("mindfulness", CALM, [[at(1290), at(1300 + r(8)), offset, "", ""]])
   if (rows) {
@@ -77,7 +77,7 @@ export function packages(days, now = Date.now()) {
     byKey.get(key).rows.push(row)
   }
   const sheets = [...byKey.values()], texts = []
-  for (let i = 0; i < sheets.length; i += 100) texts.push(JSON.stringify({ version: 1, number: now + i, highestHeartRate: 190, sheets: sheets.slice(i, i + 100) }))
+  for (let i = 0; i < sheets.length; i += 100) texts.push(JSON.stringify({ version: 1, number: now + i, highestHeartRate: 190, profile: { birthday: "1988-04-12", sex: "male", height: 180, heartMedicine: false, hand: "right", sleepNeed: null }, sheets: sheets.slice(i, i + 100) }))
   return texts
 }
 

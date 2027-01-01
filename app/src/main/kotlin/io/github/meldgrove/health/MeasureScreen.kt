@@ -37,6 +37,7 @@ import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Period
+import io.github.meldgrove.health.core.Side
 import io.github.meldgrove.health.core.Site
 import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.Usual
@@ -74,6 +75,8 @@ fun MeasureScreen(
         else -> ValueToday(measure, data, app) { onType(data.today, measure) }
     }
     explanation(measure)?.let { Note(it) }
+    if (measure.fromTape) data.needs(measure)?.let { Note("$it.") }
+    hand(measure, data, app.profile.hand)?.let { Note(it) }
     if (measure == Measure.STEPS && data.steps != null) Card {
         val touch = rememberTouch(data)
         Heading("Through the day")
@@ -84,7 +87,7 @@ fun MeasureScreen(
     TrendCard(data, measure, period)
     if (period != Period.MONTH && !measure.tape) YearCard(data.values.getValue(measure), measure, data.today)
     if (measure.group == Group.BODY) Measurements(measure, data, app.store, sourceName, { onType(it, null) }) { app.delete { delete(it) } }
-    data.newest(measure)?.let { Note("From ${sourceName(data.days.getValue(measure).getValue(it).source)}.") }
+    if (!measure.fromTape) data.newest(measure)?.let { Note("From ${sourceName(data.days.getValue(measure).getValue(it).source)}.") }
 }
 
 /** What the name alone does not tell. */
@@ -93,7 +96,16 @@ private fun explanation(measure: Measure): String? = when (measure) {
     Measure.BREATHING, Measure.OXYGEN -> "The average during sleep."
     Measure.SKIN -> "Calculated: the average during sleep minus what was usual in the 60 nights before."
     Measure.VO2_MAX -> "Most devices estimate it from pulse and pace."
+    Measure.NARROW_WAIST -> "Only for the estimate of body fat. Waist is measured at the navel, so the two can't be compared."
+    Measure.WAIST_TO_HEIGHT -> "Calculated by this app: your waist at the navel divided by your height. The common guide of 0.5 measures the waist a little higher, so it fits only roughly."
+    Measure.BODY_FAT_ESTIMATE -> "Calculated by this app from your height and the tape, with a formula of the US Navy for adults. It can be off by 3 to 4 percentage points, so look at the change. Don't compare it with the body fat of a scale."
     else -> null
+}
+
+/** Only next to both arms: one alone has nothing to differ from. */
+private fun hand(measure: Measure, data: Snapshot, hand: Side?): String? = when {
+    measure !in Site.UPPER_ARM.measures || hand == null || hand == Side.BOTH || Site.UPPER_ARM.measures.any { data.newest(it) == null } -> null
+    else -> "Your ${hand.title.lowercase()} hand is the dominant one, and that arm is often a little larger."
 }
 
 /** The other values of the group, a tap away. */
@@ -128,7 +140,7 @@ private fun ValueToday(measure: Measure, data: Snapshot, app: HealthApp, onType:
     }
     FlowRow(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
         PinButton(measure, app.tiles, app::arrange)
-        if (Site.of(measure) != null) Box(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onType)) { Chip("Add a value", false) }
+        if (Site.of(measure)?.suits(app.profile.sex) == true) Box(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onType)) { Chip("Add a value", false) }
     }
 }
 
@@ -239,6 +251,9 @@ private val TABLES = listOf(
     listOf(Measure.WAIST to "Waist, cm", Measure.CHEST to "Chest, cm", Measure.HIPS to "Hips, cm"),
     listOf(Measure.RIGHT_UPPER_ARM to "Right, cm", Measure.LEFT_UPPER_ARM to "Left, cm"),
     listOf(Measure.RIGHT_THIGH to "Right, cm", Measure.LEFT_THIGH to "Left, cm"),
+    listOf(Measure.NECK to "Neck, cm", Measure.NARROW_WAIST to "Narrowest waist, cm"),
+    listOf(Measure.WAIST_TO_HEIGHT to "Waist to height"),
+    listOf(Measure.BODY_FAT_ESTIMATE to "Estimate, %"),
 )
 
 @Composable
@@ -248,8 +263,8 @@ private fun Measurements(measure: Measure, data: Snapshot, store: Store, sourceN
     var shown by rememberSaveable { mutableIntStateOf(MORE) }
     var open by remember(data) { mutableStateOf<LocalDate?>(null) }
     if (days.isNotEmpty()) Card {
-        Heading("Measurements")
-        Soft("Tap a day to change or delete a measurement.")
+        Heading(if (measure.fromTape) "Worked out" else "Measurements")
+        Soft(if (measure.fromTape) "Tap a day to change or delete what was measured." else "Tap a day to change or delete a measurement.")
         Cells("Day", columns.map { it.second }, header = true)
         for (day in days.take(shown)) {
             Hairline()

@@ -53,6 +53,7 @@ import io.github.meldgrove.health.core.Asked
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Rhythm
+import io.github.meldgrove.health.core.Sex
 import io.github.meldgrove.health.core.Side
 import io.github.meldgrove.health.core.Site
 import io.github.meldgrove.health.core.TYPED
@@ -64,7 +65,7 @@ import java.time.LocalDate
 private fun Snapshot.typed(measure: Measure, day: LocalDate): Double? = days.getValue(measure)[day]?.takeIf { it.source == TYPED }?.value
 
 /** 75 instead of 75.0. */
-private fun plain(value: Double): String = BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+fun plain(value: Double): String = BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
 
 /** Only what was changed: the name of a value and its text. */
 private val TEXTS = mapSaver<SnapshotStateMap<String, String>>(
@@ -90,6 +91,7 @@ fun TypeScreen(data: Snapshot, app: HealthApp, first: Measure?, start: LocalDate
     // What was chosen or is being typed stays in sight, whatever is asked.
     fun shows(measure: Measure) = measure == first || measure.name in texts || data.typed(measure, day) != null
     fun measures(site: Site) = site.measures.filter { it in asked.measures(site) || shows(it) }.sortedBy { it != first }
+    val sites = Site.entries.filter { it.suits(app.profile.sex) || it.measures.any(::shows) }
     fun text(measure: Measure) = texts[measure.name] ?: data.typed(measure, day)?.let(::plain) ?: ""
     fun wrong(site: Site, measure: Measure) = text(measure).isNotBlank() && site.parse(text(measure)) == null
     fun move(by: Long) {
@@ -99,9 +101,9 @@ fun TypeScreen(data: Snapshot, app: HealthApp, first: Measure?, start: LocalDate
     }
     // Decided once per day, so that nothing jumps while somebody is typing.
     val now = remember(day, asked) {
-        Site.entries.filter { site -> asked.due(site, day) { data.newest(it, day) } || site.measures.any(::shows) }.sortedBy { first !in it.measures }
+        sites.filter { site -> asked.due(site, day) { data.newest(it, day) } || site.measures.any(::shows) }.sortedBy { first !in it.measures }
     }
-    val rest = Site.entries - now.toSet()
+    val rest = sites - now.toSet()
     val shown = if (more) now + rest else now
     val changed = Site.entries.flatMap { site -> site.measures.map { site to it } }.filter { (site, it) ->
         it.name in texts && (wrong(site, it) || site.parse(text(it)) != data.typed(it, day))
@@ -129,7 +131,7 @@ fun TypeScreen(data: Snapshot, app: HealthApp, first: Measure?, start: LocalDate
                 }
                 if (shown.isEmpty()) Note("Nothing is due. You can still add a value.")
                 for (site in shown) key(site) { SiteCard(site, measures(site), data, day, ::text, { measure, text -> texts[measure.name] = text }, { checked && wrong(site, it) }, fields, order) }
-                if (shown.size < Site.entries.size) QuietButton("More values: ${listed(rest.map { it.title.lowercase() })}") { more = true }
+                if (shown.size < sites.size) QuietButton("More values: ${listed(rest.map { it.title.lowercase() })}") { more = true }
                 if (shown.any { it != Site.WEIGHT }) Note(EVERY_TAPE)
                 if (app.sync.state == null) Note("What you type is only on this phone and is deleted with the app. To keep a copy, turn on the encrypted copy in the settings.")
                 Link("Choose what is asked", onChoose)
@@ -160,7 +162,7 @@ private fun SiteCard(
                     Soft(before(data, measure, day))
                 }
                 val next = order.getOrNull(order.indexOf(measure) + 1)?.let(fields::getValue)
-                Field(measure, day, site.unit, text(measure), wrong(measure), next, Modifier.focusRequester(fields.getValue(measure))) { onText(measure, it) }
+                NumberField("${measure.title} in ${site.unit}", site.unit, text(measure), wrong(measure), next, Modifier.width(132.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)).focusRequester(fields.getValue(measure)), start = measure to day) { onText(measure, it) }
             }
             if (wrong(measure)) Label("A number from ${site.low} to ${site.high} ${site.unit}, please.", 14, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = palette.warn)
             else if (text(measure).isBlank() && data.typed(measure, day) != null) Label("Saving deletes the value of this day.", 14, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = palette.warn)
@@ -181,19 +183,20 @@ private fun before(data: Snapshot, measure: Measure, day: LocalDate): String {
     return "Last ${measure.text(value.value)}, " + if (last == data.today) "today" else last.format(DAY_MONTH)
 }
 
+/** [start]: when this changes, it begins anew, with all of its text selected. */
 @Suppress("DEPRECATION") // Its successor keeps the text itself, but the page owns the texts of all fields.
 @Composable
-private fun Field(measure: Measure, day: LocalDate, unit: String, text: String, wrong: Boolean, next: FocusRequester?, modifier: Modifier, onText: (String) -> Unit) {
+fun NumberField(name: String, unit: String, text: String, wrong: Boolean, next: FocusRequester?, modifier: Modifier, decimal: Boolean = true, start: Any? = null, onText: (String) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf(TextRange.Zero) }
     // A new number replaces the one before.
-    LaunchedEffect(focused, measure, day) { if (focused) selection = TextRange(0, text.length) }
+    LaunchedEffect(focused, start) { if (focused) selection = TextRange(0, text.length) }
     val shape = RoundedCornerShape(14.dp)
     BasicTextField(
         TextFieldValue(text, selection), { selection = it.selection; if (it.text != text) onText(it.text) },
-        modifier.width(132.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = "${measure.title} in $unit" },
+        modifier.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = name },
         textStyle = style(22, FontWeight.SemiBold, palette.ink, TextAlign.End), singleLine = true, cursorBrush = SolidColor(palette.ink),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = if (next == null) ImeAction.Done else ImeAction.Next),
+        keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number, imeAction = if (next == null) ImeAction.Done else ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { next?.requestFocus() }),
     ) { field ->
         Row(
@@ -201,17 +204,17 @@ private fun Field(measure: Measure, day: LocalDate, unit: String, text: String, 
             Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
         ) {
             Box(Modifier.weight(1f), Alignment.CenterEnd) { field() }
-            Soft(unit)
+            if (unit.isNotEmpty()) Soft(unit)
         }
     }
 }
 
 /** How often each value is asked for, and which side. */
 @Composable
-fun AskedScreen(asked: Asked, onAsk: (Asked) -> Unit, onBack: () -> Unit) = Screen {
+fun AskedScreen(asked: Asked, sex: Sex?, onAsk: (Asked) -> Unit, onBack: () -> Unit) = Screen {
     PageTitle("What is asked", "When you add a measurement", onBack)
     Note("Arms and legs change slowly and a tape is only exact to about 1 cm, so every 4 weeks is enough. All values can be added at any time.")
-    for (site in Site.entries) Card {
+    for (site in Site.entries.filter { it.suits(sex) }) Card {
         Label(site.title, 17, Modifier.padding(bottom = 10.dp), FontWeight.SemiBold)
         Switch(Rhythm.entries.map { it to it.title }, asked.rhythm(site)) { onAsk(asked.set(site, rhythm = it)) }
         if (site.sides) Box(Modifier.padding(top = 8.dp)) { Switch(Side.entries.map { it to it.title }, asked.side(site)) { onAsk(asked.set(site, side = it)) } }
@@ -220,8 +223,8 @@ fun AskedScreen(asked: Asked, onAsk: (Asked) -> Unit, onBack: () -> Unit) = Scre
 
 /** What has not been measured for too long. Only what the person has measured before. */
 @Composable
-fun Overdue(data: Snapshot, asked: Asked, onType: () -> Unit) {
-    val sites = asked.overdue(data.today, data::newest)
+fun Overdue(data: Snapshot, asked: Asked, sex: Sex?, onType: () -> Unit) {
+    val sites = asked.overdue(data.today, sex, data::newest)
     if (sites.isEmpty()) return
     Card {
         Label("Time to measure: ${listed(sites.map { it.title.lowercase() })}", 16, weight = FontWeight.SemiBold)

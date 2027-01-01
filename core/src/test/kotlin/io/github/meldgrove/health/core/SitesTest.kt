@@ -60,11 +60,18 @@ class SitesTest {
 
     @Test
     fun `reminds only of what somebody measures`() {
-        assertEquals("nobody who only looks is asked to measure", emptyList<Site>(), Asked().overdue(today, newest()))
+        assertEquals("nobody who only looks is asked to measure", emptyList<Site>(), Asked().overdue(today, null, newest()))
         val some = newest(Measure.WEIGHT to 9, Measure.WAIST to 9, Measure.CHEST to 9, Measure.RIGHT_THIGH to 40, Measure.LEFT_UPPER_ARM to 40)
-        assertEquals("not of what is asked every time", listOf(Site.WAIST, Site.THIGH), Asked().overdue(today, some))
-        assertEquals("only the side that is measured", emptyList<Site>(), Asked().set(Site.UPPER_ARM, side = Side.BOTH).overdue(today, newest(Measure.RIGHT_UPPER_ARM to 1)))
-        assertEquals(listOf(Site.WEIGHT, Site.THIGH), Asked().set(Site.WEIGHT, Rhythm.WEEKLY).set(Site.WAIST, Rhythm.NEVER).overdue(today, some))
+        assertEquals("not of what is asked every time", listOf(Site.WAIST, Site.THIGH), Asked().overdue(today, null, some))
+        assertEquals("only the side that is measured", emptyList<Site>(), Asked().set(Site.UPPER_ARM, side = Side.BOTH).overdue(today, null, newest(Measure.RIGHT_UPPER_ARM to 1)))
+        assertEquals(listOf(Site.WEIGHT, Site.THIGH), Asked().set(Site.WEIGHT, Rhythm.WEEKLY).set(Site.WAIST, Rhythm.NEVER).overdue(today, null, some))
+    }
+
+    @Test
+    fun `the narrowest waist is only for the formula for women`() {
+        val old = newest(Measure.NARROW_WAIST to 40, Measure.NECK to 40)
+        assertEquals(listOf(Site.NARROW_WAIST, Site.NECK), Asked().overdue(today, Sex.FEMALE, old))
+        for (sex in listOf(null, Sex.MALE)) assertEquals(listOf(Site.NECK), Asked().overdue(today, sex, old))
     }
 
     @Test
@@ -73,6 +80,6 @@ class SitesTest {
         assertEquals("UPPER_ARM:WEEKLY:BOTH,CHEST:NEVER:RIGHT", asked.encode())
         assertEquals(asked, Asked.decode(asked.encode()))
         assertEquals(Asked(), Asked.decode(""))
-        assertEquals("what this version does not know", Asked().set(Site.HIPS, Rhythm.WEEKLY), Asked.decode("NECK:WEEKLY:RIGHT,WAIST:DAILY:RIGHT,HIPS:WEEKLY"))
+        assertEquals("what this version does not know", Asked().set(Site.HIPS, Rhythm.WEEKLY), Asked.decode("CALF:WEEKLY:RIGHT,WAIST:DAILY:RIGHT,HIPS:WEEKLY"))
     }
 }

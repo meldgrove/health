@@ -76,12 +76,19 @@ enum class Measure(
     MINDFULNESS("Mindfulness", Group.MOVEMENT, null, Kind.TIME, "", 0, "Less", "More", optional = true),
     WEIGHT("Weight", Group.BODY, Metric.WEIGHT, Kind.NUMBER, " kg", 1, "Lower", "Higher", true),
     WAIST("Waist", Group.BODY, Metric.WAIST, Kind.NUMBER, " cm", 1, "Smaller", "Larger", true, true),
+    /** Where the formula for the body fat of women needs it. [WAIST] is measured at the navel, so the two never share a type. */
+    NARROW_WAIST("Narrowest waist", Group.BODY, Metric.NARROW_WAIST, Kind.NUMBER, " cm", 1, "Smaller", "Larger", optional = true),
     CHEST("Chest", Group.BODY, Metric.CHEST, Kind.NUMBER, " cm", 1, "Smaller", "Larger", optional = true),
     HIPS("Hips", Group.BODY, Metric.HIPS, Kind.NUMBER, " cm", 1, "Smaller", "Larger", optional = true),
+    NECK("Neck", Group.BODY, Metric.NECK, Kind.NUMBER, " cm", 1, "Smaller", "Larger", optional = true),
     RIGHT_UPPER_ARM("Right upper arm", Group.BODY, Metric.RIGHT_UPPER_ARM, Kind.NUMBER, " cm", 1, "Smaller", "Larger", optional = true),
     LEFT_UPPER_ARM("Left upper arm", Group.BODY, Metric.LEFT_UPPER_ARM, Kind.NUMBER, " cm", 1, "Smaller", "Larger", optional = true),
     RIGHT_THIGH("Right thigh", Group.BODY, Metric.RIGHT_THIGH, Kind.NUMBER, " cm", 1, "Smaller", "Larger", optional = true),
     LEFT_THIGH("Left thigh", Group.BODY, Metric.LEFT_THIGH, Kind.NUMBER, " cm", 1, "Smaller", "Larger", optional = true),
+
+    /** Worked out by this app: see [Shape]. */
+    WAIST_TO_HEIGHT("Waist to height", Group.BODY, null, Kind.NUMBER, "", 2, "Lower", "Higher", optional = true),
+    BODY_FAT_ESTIMATE("Body fat estimate", Group.BODY, null, Kind.NUMBER, " %", 1, "Lower", "Higher", optional = true),
 
     /** Most scales only estimate these two from weight, height and age, so they are not [main]. */
     BODY_FAT("Body fat", Group.BODY, Metric.BODY_FAT, Kind.NUMBER, " %", 1, "Lower", "Higher", optional = true),
@@ -99,8 +106,11 @@ enum class Measure(
     /** Measured every day by what somebody wears, so a day without a value is a gap. The others come now and then. */
     val daily get() = !lasting && !sessions && this != BLOOD_PRESSURE && this != VO2_MAX
 
-    /** Measured with a tape, about once a week or less. */
-    val tape get() = unit == " cm"
+    /** Worked out from what was measured with a tape, so it never looks like a measured one. */
+    val fromTape get() = this == WAIST_TO_HEIGHT || this == BODY_FAT_ESTIMATE
+
+    /** Measured with a tape or worked out from it, about once a week or less. */
+    val tape get() = unit == " cm" || fromTape
 
     /** So many values the period before needs to be compared with. */
     fun enough(period: Period): Int = if (tape) 1 else period.days / 4
@@ -136,6 +146,7 @@ enum class Measure(
     internal fun unit(value: Double): Double = when {
         kind != Kind.NUMBER -> MINUTE.toDouble()
         inThousands(value) -> 100.0
+        digits == 2 -> .01
         digits == 1 -> .1
         else -> 1.0
     }
@@ -152,7 +163,7 @@ enum class Measure(
      * or above 100: next to a line at 0, a low one would look like none.
      */
     fun scale(values: List<Double>): Pair<Double, Double> {
-        val air = (values.max() - values.min()).takeIf { it > 0 }?.let { it * .06 } ?: 1.0
+        val air = (values.max() - values.min()).takeIf { it > 0 }?.let { it * .06 } ?: if (digits == 2) .1 else 1.0
         val ends = values.min() - air to values.max() + air
         return if (group == Group.SCORES) maxOf(ends.first, 1.0) to minOf(ends.second, 100.0) else ends
     }
@@ -160,7 +171,7 @@ enum class Measure(
     /** Round values between two others, at most three, and never so close that two look the same. */
     fun ticks(low: Double, high: Double): List<Double> {
         val unit = if (kind == Kind.NUMBER) 1.0 else MINUTE.toDouble()
-        val steps = if (kind == Kind.NUMBER) listOf(.1, .2, .5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10_000.0)
+        val steps = if (kind == Kind.NUMBER) listOf(.01, .02, .05, .1, .2, .5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10_000.0)
         else listOf(1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 240.0, 480.0)
         val step = (steps.find { (high - low) / (it * unit) <= 3 && it * unit >= unit(high) } ?: steps.last()) * unit
         return generateSequence(ceil(low / step) * step) { it + step }.takeWhile { it <= high }.toList()

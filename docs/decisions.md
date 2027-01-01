@@ -34,6 +34,15 @@
 - **Everything can be measured alone, without marking the skin.** So arm, thigh and hips
   are measured at their widest part and the waist at the navel. Medical manuals
   use places that are hard to find on yourself, so these values compare only with your own.
+- **The profile asks only for what the app uses,** and everything can be left out. The age only
+  suggests a highest heart rate (208 − 0.7 × age), because people of the same age differ by 10 and
+  more. With a medicine that lowers the heart rate there is no suggestion.
+- **Body fat from a tape is an estimate of its own,** never mixed with that of a scale. The Navy's
+  formula is checked against many people and needs nothing but a tape. It measures the waist of men at the
+  navel, like this app, but that of women at the narrowest place. So that is a type of its own, or old
+  and new values would mix. It is only asked for if the profile says female.
+- **What is worked out from several measurements needs them within 4 weeks,** the longest time
+  between two that are asked for. Otherwise there is no value, and the app says what is missing.
 - **Today reminds of a measurement only if it was made before.** No notifications,
   because they need a permission.
 - **The body changes slowly,** so its newest value is shown with its date when there is

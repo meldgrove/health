@@ -37,7 +37,7 @@ test("opens what the phone sealed, and nothing else", () => {
 })
 
 test("counts like the app", () => {
-  const { nights, usual, trends, zones, sources, orders, heartRateSources, workouts, meant, againstUsual, timePerDay, pressure, sports, details } = vectors("numbers.json")
+  const { nights, usual, trends, zones, sources, orders, heartRateSources, workouts, meant, againstUsual, timePerDay, pressure, sports, details, shapes } = vectors("numbers.json")
   assert.deepEqual([...sources.given].sort(Numbers.inOrder()), sources.sorted)
   for (const { list, given, sorted } of orders) assert.deepEqual([...given].sort(Numbers.inOrder(list)), sorted)
   for (const { recorder, times, others, expected } of heartRateSources) {
@@ -64,6 +64,10 @@ test("counts like the app", () => {
   assert.deepEqual(sorted(Numbers.againstUsual(againstUsual.values)), againstUsual.expected)
   assert.deepEqual(sorted(Numbers.timePerDay(timePerDay.sessions)), timePerDay.expected)
   assert.deepEqual(Numbers.pickPressure(pressure.readings).map((r) => r.time), pressure.expected)
+  for (const { profile, values, expected } of shapes) {
+    const days = { waist: [], narrow_waist: [], hips: [], neck: [], ...values }
+    assert.deepEqual({ waist_to_height: sorted(Numbers.waistToHeight(profile, days)), body_fat_estimate: sorted(Numbers.bodyFatEstimate(profile, days)) }, expected)
+  }
   for (const [id, expected] of Object.entries(sports)) {
     assert.deepEqual([Numbers.speedTitle(id), Numbers.speedText(id, 3.21), Numbers.speedText(id, 0.2), Numbers.distanceText(id, 950.4), Numbers.distanceText(id, 12345.6)], expected)
   }
@@ -260,6 +264,35 @@ test("the highest heart rate comes from each phone, whatever its clock says", ()
   assert.equal(store.meta("highest"), 191)
 })
 
+test("of a profile only what changed on a phone counts", () => {
+  const store = newStore(), from = (phone, number, profile, to = store) => to.apply(JSON.stringify({ version: 1, number, phone, profile, sheets: [] }))
+  store.apply(JSON.stringify({ version: 1, number: 9, phone: 1, profile: null, sheets: [weight([1000, 1000, 0, 75])] }))
+  assert.deepEqual([store.profile(), newStore().restore()], [{}, []])
+  from(1, 10, { sex: null, height: 180 })
+  from(1, 11, null)
+  from(1, 12)
+  from(2, 5, { sex: "male", height: null })
+  from(1, 13, { sex: null, height: 180 })
+  assert.deepEqual(store.profile(), { sex: "male", height: 180 }, "neither phone takes away what only the other knows")
+  const { phone, profile } = JSON.parse(store.restore()[0])
+  assert.deepEqual(profile, { sex: "male", height: 180 })
+  from(phone, 6, { sex: "male", height: 180 })
+  from(phone, 7, { sex: "male", height: null })
+  from(1, 14, { sex: null, height: 180 })
+  assert.deepEqual(store.profile(), { sex: "male", height: null }, "what was deleted stays deleted")
+  const next = JSON.parse(store.restore()[0]).phone
+  from(phone, 8, { sex: "female", height: null })
+  from(next, 1, { sex: null, height: null })
+  assert.deepEqual(store.profile(), { sex: null, height: null }, "deleted before the first package")
+  const last = JSON.parse(store.restore()[0]).phone
+  from(next, 2, { sex: null, height: 170 })
+  from(last, 1, { sex: null, height: null })
+  assert.deepEqual(store.profile(), { sex: null, height: 170 }, "changed on the other phone since the file")
+  const only = newStore()
+  from(1, 1, { height: 180 }, only)
+  assert.deepEqual(only.restore().map((text) => JSON.parse(text)).map((p) => [p.parts, p.profile, p.sheets]), [[1, { height: 180 }, []]], "without any measurement")
+})
+
 test("the file for a phone has what was still in the mailbox", async () => {
   const folder = join(work, "waiting"), key = newKey(), file = join(folder, "file")
   let waiting = [seal(key, JSON.stringify({ version: 1, number: 1, phone: 11, sheets: [weight([1000, 1000, 0, 75])] }))]
@@ -304,6 +337,7 @@ test("the file for a phone is complete and in parts", () => {
   const path = new URL("../../vectors/restore.json", import.meta.url)
   if (process.env.WRITE_VECTORS === "1") {
     const small = newStore(), { key } = vectors("sealed.json")
+    small.setMeta("profile", JSON.stringify({ birthday: "1988-04-12", sex: "female", height: 170.5, heartMedicine: null }))
     send(small, 1, weight([1000, 1000, 3600, 75.5]), { type: "sleep", source: "a \"band\"", day: 0, rows: [[1000, 5000, 0, "Nacht für zwei", "L0-2,D2-4"]] })
     const given = small.restore(50)
     writeFileSync(path, JSON.stringify({ key, file: sealAll(key, given).toString("base64"), phone: JSON.parse(given[0]).phone, sheets: given.flatMap((t) => JSON.parse(t).sheets.map((s) => JSON.stringify(s))) }, null, 1) + "\n")
@@ -364,6 +398,7 @@ test("the dashboard answers its owner only", async () => {
     assert.equal(summary.days.weight.length > 60, true)
     assert.equal(summary.days.heart_rate, undefined)
     assert.deepEqual([summary.days.waist.length, summary.days.right_thigh.length, summary.days.left_thigh], [10, 3, []])
+    assert.deepEqual([summary.days.waist_to_height.length, summary.days.body_fat_estimate.length, summary.profile], [10, 9, undefined])
     assert.deepEqual(["respiratory_rate", "oxygen_saturation", "skin_temperature", "mindfulness"].map((type) => summary.days[type].length), [69, 69, 62, 35])
     assert.equal(summary.bloodPressure.length, 36)
     const [{ start, end, heart, zones, title, source, heartSource, others }] = summary.activities
