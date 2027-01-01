@@ -150,6 +150,13 @@ class ScoresTest {
     }
 
     @Test
+    fun `the last reading of today counts only up to its own minute`() {
+        fun effort(every: Int) = (0..720 step every).map { at(today, 0.0).let { start -> Sample(Metric.HEART_RATE, start + it * MINUTE, start + it * MINUTE, 0, if (it == 720) 150.0 else 70.0) } }
+            .let { times(mapOf(today to mapOf("band" to it))) }.days.getValue(today).value
+        assertEquals(effort(1), effort(30), 0.0)
+    }
+
+    @Test
     fun `the last reading of a day lasts until midnight at most`() {
         val day = today.minusDays(1)
         val readings = (0..31).map { at(day, 0.0).let { start -> Sample(Metric.HEART_RATE, start + (509 + it * 30) * MINUTE, start + (509 + it * 30) * MINUTE, 0, 70.0) } }
@@ -224,8 +231,8 @@ class ScoresTest {
         for (every in listOf(1, 5, 10, 30)) {
             val calm = day(today, 60).filter { it.start / MINUTE % every == 0L }
             val dense = calm.filter { it.start >= at(today, 1.0) } + (0 until 3600).map { (at(today, 0.0) + it * 1000L).let { time -> Sample(Metric.HEART_RATE, time, time, 0, 70.0) } }
-            // Of the last reading before the slower part nobody knows how long it held.
-            for ((readings, least) in listOf(calm to 24 * 60, dense.sortedBy { it.start } to 24 * 60 - every)) times(mapOf(today to mapOf("band" to readings))).let {
+            // Of the last reading, and the last one before the slower part, nobody knows how long it held.
+            for ((readings, least) in listOf(calm to 24 * 60 - every + 1, dense.sortedBy { it.start } to 24 * 60 - 2 * every + 1)) times(mapOf(today to mapOf("band" to readings))).let {
                 assertTrue("every $every minutes", it.measured in least..24 * 60)
                 assertEquals(Effort.score(60 * effort.points(150.0)), it.days.getValue(today).value, 0.0)
             }

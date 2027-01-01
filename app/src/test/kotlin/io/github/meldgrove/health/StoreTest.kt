@@ -80,6 +80,8 @@ class StoreTest {
     fun `a workout measured every second counts no more than the time around it`() {
         store.put(listOf(Record(GADGETBRIDGE, "a", listOf(0, 10).map { one(Metric.HEART_RATE, it * MINUTE, 60.0) } + (20 * 60 until 30 * 60).map { one(Metric.HEART_RATE, it * 1000L, 120.0) })))
         assertEquals(listOf(SlotValue(LocalDate.of(1970, 1, 1), GADGETBRIDGE, 0, 80.0)), store.heartRateByTime(0, 30))
+        for ((day, every) in listOf(1 to 60, 2 to 1)) store.put(listOf(Record(GADGETBRIDGE, "day $day", (0 until 1800 step 60).filter { it < 1500 }.plus(1500 until 1800 step every).map { one(Metric.HEART_RATE, day * 24 * HOUR + it * 1000L, if (it < 1500) 60.0 else 150.0) })))
+        assertEquals("between two stretches of ten minutes", listOf(75.0, 75.0), store.heartRateByTime(24 * HOUR, 30).map { it.value })
     }
 
     @Test

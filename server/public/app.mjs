@@ -1,5 +1,5 @@
 import { chart, el, scale } from "./charts.mjs"
-import { DAY, HOUR, MINUTE, PERIODS, TYPED, ZEPP, average, bestSource, dayOf, gaps, missingTime, number, runs, speedText, speedTitle, total, trend, usual } from "./numbers.mjs"
+import { DAY, HOUR, MINUTE, PERIODS, REST, TYPED, ZEPP, average, bestSource, dayOf, gaps, missingTime, number, runs, speedText, speedTitle, total, trend, usual } from "./numbers.mjs"
 
 const time = (millis) => {
   const minutes = Math.round(millis / MINUTE)
@@ -354,8 +354,6 @@ function curve({ title, a, readings, stroke, text, top = "highest", lines = [], 
   })]
 }
 
-/** Rows and strides come every few seconds, so a longer pause is a rest. */
-const REST = MINUTE / 6
 const capital = (text) => text[0].toUpperCase() + text.slice(1)
 
 /** The first recording has the best heart rate and is filled up from the others, and each of these has only its own. */

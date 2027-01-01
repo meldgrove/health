@@ -52,6 +52,26 @@ class RunsTest {
     }
 
     @Test
+    fun `a device that measures more rarely after a workout is noticed at once`() {
+        val workout = (0 until 600).map { Sample(Metric.HEART_RATE, it * 1000L, it * 1000L, 0, 150.0) }
+        val rest = (1..3).map { Sample(Metric.HEART_RATE, it * 10 * MINUTE, it * 10 * MINUTE, 0, 60.0) }
+        assertEquals("only of the first nobody knows how long it held", listOf(1000L, 10 * MINUTE, 10 * MINUTE), lengths(workout + rest, end = 40 * MINUTE).drop(600))
+    }
+
+    @Test
+    fun `a rest is no time of a workout's cadence`() {
+        val strides = (0 until 60).map { it to 150.0 } + (120 until 180).map { it to 60.0 }
+        assertEquals(105.0, average(strides.map { (second, value) -> Sample(Metric.STEP_CADENCE, second * 1000L, second * 1000L, 0, value) }, 180_000, REST)!!, .001)
+    }
+
+    @Test
+    fun `the line breaks where time is not measured`() {
+        val readings = at(0, 1, 2, 5, 6, 7)
+        assertEquals(6 * MINUTE, lengths(readings, end = 8 * MINUTE).sum())
+        assertEquals(listOf(3, 3), runs(readings, 2 * MINUTE).map { it.size })
+    }
+
+    @Test
     fun `two readings count the time between them`() = assertEquals(listOf(HOUR / 2, HOUR / 2), lengths(at(0, 30), end = HOUR))
 
     @Test

@@ -238,6 +238,9 @@ export function gaps(points) {
   return all
 }
 
+/** Rows and strides come every few seconds, so a longer pause is a rest. */
+export const REST = MINUTE / 6
+
 const NEAR = 5
 
 /** The middle one of the times between two readings, for the readings from one to another. readings: [time, value]. */
@@ -250,33 +253,42 @@ function middleDistance(readings, from, to) {
 /**
  * The usual time between two readings next to the one after the reading i: the middle of the five
  * before it or after it, whichever is longer, because a device that measures every ten minutes may
- * do so every second during a workout. An hour at most. Of only two readings it is the time between
- * them, and of a single one a minute.
+ * do so every second during a workout. Or the time between three readings next to it at regular
+ * distances, where a device has just begun to measure more rarely. An hour at most. Of only two
+ * readings it is the time between them, and of a single one a minute.
  */
-const usualDistance = (readings, i) => Math.min(Math.max(middleDistance(readings, i - NEAR, i - 1), middleDistance(readings, i + 1, i + NEAR)) || (readings[i + 1]?.[0] - readings[i][0]) || MINUTE, HOUR)
+const usualDistance = (readings, i) => Math.min(Math.max(middleDistance(readings, i - NEAR, i - 1), middleDistance(readings, i + 1, i + NEAR), regularDistance(readings, i)) || (readings[i + 1]?.[0] - readings[i][0]) || MINUTE, HOUR)
+
+function regularDistance(readings, i) {
+  let longest = 0
+  for (let j = Math.max(i - 2, 0); j <= i && j + 2 < readings.length; j++) {
+    const one = readings[j + 1][0] - readings[j][0], two = readings[j + 2][0] - readings[j + 1][0]
+    if (10 * Math.min(one, two) >= 9 * Math.max(one, two)) longest = Math.max(longest, one, two)
+  }
+  return longest
+}
 
 /** Whether a device measures more rarely from the reading i on: the last one of a workout says nothing about the rest after it. */
 const slowsDown = (readings, i, distance) => i > 0 && distance > 2 * Math.max(middleDistance(readings, i - NEAR, i - 1), readings[i][0] - readings[i - 1][0])
 
 /**
  * How long each reading counts: until the next one, or until end. Before a gap, and at the end
- * without an end, it counts as long as the one before it did.
+ * without an end, it counts as long as the one before it did. Nothing shorter than shortest is a gap.
  */
-export function lengths(readings, end = Infinity) {
+export function lengths(readings, end = Infinity, shortest = 2 * MINUTE) {
   let before = Infinity
   return readings.map(([time], i) => {
     const distance = (readings[i + 1]?.[0] ?? end) - time
-    if (distance <= 2 * MINUTE) return before = Math.max(distance, 0)
+    if (distance <= shortest) return before = Math.max(distance, 0)
     const usual = usualDistance(readings, i)
     return before = distance <= 2 * usual && !slowsDown(readings, i, distance) ? distance : Math.min(before, Math.max(usual, 1))
   })
 }
 
 /** The average over time: a device may measure every minute and then every second, and each minute counts the same. */
-export function average(readings, end) {
-  const all = lengths(readings, end), whole = all.reduce((a, b) => a + b, 0)
-  if (!readings.length) return null
-  return whole ? readings.reduce((sum, r, i) => sum + r[1] * all[i], 0) / whole : readings.reduce((sum, r) => sum + r[1], 0) / readings.length
+export function average(readings, end, shortest) {
+  const all = lengths(readings, end, shortest), whole = all.reduce((a, b) => a + b, 0)
+  return whole ? readings.reduce((sum, r, i) => sum + r[1] * all[i], 0) / whole : null
 }
 
 /** Time in zones 1 to 5, without gaps. */
@@ -298,7 +310,7 @@ export function runs(readings, shortest = 20 * MINUTE) {
   const result = [[readings[0]]]
   readings.slice(1).forEach((r, i) => {
     const distance = r[0] - readings[i][0]
-    if (distance > shortest && distance > 3 * usualDistance(readings, i)) result.push([r]); else result.at(-1).push(r)
+    if (distance > shortest && distance > 2 * usualDistance(readings, i)) result.push([r]); else result.at(-1).push(r)
   })
   return result
 }
@@ -349,7 +361,7 @@ export function combined(recordings, sport) {
     if (!from) continue
     if (from.source !== lead.source) borrowed.push([from.source, detail])
     const rows = (type) => from.samples[type] ?? []
-    const mean = (type) => average(rows(type).map((r) => [r.start, r.value]), from.end)
+    const mean = (type) => average(rows(type).map((r) => [r.start, r.value]), from.end, REST)
     const put = (name, value, text) => { if (value !== null) facts.push([name, text(value)]) }
     const length = from.end - from.start
     if (detail === "distance") {

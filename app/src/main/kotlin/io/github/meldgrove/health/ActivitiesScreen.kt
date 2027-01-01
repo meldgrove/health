@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.meldgrove.health.core.REST
 import io.github.meldgrove.health.core.average
 import io.github.meldgrove.health.core.Combined
 import io.github.meldgrove.health.core.MINUTE
@@ -198,9 +199,6 @@ private fun Pulse(activity: Activity, zones: Zones, touch: Touch) {
         if (missing > 0) Soft("Not measured: ${time(missing)}", size = 13)
     }
 }
-
-/** Rows and strides come every few seconds, so a longer pause is a rest. */
-private const val REST = MINUTE / 6
 
 /**
  * Readings during the activity, all on the same time axis and read together. [lines] are drawn
