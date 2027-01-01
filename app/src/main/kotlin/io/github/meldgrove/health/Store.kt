@@ -34,9 +34,12 @@ import io.github.meldgrove.health.core.dayOf
 import io.github.meldgrove.health.core.decodeStages
 import io.github.meldgrove.health.core.encode
 import io.github.meldgrove.health.core.meant
+import io.github.meldgrove.health.core.nightly
 import io.github.meldgrove.health.core.workouts
 import java.security.MessageDigest
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Base64
 
 /**
@@ -61,7 +64,7 @@ data class Person(val id: Long, val name: String) {
 class Waiting internal constructor(val sheet: Sheet, internal val mark: Long, internal val kind: Long, internal val type: Long)
 
 /** The database. How and why: docs/storage.md. A null [name] keeps it in memory, for tests. */
-class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(context, name, null, 4) {
+class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(context, name, null, 5) {
     init {
         setWriteAheadLoggingEnabled(true)
     }
@@ -91,6 +94,23 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             db.execSQL("ALTER TABLE progress ADD COLUMN again INTEGER NOT NULL DEFAULT 0")
             db.execSQL("UPDATE progress SET again = 1")
         }
+        if (old < 5) {
+            db.execSQL("ALTER TABLE record ADD COLUMN version INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE session ADD COLUMN start_offset_s INTEGER")
+            db.startOffsets(ZoneId.systemDefault())
+            // Health Connect knows the time zone at the start of each night, also after a trip.
+            db.execSQL("UPDATE progress SET again = 1 WHERE path = 'SLEEP'")
+        }
+    }
+
+    /** For nights that no file or Health Connect brings again: where the clocks were changed at home, the start had another offset. */
+    private fun SQLiteDatabase.startOffsets(zone: ZoneId) {
+        fun offset(time: Long) = zone.rules.getOffset(Instant.ofEpochMilli(time)).totalSeconds
+        for ((record, start, end, offset) in rows("SELECT record, start, end, offset_s FROM session WHERE type = ?", SessionType.SLEEP.id) { (0..3).map(::getLong) }) {
+            if (offset(end).toLong() != offset || offset(start).toLong() == offset) continue
+            execSQL("UPDATE session SET start_offset_s = ? WHERE record = ?", arrayOf<Any>(offset(start), record))
+            execSQL("INSERT OR REPLACE INTO waiting (kind, type, source, day) SELECT 1, type, name, start / $DAY FROM session $FROM_SOURCE WHERE record = ?", arrayOf<Any>(record))
+        }
     }
 
     private fun SQLiteDatabase.run(statements: String) = statements.split(";").map { it.trim() }.filter { it.isNotEmpty() }.forEach(::execSQL)
@@ -113,7 +133,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     }
 
     /**
-     * Stores records, replacing earlier versions of the same ones. What was
+     * Stores records, replacing earlier versions of the same ones, but never a newer one. What was
      * deleted in this app stays away.
      */
     fun put(records: List<Record>) = inTransaction { db ->
@@ -125,20 +145,21 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             ) { getLong(0) }.firstOrNull() ?: db.idOf(
                 "SELECT id FROM record WHERE record_id = ? AND source = ?", "INSERT INTO record (record_id, source) VALUES (?, ?)", record.recordId, source,
             )
-            if (db.rows("SELECT state FROM record WHERE id = ?", id) { getInt(0) }.single() == DELETED) continue
+            val (state, version) = db.rows("SELECT state, version FROM record WHERE id = ?", id) { getInt(0) to getLong(1) }.single()
+            if (state == DELETED || version > record.version) continue
             if (db.deletedRestored(record, source)) {
                 db.forget(listOf(id))
                 continue
             }
-            db.execSQL("UPDATE record SET state = $LIVE, source = ? WHERE id = ? AND (state != $LIVE OR source != ?)", arrayOf<Any>(source, id, source))
+            db.execSQL("UPDATE record SET state = $LIVE, source = ?, version = ? WHERE id = ? AND (state != $LIVE OR source != ? OR version != ?)", arrayOf<Any>(source, record.version, id, source, record.version))
             db.clear(id)
             for (it in record.samples) db.execSQL(
                 "INSERT OR REPLACE INTO sample VALUES (?, ?, ?, ?, ?, ?, ?)",
                 arrayOf<Any>(it.metric.id, it.start, source, it.end, it.offset, it.value, id),
             )
             for (it in record.sessions) db.execSQL(
-                "INSERT OR REPLACE INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                arrayOf<Any>(id, it.type.id, source, it.start, it.end, it.offset, it.title, it.stages.encode(it.start)),
+                "INSERT OR REPLACE INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                arrayOf<Any?>(id, it.type.id, source, it.start, it.end, it.offset, it.title, it.stages.encode(it.start), it.startOffset.takeIf { start -> start != it.offset }),
             )
             for (it in db.overlapping(id, GONE)) db.drop(it)
         }
@@ -195,7 +216,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             val id = add(name, if (sheet.source == TYPED) LIVE else GONE)
             when (row) {
                 is Sheet.Number -> store(row, id)
-                is Sheet.Stretch -> 1.also { execSQL("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?)", arrayOf<Any>(id, type, source, start, end, row.offset, row.title, row.stages)) }
+                is Sheet.Stretch -> 1.also { execSQL("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", arrayOf<Any?>(id, type, source, start, end, row.offset, row.title, row.stages, row.startOffset)) }
             }
         }
     }
@@ -381,18 +402,27 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         ) { DayValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getDouble(2)) }
     }
 
-    /** The average during each night without the time between two sessions, per source. For what is measured all day, but only tells something at rest. */
-    fun asleep(metric: Metric, nights: Collection<Night>): List<DayValue> {
-        if (nights.isEmpty()) return emptyList()
-        val times = nights.flatMap { night -> night.sessions.map { "(${night.day.toEpochDay()}, ${it.start}, ${it.end})" } }.joinToString()
-        // CROSS JOIN keeps SQLite to this order: one look into the index per session.
-        // DISTINCT, because sessions can overlap.
-        return readableDatabase.rows(
-            "WITH night (day, first, last) AS (VALUES $times) SELECT day, name, avg(value) FROM " +
-                "(SELECT DISTINCT day, start, source, value FROM night CROSS JOIN sample ON type = ? AND start BETWEEN first AND last) $FROM_SOURCE GROUP BY day, source",
-            metric.id,
-        ) { DayValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getDouble(2)) }
-    }
+    /** The value of each night, per source, for what may be measured all day but only tells something asleep; see [nightly]. */
+    fun asleep(metric: Metric, nights: Collection<Night>, since: Long = 0): List<DayValue> = nightly(
+        during(metric, nights) { it.sleep },
+        if (metric in AT_NIGHT) days(metric, since) else during(metric, nights) { night -> night.sessions.map { it.start to it.end } }.map { it.first },
+    )
+
+    /** The average in some [stretches] of each night, and how many readings there are. Ten minutes count once. */
+    private fun during(metric: Metric, nights: Collection<Night>, stretches: (Night) -> List<Pair<Long, Long>>): List<Pair<DayValue, Int>> = nights
+        .flatMap { night -> stretches(night).map { (start, end) -> "(${night.day.toEpochDay()}, $start, $end)" }.takeIf { it.isNotEmpty() }?.let { listOf(it.joinToString()) }.orEmpty() }
+        // SQLite reads a million characters at most, and a night can have a hundred stretches.
+        .chunked(100).flatMap { some ->
+            // CROSS JOIN keeps SQLite to this order: one look into the index per stretch.
+            // DISTINCT, because a reading can be on the edge of two.
+            readableDatabase.rows(
+                "WITH night (day, first, last) AS (VALUES ${some.joinToString()}) SELECT day, name, avg(value), sum(readings) FROM " +
+                    "(SELECT day, source, avg(value) AS value, count(*) AS readings FROM " +
+                    "(SELECT DISTINCT day, start, source, value FROM night CROSS JOIN sample ON type = ? AND start BETWEEN first AND last) " +
+                    "GROUP BY day, source, start / ${10 * MINUTE}) $FROM_SOURCE GROUP BY day, source",
+                metric.id,
+            ) { DayValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getDouble(2)) to getInt(3) }
+        }
 
     /** Newest first. Only whole readings: one half says nothing. */
     fun bloodPressure(since: Long): List<BloodPressure> = readableDatabase.rows(
@@ -508,9 +538,9 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
 
     /** Newest first, with their sources. */
     fun sessions(type: SessionType, since: Long, limit: Int = -1): List<Pair<String, Session>> = readableDatabase.rows(
-        "SELECT name, start, end, offset_s, title, stages FROM session $FROM_SOURCE WHERE type = ? AND end >= ? ORDER BY end DESC LIMIT $limit",
+        "SELECT name, start, end, offset_s, title, stages, ifnull(start_offset_s, offset_s) FROM session $FROM_SOURCE WHERE type = ? AND end >= ? ORDER BY end DESC LIMIT $limit",
         type.id, since,
-    ) { getString(0) to Session(type, getLong(1), getLong(2), getInt(3), getString(4), decodeStages(getString(5), getLong(1))) }
+    ) { getString(0) to Session(type, getLong(1), getLong(2), getInt(3), getString(4), decodeStages(getString(5), getLong(1)), getInt(6)) }
 
     fun has(source: String): Boolean = readableDatabase.rows("SELECT 1 FROM record JOIN source ON source.id = source WHERE name = ? LIMIT 1", source) { true }.isNotEmpty()
 
@@ -580,8 +610,8 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         val values = arrayOf<Any>(type, day * DAY, (day + 1) * DAY, source)
         return if (kind == 0L) Sheet(Sheet.typeOf(Metric.entries.first { it.id.toLong() == type }), source, day, readableDatabase.rows("SELECT start, end, offset_s, value FROM sample $where", *values) {
             Sheet.Number(getLong(0), getLong(1), getInt(2), getDouble(3))
-        }) else Sheet(Sheet.typeOf(SessionType.entries.first { it.id.toLong() == type }), source, day, readableDatabase.rows("SELECT start, end, offset_s, title, stages FROM session $where", *values) {
-            Sheet.Stretch(getLong(0), getLong(1), getInt(2), getString(3), getString(4))
+        }) else Sheet(Sheet.typeOf(SessionType.entries.first { it.id.toLong() == type }), source, day, readableDatabase.rows("SELECT start, end, offset_s, title, stages, start_offset_s FROM session $where", *values) {
+            Sheet.Stretch(getLong(0), getLong(1), getInt(2), getString(3), getString(4), if (isNull(5)) null else getInt(5))
         })
     }
 
@@ -707,7 +737,8 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         const val SCHEMA = """
             CREATE TABLE source (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, person TEXT);
             CREATE TABLE record (
-              id INTEGER PRIMARY KEY, record_id TEXT NOT NULL, source INTEGER NOT NULL, state INTEGER NOT NULL DEFAULT 0, UNIQUE (record_id, source)
+              id INTEGER PRIMARY KEY, record_id TEXT NOT NULL, source INTEGER NOT NULL, state INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 0,
+              UNIQUE (record_id, source)
             );
             CREATE TABLE sample (
               type INTEGER NOT NULL, start INTEGER NOT NULL, source INTEGER NOT NULL, end INTEGER NOT NULL,
@@ -717,7 +748,8 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             CREATE INDEX sample_record ON sample (record);
             CREATE TABLE session (
               record INTEGER PRIMARY KEY, type INTEGER NOT NULL, source INTEGER NOT NULL, start INTEGER NOT NULL,
-              end INTEGER NOT NULL, offset_s INTEGER NOT NULL, title TEXT NOT NULL, stages TEXT NOT NULL
+              end INTEGER NOT NULL, offset_s INTEGER NOT NULL, title TEXT NOT NULL, stages TEXT NOT NULL,
+              start_offset_s INTEGER
             );
             CREATE INDEX session_time ON session (type, end);
             CREATE TABLE progress (

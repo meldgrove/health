@@ -58,13 +58,16 @@ class ZeppTest {
                 "2026-10-26,1,0,0,2026-10-25 22:59:00+0000,2026-10-25 23:00:00+0000,0,\n" + // the evening after the change
                 "2026-10-27,0,0,0,2026-10-26 22:00:00+0000,2026-10-27 04:00:00+0000,0,\n" +
                 "2026-10-28,0,0,0,2026-10-27 04:00:00+0000,2026-10-27 04:00:00+0000,0,\n" +
-                "2026-10-29,5,0,0,2026-10-28 22:00:00+0000,2026-10-28 22:05:00+0000,0,\n",
+                "2026-10-29,5,0,0,2026-10-28 22:00:00+0000,2026-10-28 22:05:00+0000,0,\n" +
+                "2026-10-25,360,0,20,2026-10-24 21:58:00+0000,2026-10-25 04:18:00+0000,0,\n",
             "SLEEP_MINUTE" to "date,time,stage,hr,respiratory_rate\n" + minutes("2026-10-26", "23:59" to "DEEP") + minutes("2026-10-29", "23:00" to "DEEP"),
         )).flatMap { it.sessions }
-        assertEquals("a night without stages is a night, one without a length is none", 3, others.size)
+        assertEquals("a night without stages is a night, one without a length is none", 4, others.size)
         assertEquals(listOf(StageKind.DEEP), others[0].stages.map { it.kind })
         assertEquals(emptyList<Stage>(), others[1].stages)
         assertEquals("stages that do not add up to what the night says are left out", emptyList<Stage>(), others[2].stages)
+        assertEquals("only how long somebody was awake", listOf(20 * MINUTE), others[3].stages.filter { it.kind == StageKind.AWAKE_SOMETIME }.map { it.length })
+        assertEquals("the clocks were changed during the night", 7200 to 3600, others[3].startOffset to others[3].offset)
     }
 
     @Test
@@ -77,6 +80,7 @@ class ZeppTest {
         val two = local("2026-07-02T00:00")
         val daily = read("""{"streams":{"hrv_sdnn/real_data":{"items":[]},"readiness/watch_score":{"items":[${day(one, 2, 45, 52)},${day(one, 1, 40, 50)},${day(two, 1, 0, 53)}]}}}""".toByteArray(), "")
         assertEquals(listOf(one to 45.0), daily.samples(Metric.HRV).map { it.start to it.value })
+        assertEquals(listOf(2L, 1L), daily.map { it.version })
         assertEquals(listOf(one to 52.0, two to 53.0), daily.samples(Metric.RESTING_HEART_RATE).map { it.start to it.value })
         assertTrue("SDNN is never mixed in", daily.samples(Metric.HRV_SDNN).isEmpty())
     }

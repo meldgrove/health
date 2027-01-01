@@ -168,10 +168,37 @@ class DaysTest {
     }
 
     @Test
+    fun `time that two sessions of a night share counts once`() {
+        fun stage(kind: StageKind, from: Int, to: Int) = Stage(kind, at(10, 0, from), at(10, 0, to))
+        val first = sleep(at(10, 0), at(10, 0, 30), stage(StageKind.DEEP, 0, 20), stage(StageKind.AWAKE, 20, 30))
+        val second = sleep(at(10, 0, 10), at(10, 0, 50), stage(StageKind.LIGHT, 10, 40), stage(StageKind.REM, 40, 50))
+        val night = Night.of(listOf("a" to second, "a" to first)).values.single()
+        assertEquals(listOf(40L, 20, 10, 10, 10).map { it * MINUTE }, listOf(night.asleep) + listOf(StageKind.DEEP, StageKind.AWAKE, StageKind.LIGHT, StageKind.REM).map(night::total))
+        assertEquals(listOf(at(10, 0) to at(10, 0, 20), at(10, 0, 30) to at(10, 0, 50)), night.sleep)
+        assertEquals("both are deleted", 2, night.sessions.size)
+        fun pulse(minute: Int, bpm: Double) = Sample(Metric.HEART_RATE, at(10, 0, minute), at(10, 0, minute), 0, bpm)
+        assertEquals("not while awake", 50.0, night.lowest(listOf(pulse(5, 50.0), pulse(25, 45.0), pulse(35, 51.0)))!!.value, 0.0)
+        assertEquals(null, night.lowest(listOf(pulse(25, 45.0))))
+    }
+
+    @Test
+    fun `each end of a night has its own time zone`() {
+        val zone = java.time.ZoneId.of("Europe/Berlin")
+        // The clocks went back from 3:00 to 2:00, at 1:00 UTC.
+        val change = LocalDateTime.of(2026, 10, 25, 1, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val home = Night("a", listOf(Session(SessionType.SLEEP, change - 3 * HOUR, change + 5 * HOUR, 3600, startOffset = 7200)))
+        assertEquals(listOf(0L, 2 * HOUR + 59 * MINUTE, 2 * HOUR, 7 * HOUR), listOf(change - 3 * HOUR, change - MINUTE, change, change + 5 * HOUR).map { it + home.offsetAt(it, zone) * 1000L - home.day.toEpochDay() * 24 * HOUR })
+        assertEquals(listOf(0.0, 7.0 * HOUR), listOf(Measure.FELL_ASLEEP, Measure.WOKE_UP).map { nightValues(mapOf(home.day to home)).getValue(it).values.single().value })
+        val flight = Night("a", listOf(Session(SessionType.SLEEP, 0, 6 * HOUR, 9 * 3600, startOffset = 5 * 3600)))
+        assertEquals("nobody knows when it changed: each half has that of its end", listOf(5, 5, 9, 9), listOf(0L, HOUR, 5 * HOUR, 6 * HOUR).map { flight.offsetAt(it, zone) / 3600 })
+    }
+
+    @Test
     fun `mindfulness adds up a day, but not two sources`() {
         fun session(hour: Int, minutes: Int) = Session(SessionType.MINDFULNESS, at(10, hour), at(10, hour, minutes), 0)
         val days = pickSource(timePerDay(listOf("a" to session(7, 10), "a" to session(20, 5), "b" to session(7, 12))))
         assertEquals(15.0 * MINUTE, days.values.single().value, 0.0)
+        assertEquals("the same quarter of an hour twice", 15.0 * MINUTE, timePerDay(listOf("a" to session(7, 10), "a" to session(7, 15))).single().value, 0.0)
         assertEquals("15 min", Measure.MINDFULNESS.text(days.values.single().value))
     }
 

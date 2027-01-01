@@ -378,7 +378,7 @@ class HealthApp : Application() {
                 when (measure) {
                     Measure.MINDFULNESS -> timePerDay(store.sessions(SessionType.MINDFULNESS, since))
                     Measure.HEART_RATE -> store.averageHeartRates(daysAgo(heartRateDays), today)
-                    Measure.BREATHING, Measure.OXYGEN -> store.asleep(measure.metric!!, nights.values)
+                    Measure.HRV, Measure.HRV_SDNN, Measure.BREATHING, Measure.OXYGEN -> store.asleep(measure.metric!!, nights.values, since)
                     Measure.SKIN -> againstUsual(store.asleep(Metric.SKIN_TEMPERATURE, nights.values))
                     // Two numbers are no value of a day: see [Snapshot.bloodPressure].
                     Measure.BLOOD_PRESSURE -> emptyList()

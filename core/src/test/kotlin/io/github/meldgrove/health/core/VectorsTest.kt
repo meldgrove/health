@@ -67,7 +67,7 @@ class VectorsTest {
         val sessions = file["nights"]!!.jsonObject["sessions"]!!.jsonArray
         val nights = Night.of(sessions.map { it.jsonObject }.map {
             val start = it.number("start")
-            it.text("source") to Session(SessionType.SLEEP, start, it.number("end"), it.number("offset").toInt(), stages = decodeStages(it.text("stages"), start))
+            it.text("source") to Session(SessionType.SLEEP, start, it.number("end"), it.number("offset").toInt(), stages = decodeStages(it.text("stages"), start), startOffset = (it["startOffset"] ?: it["offset"])!!.jsonPrimitive.int)
         })
         val usual = file["usual"]!!.jsonObject
         fun days(all: JsonArray) = all.associate { it.jsonArray.let { (day, value) -> LocalDate.ofEpochDay(day.jsonPrimitive.long) to value.jsonPrimitive.content.toDouble() } }
@@ -96,6 +96,7 @@ class VectorsTest {
                 obj(
                     "day" to JsonPrimitive(it.day.toEpochDay()), "source" to JsonPrimitive(it.source), "start" to JsonPrimitive(it.start), "end" to JsonPrimitive(it.end),
                     "asleep" to JsonPrimitive(it.asleep), "deep" to JsonPrimitive(it.total(StageKind.DEEP)), "awake" to JsonPrimitive(it.total(StageKind.AWAKE)),
+                    "sleep" to JsonArray(it.sleep.map { (start, end) -> JsonArray(listOf(JsonPrimitive(start), JsonPrimitive(end))) }), "offsets" to JsonArray(listOf(it.start, it.end).map { time -> JsonPrimitive(it.offsetAt(time)) }),
                 )
             })))
             put("usual", JsonObject(usual + ("expected" to Usual.of(values, today)!!.let { obj("low" to num(it.low), "high" to num(it.high), "min" to num(it.min), "max" to num(it.max)) })))
@@ -111,6 +112,10 @@ class VectorsTest {
             put("againstUsual", file["againstUsual"]!!.jsonObject.let { given ->
                 val all = given["values"]!!.jsonArray.map { it.jsonArray }.map { (day, value, source) -> DayValue(LocalDate.ofEpochDay(day.jsonPrimitive.long), source.jsonPrimitive.content, value.jsonPrimitive.content.toDouble()) }
                 JsonObject(given + ("expected" to dayValues(againstUsual(all))))
+            })
+            put("nightly", file["nightly"]!!.jsonObject.let { given ->
+                fun values(name: String) = given[name]!!.jsonArray.map { it.jsonArray }.map { DayValue(LocalDate.ofEpochDay(it[0].jsonPrimitive.long), it[2].jsonPrimitive.content, it[1].jsonPrimitive.content.toDouble()) to (it.getOrNull(3)?.jsonPrimitive?.int ?: 0) }
+                JsonObject(given + ("expected" to dayValues(nightly(values("asleep"), values("whole").map { it.first }))))
             })
             put("timePerDay", file["timePerDay"]!!.jsonObject.let { given ->
                 val all = given["sessions"]!!.jsonArray.map { it.jsonObject }.map { it.text("source") to Session(SessionType.MINDFULNESS, it.number("start"), it.number("end"), it.number("offset").toInt()) }

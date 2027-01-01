@@ -116,6 +116,12 @@ class ScoresTest {
 
     @Test
     fun `what the device does not tell apart counts as asleep, but never the time awake`() {
+        val mixed = Night.of(listOf(today to true, today.minusDays(1) to false).map { (day, told) ->
+            "a" to Session(SessionType.SLEEP, at(day, 0.0), at(day, 8.0), 0, stages = if (told) listOf(Stage(StageKind.AWAKE, at(day, 2.0), at(day, 3.0))) else emptyList())
+        })
+        assertEquals("nothing is told for one night", listOf(.875, null), SleepParts.of(mixed, SleepParts.NEED).let { all -> listOf(today, today.minusDays(1)).map { all.getValue(it).undisturbed } })
+        val sometime = Night.of(listOf("a" to Session(SessionType.SLEEP, at(today, 0.0), at(today, 8.0), 0, stages = listOf(Stage(StageKind.AWAKE_SOMETIME, at(today, 0.0), at(today, 2.0))))))
+        assertEquals("awake, but nobody knows when", .75, SleepParts.of(sometime, SleepParts.NEED).getValue(today).undisturbed!!, .001)
         fun parts(vararg stages: Stage) = SleepParts.of(Night.of(listOf("a" to Session(SessionType.SLEEP, at(today, 0.0), at(today, 8.0), 0, stages = stages.toList()))), SleepParts.NEED).getValue(today)
         val awake = Stage(StageKind.AWAKE, at(today, 2.0), at(today, 4.0))
         assertEquals("only the time awake is told", .75, parts(awake).undisturbed!!, .001)

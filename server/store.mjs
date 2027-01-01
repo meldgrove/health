@@ -3,7 +3,7 @@ import { randomInt } from "node:crypto"
 import { renameSync, rmSync, statSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import {
-  againstUsual, appOf, bestSource, combined, decodeStages, DETAILS, heartRateSource, HOUR, inOrder, meant, nights, ownHeartRateSource, pickPressure, pickSource, timePerDay, TYPED, workouts
+  againstUsual, appOf, bestSource, combined, decodeStages, DETAILS, heartRateSource, HOUR, inOrder, meant, nightly, nights, ownHeartRateSource, pickPressure, pickSource, timePerDay, TYPED, workouts
 } from "./public/numbers.mjs"
 
 // Every type the phone sends: vectors/types.json. A package with any other is refused as a whole.
@@ -48,6 +48,8 @@ export class Store {
     for (const table of ["sample", "session"]) {
       if (!this.db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === "phone")) this.db.exec(`ALTER TABLE ${table} ADD COLUMN phone INTEGER`)
     }
+    // Only for a night with another time zone at its start; offset_s is that at its end.
+    if (!this.db.prepare("PRAGMA table_info(session)").all().some((c) => c.name === "start_offset_s")) this.db.exec("ALTER TABLE session ADD COLUMN start_offset_s INTEGER")
   }
 
   close() { this.db.close() }
@@ -92,7 +94,7 @@ export class Store {
     const { version, number, phone = null, highestHeartRate, profile, order, sheets } = JSON.parse(text)
     if (version !== 1 || !isTime(number) || (phone !== null && !isTime(phone)) || !Array.isArray(sheets)) throw new Error("This package is from a newer version of the app.")
     const sample = this.db.prepare("INSERT INTO sample VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-    const session = this.db.prepare("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    const session = this.db.prepare("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     this.db.exec("BEGIN IMMEDIATE")
     try {
       const own = this.#rowsOf(phone)
@@ -109,12 +111,12 @@ export class Store {
         const near = "type = ? AND source = ? AND day BETWEEN ? - 1 AND ? + 1 AND phone IS NOT ?"
         const others = this.db.prepare(`SELECT 1 FROM ${table} WHERE ${near} LIMIT 1`).get(type, source, day, day, own)
         const same = this.db.prepare(`DELETE FROM ${table} WHERE ${near} AND (start = ? OR (start < ? AND end > ?))`)
-        for (const [start, end, offset, value, stages] of rows) {
-          const valid = isTime(start) && isTime(end) && isTime(offset) && (table === "sample" ? isNumber(value) : typeof value === "string" && typeof stages === "string")
+        for (const [start, end, offset, value, stages, startOffset = null] of rows) {
+          const valid = isTime(start) && isTime(end) && isTime(offset) && (table === "sample" ? isNumber(value) : typeof value === "string" && typeof stages === "string" && (startOffset === null || isTime(startOffset)))
           if (!valid) throw new Error("This package holds something unknown.")
           if (others) same.run(type, source, day, day, own, start, end, start)
           if (table === "sample") sample.run(type, source, day, start, end, offset, value, own)
-          else session.run(type, source, day, start, end, offset, value, stages, own)
+          else session.run(type, source, day, start, end, offset, value, stages, own, startOffset)
         }
         mark.run(...mine, type, source, day, number)
       }
@@ -162,11 +164,11 @@ export class Store {
     const texts = []
     let size = Infinity
     const phone = randomInt(1, 2 ** 48 - 1)
-    for (const [types, columns] of [[SAMPLES, "start, end, offset_s, value"], [SESSIONS, "start, end, offset_s, title, stages"]]) {
+    for (const [types, columns] of [[SAMPLES, "start, end, offset_s, value"], [SESSIONS, "start, end, offset_s, title, stages, start_offset_s"]]) {
       const table = types === SAMPLES ? "sample" : "session"
       const rows = this.db.prepare(`SELECT ${columns} FROM ${table} WHERE type = ? AND source = ? AND day = ? ORDER BY start`)
       for (const { type, source, day } of this.db.prepare(`SELECT DISTINCT type, source, day FROM ${table} ORDER BY day`).all()) {
-        const text = JSON.stringify({ type, source, day, rows: rows.all(type, source, day).map(Object.values) })
+        const text = JSON.stringify({ type, source, day, rows: rows.all(type, source, day).map((row) => Object.values(row).filter((value) => value !== null)) })
         if (size + text.length > length) { texts.push([]); size = 0 }
         texts.at(-1).push(text)
         size += text.length
@@ -185,25 +187,34 @@ export class Store {
     return inOrder(Array.isArray(list) ? list : [])
   }
 
-  /** One value per day, from the best source: [day, value, source]. Steps added up, HRV averaged, otherwise the last value. */
-  days(type) {
+  /** One value per day, from the best source: [day, value, source]. Steps added up, otherwise the last value. */
+  days(type) { return pickSource(this.#perDay(type), this.order(type)) }
+
+  #perDay(type) {
     const value = type === "steps" ? "sum(value)" : AT_NIGHT.includes(type) ? "avg(value)" : "value"
     // HRV is measured at night: what comes after 18:00 belongs to the next day.
     const shift = AT_NIGHT.includes(type) ? 6 * HOUR / 1000 : 0
-    const rows = this.db.prepare(`SELECT (start / 1000 + offset_s + ${shift}) / 86400 AS on_day, source, ${value} AS value, max(start) FROM sample WHERE type = ? GROUP BY on_day, source`).all(type)
-    return pickSource(rows.map((r) => [r.on_day, r.value, r.source]), this.order(type))
+    return this.db.prepare(`SELECT (start / 1000 + offset_s + ${shift}) / 86400 AS on_day, source, ${value} AS value, max(start) FROM sample WHERE type = ? GROUP BY on_day, source`).all(type)
+      .map((r) => [r.on_day, r.value, r.source])
   }
 
-  /** The same for what is measured all day, but only tells something at rest: the average during each night, without the time between two sessions. */
+  /** The same for what may be measured all day, but only tells something asleep: the value of each night. See nightly. */
   asleep(type, nights) {
-    const times = nights.flatMap((night) => night.parts.map(([start, end]) => [night.day, start, end]))
-    // CROSS JOIN keeps SQLite to this order: one look into the index per session. DISTINCT, because sessions can overlap.
-    const rows = this.db.prepare(`
-      WITH night AS (SELECT value ->> 0 AS on_day, value ->> 1 AS first, value ->> 2 AS last FROM json_each(?))
-      SELECT on_day, source, avg(value) AS value FROM (
-        SELECT DISTINCT on_day, start, source, sample.value FROM night CROSS JOIN sample ON type = ? AND start BETWEEN first AND last
-      ) GROUP BY on_day, source`).all(JSON.stringify(times), type).map((r) => [r.on_day, r.value, r.source])
+    const rows = nightly(this.#during(type, nights, "sleep"), AT_NIGHT.includes(type) ? this.#perDay(type) : this.#during(type, nights, "parts"))
     return pickSource(type === "skin_temperature" ? againstUsual(rows) : rows, this.order(type))
+  }
+
+  /** The average in some stretches of each night, and how many readings there are. Ten minutes count once. */
+  #during(type, nights, stretches) {
+    const times = nights.flatMap((night) => night[stretches].map(([start, end]) => [night.day, start, end]))
+    // CROSS JOIN keeps SQLite to this order: one look into the index per stretch. DISTINCT, because a reading can be on the edge of two.
+    return this.db.prepare(`
+      WITH night AS (SELECT value ->> 0 AS on_day, value ->> 1 AS first, value ->> 2 AS last FROM json_each(?))
+      SELECT on_day, source, avg(value) AS value, sum(readings) AS readings FROM (
+        SELECT on_day, source, avg(value) AS value, count(*) AS readings FROM (
+          SELECT DISTINCT on_day, start, source, sample.value FROM night CROSS JOIN sample ON type = ? AND start BETWEEN first AND last
+        ) GROUP BY on_day, source, start / 600000
+      ) GROUP BY on_day, source`).all(JSON.stringify(times), type).map((r) => [r.on_day, r.value, r.source, r.readings])
   }
 
   /** Newest first. Only whole readings: one half says nothing. */
@@ -218,7 +229,7 @@ export class Store {
   mindfulness() { return pickSource(timePerDay(this.sessions("mindfulness")), this.order("mindfulness")) }
 
   sessions(type) {
-    return this.db.prepare("SELECT source, start, end, offset_s AS offset, title, stages FROM session WHERE type = ? ORDER BY start").all(type)
+    return this.db.prepare("SELECT source, start, end, offset_s AS offset, title, stages, ifnull(start_offset_s, offset_s) AS startOffset FROM session WHERE type = ? ORDER BY start").all(type)
       .map((s) => ({ ...s, stages: decodeStages(s.stages, s.start) }))
   }
 

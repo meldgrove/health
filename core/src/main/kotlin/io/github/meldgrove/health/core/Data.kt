@@ -103,6 +103,8 @@ data class Session(
     val offset: Int,
     val title: String = "",
     val stages: List<Stage> = emptyList(),
+    /** Of sleep, when the time zone was another one at the start: [offset] is that at the end. */
+    val startOffset: Int = offset,
 )
 
 enum class StageKind(val code: Char, val title: String) {
@@ -110,6 +112,9 @@ enum class StageKind(val code: Char, val title: String) {
 
     /** Asleep, but the source does not say how deep. */
     ASLEEP('S', "Asleep"),
+
+    /** So long awake, but the source does not say when. It stands at the start of the session. */
+    AWAKE_SOMETIME('W', "Awake"),
 }
 
 data class Stage(val kind: StageKind, val start: Long, val end: Long) {
@@ -117,7 +122,11 @@ data class Stage(val kind: StageKind, val start: Long, val end: Long) {
 }
 
 /** One record as its source delivered it; see [sourceOf]. [recordId] is the id its app gave it. */
-data class Record(val source: String, val recordId: String, val samples: List<Sample> = emptyList(), val sessions: List<Session> = emptyList())
+data class Record(
+    val source: String, val recordId: String, val samples: List<Sample> = emptyList(), val sessions: List<Session> = emptyList(),
+    /** An older version never replaces a newer one, whatever comes last. */
+    val version: Long = 0,
+)
 
 /** Stages as text for the database, relative to the session's start: "L0-1800,D1800-3600" in seconds. */
 fun List<Stage>.encode(start: Long): String =

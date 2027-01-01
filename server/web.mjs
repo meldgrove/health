@@ -15,11 +15,11 @@ const HEADERS = {
 const ACTIVITIES = 100
 /** What the page shows per day. The other types are only stored. */
 const SHOWN = [
-  "steps", "resting_heart_rate", "hrv", "hrv_sdnn", "vo2_max", "weight", "waist", "narrow_waist", "chest", "hips", "neck", "right_upper_arm", "left_upper_arm", "right_thigh", "left_thigh", "body_fat", "muscle"
+  "steps", "resting_heart_rate", "vo2_max", "weight", "waist", "narrow_waist", "chest", "hips", "neck", "right_upper_arm", "left_upper_arm", "right_thigh", "left_thigh", "body_fat", "muscle"
 ]
 
 /** The same, but only during the night. */
-const ASLEEP = ["respiratory_rate", "oxygen_saturation", "skin_temperature"]
+const ASLEEP = ["hrv", "hrv_sdnn", "respiratory_rate", "oxygen_saturation", "skin_temperature"]
 
 /** Everything the page shows, except the heart rate of single days. */
 function summary(store, status) {

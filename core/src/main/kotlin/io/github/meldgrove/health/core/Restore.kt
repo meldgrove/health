@@ -69,7 +69,7 @@ class Restore private constructor(private val box: Box, private val parts: List<
                 val (start, end) = row.map { it.jsonPrimitive }
                 val offset = row[2].jsonPrimitive.int
                 if (row.size == 4) Sheet.Number(start.long, end.long, offset, row[3].jsonPrimitive.double)
-                else Sheet.Stretch(start.long, end.long, offset, row[3].jsonPrimitive.content, row[4].jsonPrimitive.content)
+                else Sheet.Stretch(start.long, end.long, offset, row[3].jsonPrimitive.content, row[4].jsonPrimitive.content, row.getOrNull(5)?.jsonPrimitive?.int)
             }
             return Sheet(type, it["source"]!!.jsonPrimitive.content, it.number("day"), rows)
         }

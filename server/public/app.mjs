@@ -1,5 +1,5 @@
 import { chart, el, scale } from "./charts.mjs"
-import { DAY, HOUR, MINUTE, PERIODS, REST, TYPED, ZEPP, average, bestSource, dayOf, gaps, missingTime, number, runs, speedText, speedTitle, total, trend, usual } from "./numbers.mjs"
+import { DAY, HOUR, MINUTE, PERIODS, REST, TYPED, ZEPP, average, bestSource, dayOf, gaps, lowest, missingTime, number, offsetAt, runs, speedText, speedTitle, total, trend, usual } from "./numbers.mjs"
 
 const time = (millis) => {
   const minutes = Math.round(millis / MINUTE)
@@ -149,7 +149,7 @@ function heartToday() {
         if (night) {
           if (!night.stages.length) add("rect", { x: x(night.start), y: height + 6, width: x(night.end) - x(night.start), height: 12, fill: "var(--sleep)" })
           for (const s of night.stages) add("rect", { x: x(s.start), y: height + 6, width: x(s.end) - x(s.start), height: 12, fill: color(STAGES[s.kind][1]) })
-          text(`Asleep ${clock(night.start, night.offset)} to ${clock(night.end, night.offset)}`, x((night.start + night.end) / 2), height + 34)
+          text(`Asleep ${between(night)}`, x((night.start + night.end) / 2), height + 34)
         }
         for (const a of data.activities.filter((a) => a.end > from)) {
           bar(x(a.start), height + 6, Math.max(4, x(a.end) - x(a.start)), 12, "var(--heart)", 2)
@@ -219,23 +219,30 @@ function trends() {
 
 // ---- sleep -------------------------------------------------------------------
 
+const clockOf = (night, time) => clock(time, offsetAt(night, time))
+const between = (night) => `${clockOf(night, night.start)} to ${clockOf(night, night.end)}`
+/** From falling asleep to waking: some sources let a night begin before sleep and end after it. */
+const ends = (night) => [night.sleep[0][0], night.sleep.at(-1)[1]]
+
 function hours(night, wide) {
   const length = night.end - night.start, step = length > 5 * HOUR ? 2 * HOUR : HOUR, shift = night.offset * 1000
   const ticks = [night.start]
   for (let t = Math.ceil((night.start + shift) / step) * step - shift; t < night.end; t += step) if (t - night.start > length / 8 && night.end - t > length / 8) ticks.push(t)
-  return [...ticks, night.end].map((t) => [(t - night.start) / length * wide, clock(t, night.offset)])
+  return [...ticks, night.end].map((t) => [(t - night.start) / length * wide, clockOf(night, t)])
 }
 
 function nightCard(night) {
-  const u = usual(data.values.sleep, night.day), whole = `${clock(night.start, night.offset)} to ${clock(night.end, night.offset)}`
+  const u = usual(data.values.sleep, night.day), whole = between(night)
   const at = (place) => night.start + place * (night.end - night.start)
   const parts = [value(time(night.asleep), { big: true }), u && el("p", { class: "soft" }, `Usually ${time(u.low)} to ${time(u.high)}`)]
   if (!night.stages.some((s) => LANES.includes(s.kind))) return card(...parts, el("p", {}, `${whole}, without sleep stages`))
   const title = head("Stages", whole), lane = 28
   const withStages = [...data.nights].filter(([, n]) => n.stages.length)
+  // A device that does not know REM did not measure 0 minutes of it.
+  const known = (kind, source) => withStages.some(([, n]) => n.source === source && n.stages.some((s) => s.kind === kind))
   return card(...parts, el("br"), title.node, chart({
     label: `Sleep stages from ${whole}`, height: lane * 4,
-    onPoint: (place) => title.show(place === null ? null : `${clock(at(place), night.offset)} · ${STAGES[night.stages.find((s) => at(place) >= s.start && at(place) < s.end)?.kind]?.[0] ?? "no value"}`),
+    onPoint: (place) => title.show(place === null ? null : `${clockOf(night, at(place))} · ${STAGES[night.stages.find((s) => at(place) >= s.start && at(place) < s.end)?.kind]?.[0] ?? "no value"}`),
     draw({ wide, grid, bar, axis }) {
       LANES.forEach((_, i) => grid((i + 1) * lane))
       for (const s of night.stages.filter((s) => LANES.includes(s.kind))) {
@@ -244,8 +251,8 @@ function nightCard(night) {
       }
       axis(hours(night, wide))
     }
-  }), el("table", { class: "stages" }, el("tbody", {}, LANES.map((kind) => {
-    const u = usual(new Map(withStages.map(([d, n]) => [d, total(n, kind)])), night.day)
+  }), el("table", { class: "stages" }, el("tbody", {}, LANES.filter((kind) => known(kind, night.source)).map((kind) => {
+    const u = usual(new Map(withStages.filter(([, n]) => known(kind, n.source)).map(([d, n]) => [d, total(n, kind)])), night.day)
     return el("tr", {}, el("td", {}, dot(STAGES[kind][1], true), STAGES[kind][0]), el("td", {}, time(total(night, kind))), el("td", {}, u ? range(MEASURES.sleep, u) : ""))
   }))))
 }
@@ -254,12 +261,12 @@ function heartAsleep(night) {
   const title = head("Heart rate asleep"), box = card(title.node)
   fetchJson(`api/heart?from=${night.start}&to=${night.end}`).then((readings) => {
     if (!readings.length) return box.append(el("p", { class: "none" }, "No values for this night"))
-    const low = Math.min(...readings.map((r) => r[1])), high = Math.max(...readings.map((r) => r[1])), split = runs(readings), length = night.end - night.start
-    const lowest = `lowest ${number(low)} bpm`
-    title.show(lowest)
+    const low = Math.min(...readings.map((r) => r[1])), asleep = lowest(night, readings), high = Math.max(...readings.map((r) => r[1])), split = runs(readings), length = night.end - night.start
+    const found = asleep ? `lowest ${number(asleep[1])} bpm` : "no value while asleep"
+    title.show(found)
     box.append(chart({
-      label: `Heart rate during the night, ${lowest}`, height: 90,
-      onPoint: (at) => title.show(at === null ? lowest : `${clock(night.start + at * length, night.offset)} · ${bpm(split, night.start + at * length)}`),
+      label: `Heart rate during the night, ${found}`, height: 90,
+      onPoint: (at) => title.show(at === null ? found : `${clockOf(night, night.start + at * length)} · ${bpm(split, night.start + at * length)}`),
       draw({ wide, height, line, axis }) {
         const y = scale(low - 1, high + 1, height, 2)
         for (const run of split) line(run.map(([t, v]) => [(t - night.start) / length * wide, y(v)]), "var(--heart)")
@@ -273,14 +280,14 @@ function heartAsleep(night) {
 function lastNights() {
   const COUNT = 30, days = Array.from({ length: COUNT }, (_, i) => today() - COUNT + 1 + i)
   const title = head(`Last ${COUNT} nights`, "falling asleep to waking")
-  const hour = (t, n) => (t / 1000 + n.offset - n.day * 86_400) / 3600
+  const hour = (t, n) => (t / 1000 + offsetAt(n, t) - n.day * 86_400) / 3600
   const shown = days.map((d) => data.nights.get(d)).filter(Boolean)
-  const top = Math.min(-1, ...shown.map((n) => hour(n.start, n))), bottom = Math.max(8, ...shown.map((n) => hour(n.end, n)))
+  const top = Math.min(-1, ...shown.map((n) => hour(ends(n)[0], n))), bottom = Math.max(8, ...shown.map((n) => hour(ends(n)[1], n)))
   const svg = chart({
     label: `Sleep times of the last ${COUNT} nights`, height: 170, right: 44,
     onPoint(at) {
       const d = at === null ? null : days[Math.min(Math.floor(at * COUNT), COUNT - 1)], n = data.nights.get(d)
-      title.show(d && `${day(d)} · ${n ? `${clock(n.start, n.offset)} to ${clock(n.end, n.offset)}` : "no value"}`)
+      title.show(d && `${day(d)} · ${n ? ends(n).map((t) => clockOf(n, t)).join(" to ") : "no value"}`)
     },
     draw({ wide, height, grid, bar, text, axis }) {
       const y = (h) => (h - top) / (bottom - top) * height, slot = wide / COUNT, w = Math.min(14, slot * 0.6)
@@ -288,7 +295,7 @@ function lastNights() {
       days.forEach((d, i) => {
         const n = data.nights.get(d), x = (i + 0.5) * slot
         if (!n) return text("–", x, y(3))
-        bar(x - w / 2, y(hour(n.start, n)), w, y(hour(n.end, n)) - y(hour(n.start, n)), "var(--sleep)", 4).setAttribute("opacity", d === shownNight ? 1 : 0.55)
+        bar(x - w / 2, y(hour(ends(n)[0], n)), w, y(hour(ends(n)[1], n)) - y(hour(ends(n)[0], n)), "var(--sleep)", 4).setAttribute("opacity", d === shownNight ? 1 : 0.55)
       })
       axis([[0, day(days[0])], [wide, "today"]])
     }

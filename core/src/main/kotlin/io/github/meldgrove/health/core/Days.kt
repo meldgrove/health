@@ -1,6 +1,8 @@
 package io.github.meldgrove.health.core
 
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
 const val MINUTE = 60_000L
 const val HOUR = 60 * MINUTE
@@ -19,9 +21,31 @@ fun pickSource(values: List<DayValue>, by: Comparator<String> = compareBy(::rank
     values.groupBy { it.day }.mapValues { (_, sameDay) -> sameDay.fromBest(by) { it.source }.first() }
 
 /** The time of all sessions that begin on a day, per source. */
-fun timePerDay(sessions: List<Pair<String, Session>>): List<DayValue> = sessions
-    .groupBy { (source, it) -> dayOf(it.start, it.offset) to source }
-    .map { (key, own) -> DayValue(key.first, key.second, own.sumOf { (_, it) -> it.end - it.start }.toDouble()) }
+fun timePerDay(sessions: List<Pair<String, Session>>): List<DayValue> = sessions.groupBy { it.first }.flatMap { (_, own) -> timeOfAll(own).values }
+
+/** The time of all [sessions] by the day on which they begin. Time that two of them share counts once. */
+internal fun timeOfAll(sessions: List<Pair<String, Session>>): Map<LocalDate, DayValue> {
+    val days = sortedMapOf<LocalDate, DayValue>()
+    var until = Long.MIN_VALUE
+    for ((source, it) in sessions.sortedBy { it.second.start }) {
+        val time = it.end - maxOf(it.start, until)
+        if (time <= 0) continue
+        until = it.end
+        val day = dayOf(it.start, it.offset)
+        days[day] = DayValue(day, days[day]?.source ?: source, (days[day]?.value ?: 0.0) + time)
+    }
+    return days
+}
+
+/**
+ * The values of each night of something that may be measured all day. [asleep]: the average while asleep,
+ * with the number of readings. [whole]: the same without looking at the sleep. A source that measures
+ * often counts only while asleep. One that sums up a night in a single value may write it at any time.
+ */
+fun nightly(asleep: List<Pair<DayValue, Int>>, whole: List<DayValue>): List<DayValue> {
+    val often = asleep.filter { (_, readings) -> readings >= 4 }.mapTo(mutableSetOf()) { (it, _) -> it.source }
+    return asleep.map { it.first }.filter { it.source in often } + whole.filter { it.source !in often }
+}
 
 /**
  * How far each day is from what was usual before it: the median of the
@@ -56,21 +80,64 @@ data class BloodPressure(val source: String, val time: Long, val offset: Int, va
  * One night: the sleep sessions of a source with less than [GAP] between them,
  * because some devices end a session when somebody gets up for a while.
  */
-data class Night(val source: String, val start: Long, val end: Long, val offset: Int, val stages: List<Stage>, val sessions: List<Session>) {
+data class Night(val source: String, val sessions: List<Session>) {
+    val start = sessions.minOf { it.start }
+    val end = sessions.maxOf { it.end }
+
+    /** The time zone at the end, and at the start. */
+    val offset = sessions.maxBy { it.end }.offset
+    private val startOffset = sessions.minBy { it.start }.startOffset
+
+    /** Without the time that two sessions share: there the one that began first counts. */
+    private val parts: List<Session> = buildList {
+        var until = Long.MIN_VALUE
+        for (it in sessions.sortedWith(compareBy({ it.start }, { -it.end }))) {
+            val from = maxOf(it.start, until)
+            if (it.end <= from) continue
+            until = it.end
+            add(it.copy(start = from, stages = it.stages.mapNotNull { stage -> stage.copy(start = maxOf(stage.start, from)).takeIf { it.end > it.start } }.sortedBy { it.start }))
+        }
+    }
+    private val awakeSometime = parts.sumOf { part -> part.stages.filter { it.kind == StageKind.AWAKE_SOMETIME }.sumOf { it.length } }
+    val stages: List<Stage> = parts.flatMap { it.stages }.filter { it.kind != StageKind.AWAKE_SOMETIME }
+
+    /** The stretches asleep: all but the time awake, as far as the source tells it. */
+    val sleep: List<Pair<Long, Long>> = parts.flatMap { part ->
+        var from = part.start
+        val before = part.stages.filter { it.kind == StageKind.AWAKE && it.start < part.end }.map { awake -> (from to awake.start).also { from = maxOf(from, awake.end) } }
+        (before + (from to part.end)).filter { (start, end) -> end > start }
+    }
+
     /** The day it ends. */
     val day: LocalDate get() = dayOf(end, offset)
 
     /** Whether the source tells how deep the sleep was. */
     val staged: Boolean get() = stages.any { it.kind != StageKind.ASLEEP && it.kind != StageKind.AWAKE }
 
+    /** Whether it tells when or how long somebody was awake, if its source ever does. */
+    val told: Boolean get() = stages.isNotEmpty() || awakeSometime > 0
+
     /** Without time awake; the time between two sessions is no sleep either. */
-    val asleep: Long get() = sessions.sumOf { it.end - it.start } - total(StageKind.AWAKE)
+    val asleep: Long get() = sleep.sumOf { (start, end) -> end - start } - awakeSometime
 
     /** Some sources let a night begin before sleep and end after it. */
-    val fellAsleep: Long get() = stages.firstOrNull { it.kind != StageKind.AWAKE }?.start ?: start
-    val wokeUp: Long get() = stages.lastOrNull { it.kind != StageKind.AWAKE }?.end ?: end
+    val fellAsleep: Long get() = sleep.firstOrNull()?.first ?: start
+    val wokeUp: Long get() = sleep.lastOrNull()?.second ?: end
 
-    fun total(kind: StageKind): Long = stages.filter { it.kind == kind }.sumOf { it.length }
+    fun total(kind: StageKind): Long = stages.filter { it.kind == kind }.sumOf { it.length } + if (kind == StageKind.AWAKE) awakeSometime else 0
+
+    /** The time zone at a [time] of the night. Between its ends the phone knows when the clocks were changed. */
+    fun offsetAt(time: Long, zone: ZoneId = ZoneId.systemDefault()): Int = when {
+        startOffset == offset || time >= end -> offset
+        time <= start -> startOffset
+        else -> zone.rules.getOffset(Instant.ofEpochMilli(time)).totalSeconds.takeIf { it == startOffset || it == offset } ?: if (time - start < end - time) startOffset else offset
+    }
+
+    /** The lowest of some [readings] while asleep. */
+    fun lowest(readings: List<Sample>): Sample? = readings.filter { one -> sleep.any { (start, end) -> one.start in start..end } }.minByOrNull { it.value }
+
+    /** What the clock showed, in milliseconds from the midnight of its [day]. Before it less than 0. */
+    fun clock(time: Long): Long = time + offsetAt(time) * 1000L - day.toEpochDay() * 24 * HOUR
 
     companion object {
         const val GAP = 90 * MINUTE
@@ -92,10 +159,7 @@ data class Night(val source: String, val start: Long, val end: Long, val offset:
                 val group = groups.lastOrNull()
                 if (group != null && session.start - group.maxOf { it.end } < GAP) group += session else groups += mutableListOf(session)
             }
-            return groups.map { group ->
-                val last = group.maxBy { it.end }
-                Night(source, group.first().start, last.end, last.offset, group.flatMap { it.stages }.sortedBy { it.start }, group)
-            }
+            return groups.map { Night(source, it) }
         }
     }
 }
@@ -108,8 +172,7 @@ data class Night(val source: String, val start: Long, val end: Long, val offset:
 fun nightValues(nights: Map<LocalDate, Night>): Map<Measure, Map<LocalDate, DayValue>> {
     val known = nights.values.groupBy { it.source }.mapValues { (_, own) -> own.flatMapTo(mutableSetOf()) { night -> night.stages.map { it.kind } } }
     fun of(value: (Night) -> Long?) = nights.entries.mapNotNull { (day, night) -> value(night)?.let { day to DayValue(day, night.source, it.toDouble()) } }.toMap()
-    fun Night.clock(time: Long) = time + offset * 1000L - day.toEpochDay() * 24 * HOUR
-    fun stage(kind: StageKind) = of { night -> if (night.stages.any { it.kind == kind } || night.staged && kind in known.getValue(night.source)) night.total(kind) else null }
+    fun stage(kind: StageKind) = of { night -> if (night.total(kind) > 0 || night.staged && kind in known.getValue(night.source)) night.total(kind) else null }
     return mapOf(
         Measure.SLEEP to of { it.asleep },
         Measure.FELL_ASLEEP to of { it.clock(it.fellAsleep) },

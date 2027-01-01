@@ -14,7 +14,9 @@ import kotlinx.serialization.json.JsonPrimitive
 data class Sheet(val type: String, val source: String, val day: Long, val rows: List<Row>) {
     sealed interface Row
     data class Number(val start: Long, val end: Long, val offset: Int, val value: Double) : Row
-    data class Stretch(val start: Long, val end: Long, val offset: Int, val title: String, val stages: String) : Row
+
+    /** [startOffset]: null unless the time zone was another one at the start. */
+    data class Stretch(val start: Long, val end: Long, val offset: Int, val title: String, val stages: String, val startOffset: Int? = null) : Row
 
     /** One line of JSON. */
     fun json(): String = buildString {
@@ -23,7 +25,7 @@ data class Sheet(val type: String, val source: String, val day: Long, val rows: 
             if (i > 0) append(',')
             when (it) {
                 is Number -> append('[').append(it.start).append(',').append(it.end).append(',').append(it.offset).append(',').append(short(it.value)).append(']')
-                is Stretch -> append('[').append(it.start).append(',').append(it.end).append(',').append(it.offset).append(',').append(quote(it.title)).append(',').append(quote(it.stages)).append(']')
+                is Stretch -> append('[').append(it.start).append(',').append(it.end).append(',').append(it.offset).append(',').append(quote(it.title)).append(',').append(quote(it.stages)).append(it.startOffset?.let { ",$it" }.orEmpty()).append(']')
             }
         }
         append("]}")

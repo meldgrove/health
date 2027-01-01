@@ -128,37 +128,75 @@ export function decodeStages(text, start) {
   return text.split(",").filter(Boolean).map((part) => {
     const [from, to] = part.slice(1).split("-").map(Number)
     return { kind: part[0], start: start + from * 1000, end: start + to * 1000 }
-  }).filter((stage) => "ARLDS".includes(stage.kind))
+  }).filter((stage) => "ARLDSW".includes(stage.kind))
 }
 
-export const total = (night, kind) => night.stages.reduce((sum, s) => sum + (s.kind === kind ? s.end - s.start : 0), 0)
+/** W: so long awake, but the source does not say when. */
+export const total = (night, kind) => night.stages.reduce((sum, s) => sum + (s.kind === kind ? s.end - s.start : 0), 0) + (kind === "A" ? night.awakeSometime : 0)
 
 const GAP = 90 * MINUTE
 
-/** One night per day: the longest one of the best source. One without a minute of sleep is none. sessions: { source, start, end, offset, stages }. */
+/**
+ * What a night is made of its sessions: { source, start, end, offset, startOffset, stages }. Of the time
+ * that two of them share the one that began first counts. sleep: all but the time awake.
+ */
+function toNight(sessions) {
+  const last = sessions.reduce((a, b) => (b.end > a.end ? b : a)), [first] = sessions
+  const stages = [], sleep = []
+  let until = -Infinity, awakeSometime = 0
+  for (const s of sessions.toSorted((a, b) => a.start - b.start || b.end - a.end)) {
+    let from = Math.max(s.start, until)
+    if (s.end <= from) continue
+    until = s.end
+    const own = s.stages.map((stage) => ({ ...stage, start: Math.max(stage.start, from) })).filter((stage) => stage.end > stage.start).sort((a, b) => a.start - b.start)
+    awakeSometime += own.reduce((sum, stage) => sum + (stage.kind === "W" ? stage.end - stage.start : 0), 0)
+    stages.push(...own.filter((stage) => stage.kind !== "W"))
+    for (const awake of own) if (awake.kind === "A" && awake.start < s.end) {
+      if (awake.start > from) sleep.push([from, awake.start])
+      from = Math.max(from, awake.end)
+    }
+    if (s.end > from) sleep.push([from, s.end])
+  }
+  return {
+    source: first.source, start: first.start, end: last.end, offset: last.offset, startOffset: first.startOffset ?? first.offset, day: dayOf(last.end, last.offset),
+    stages, sleep, awakeSometime, asleep: sleep.reduce((sum, [start, end]) => sum + end - start, 0) - awakeSometime, parts: sessions.map((s) => [s.start, s.end])
+  }
+}
+
+/** The time zone at a time of the night. Between its ends this computer knows when the clocks were changed. */
+export function offsetAt(night, time) {
+  if (night.startOffset === night.offset || time >= night.end) return night.offset
+  if (time <= night.start) return night.startOffset
+  const here = -new Date(time).getTimezoneOffset() * 60
+  return here === night.startOffset || here === night.offset ? here : time - night.start < night.end - time ? night.startOffset : night.offset
+}
+
+/** The lowest of some readings while asleep. readings: [time, value]. */
+export const lowest = (night, readings) => readings.filter(([time]) => night.sleep.some(([start, end]) => time >= start && time <= end)).reduce((a, b) => (a && a[1] <= b[1] ? a : b), null)
+
+/**
+ * The values of each night of something that may be measured all day. asleep: [day, average while asleep, source,
+ * readings]. whole: the same without looking at the sleep. A source that measures often counts only while
+ * asleep. One that sums up a night in a single value may write it at any time.
+ */
+export function nightly(asleep, whole) {
+  const often = new Set(asleep.filter((v) => v[3] >= 4).map((v) => v[2]))
+  return [...asleep.filter((v) => often.has(v[2])).map((v) => v.slice(0, 3)), ...whole.filter((v) => !often.has(v[2])).map((v) => v.slice(0, 3))]
+}
+
+/** One night per day: the longest one of the best source. One without a minute of sleep is none. */
 export function nights(sessions, by) {
   const bySource = Map.groupBy(sessions, (s) => s.source)
   const all = []
-  for (const [source, own] of bySource) {
-    let last = null
+  for (const own of bySource.values()) {
+    let until = -Infinity
     for (const s of own.toSorted((a, b) => a.start - b.start)) {
-      if (last && s.start - last.end < GAP) {
-        if (s.end > last.end) Object.assign(last, { end: s.end, offset: s.offset })
-        last.stages.push(...s.stages)
-        last.asleep += s.end - s.start
-        last.parts.push([s.start, s.end])
-      } else {
-        last = { source, start: s.start, end: s.end, offset: s.offset, stages: [...s.stages], asleep: s.end - s.start, parts: [[s.start, s.end]] }
-        all.push(last)
-      }
+      if (s.start - until < GAP) all.at(-1).push(s); else all.push([s])
+      until = s.start - until < GAP ? Math.max(until, s.end) : s.end
     }
   }
-  for (const night of all) {
-    night.asleep -= total(night, "A")
-    night.day = dayOf(night.end, night.offset)
-  }
   const result = new Map()
-  for (const [day, same] of Map.groupBy(all.filter((n) => n.asleep >= MINUTE), (n) => n.day)) {
+  for (const [day, same] of Map.groupBy(all.map(toNight).filter((n) => n.asleep >= MINUTE), (n) => n.day)) {
     const best = bestSource(same.map((n) => n.source), by)
     result.set(day, same.filter((n) => n.source === best).reduce((a, b) => (b.asleep > a.asleep ? b : a)))
   }
@@ -171,9 +209,18 @@ export const pickSource = (values, by) => [...Map.groupBy(values, (v) => v[0]).v
   return same.find((v) => v[2] === best)
 }).sort((a, b) => a[0] - b[0])
 
-/** The time of all sessions that begin on a day, per source. */
-export const timePerDay = (sessions) => [...Map.groupBy(sessions, (s) => `${dayOf(s.start, s.offset)} ${s.source}`).values()]
-  .map((own) => [dayOf(own[0].start, own[0].offset), own.reduce((sum, s) => sum + s.end - s.start, 0), own[0].source])
+/** The time of all sessions by the day on which they begin, per source. Time that two of them share counts once. */
+export const timePerDay = (sessions) => [...Map.groupBy(sessions, (s) => s.source)].flatMap(([source, own]) => {
+  const days = new Map()
+  let until = -Infinity
+  for (const s of own.toSorted((a, b) => a.start - b.start)) {
+    const time = s.end - Math.max(s.start, until), day = dayOf(s.start, s.offset)
+    if (time <= 0) continue
+    until = s.end
+    days.set(day, (days.get(day) ?? 0) + time)
+  }
+  return [...days].map(([day, time]) => [day, time, source])
+})
 
 const DAYS = 60, ENOUGH = 7
 

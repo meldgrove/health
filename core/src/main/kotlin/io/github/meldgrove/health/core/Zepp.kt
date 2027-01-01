@@ -103,7 +103,10 @@ class Zepp(private val file: ByteArray, private val zone: ZoneId) {
                 StageKind.entries.find { it.code.code == code?.toInt() }
             }
             val fits = listOf(StageKind.DEEP, StageKind.LIGHT, StageKind.REM, StageKind.AWAKE).zip(row.drop(3)).all { (kind, sum) -> kinds.count { it == kind } == sum.toIntOrNull() }
-            yield(Record(ZEPP, "SLEEP ${row[1]}", sessions = listOf(Session(SessionType.SLEEP, start, end, offset(end), stages = if (fits) stages(kinds, start) else emptyList()))))
+            // Without the minutes only the night itself says how long somebody was awake.
+            val awake = (row.last().toIntOrNull() ?: 0) * MINUTE
+            val stages = if (fits) stages(kinds, start) else if (awake in 1 until end - start) listOf(Stage(StageKind.AWAKE_SOMETIME, start, start + awake)) else emptyList()
+            yield(Record(ZEPP, "SLEEP ${row[1]}", sessions = listOf(Session(SessionType.SLEEP, start, end, offset(end), stages = stages, startOffset = offset(start)))))
         }
     }
 
@@ -137,7 +140,7 @@ class Zepp(private val file: ByteArray, private val zone: ZoneId) {
             val samples = listOf(Metric.HRV to "sleepHRV", Metric.RESTING_HEART_RATE to "sleepRHR").mapNotNull { (metric, name) ->
                 value.number(name)?.takeIf { it > 0 }?.let { Sample(metric, midnight, midnight, offset, it) }
             }
-            samples.takeIf { it.isNotEmpty() }?.let { Record(ZEPP, "readiness $midnight", it) }
+            samples.takeIf { it.isNotEmpty() }?.let { Record(ZEPP, "readiness $midnight", it, version = value.number("timestampUpdate")?.toLong() ?: 0) }
         }
     }
 
