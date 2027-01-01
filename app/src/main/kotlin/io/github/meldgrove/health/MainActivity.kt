@@ -79,9 +79,11 @@ class MainActivity : ComponentActivity() {
         // After two refusals Android no longer asks, so only the settings help.
         // Health Connect's own page for one app is closed to normal apps.
         if (!asksAgain && answers.isNotEmpty() && answers.none { (permission, allowed) -> allowed || shouldShowRequestPermissionRationale(permission) }) {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            openSettings()
         }
     }
+
+    private fun openSettings() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
     private fun ask(permissions: List<String>) {
         val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -174,6 +176,7 @@ class MainActivity : ComponentActivity() {
                 onAllowOpenScale = { ask(listOf(OpenScale.PERMISSION)) },
                 onAllowNetwork = { ask(listOf(Manifest.permission.INTERNET)) },
                 onAllowBackground = { ask(listOf(HealthConnect.BACKGROUND)) },
+                onOpenSettings = ::openSettings,
                 offered = offered, pasteProblem = pasteProblem, onPaste = ::paste,
                 onAnswer = { yes ->
                     offered?.takeIf { yes }?.let {

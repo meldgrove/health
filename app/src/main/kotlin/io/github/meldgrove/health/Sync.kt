@@ -8,6 +8,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.PowerManager
 import androidx.core.content.edit
 import io.github.meldgrove.health.core.Box
 import io.github.meldgrove.health.core.HOUR
@@ -42,6 +43,9 @@ class Sync(private val context: Context, private val store: Store) {
 
     /** Always true on most phones. GrapheneOS lets the person decide, and an update that asks for it first starts without it. */
     val networkAllowed get() = context.checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
+
+    /** Otherwise Android may hold the hourly job back for many hours. The person decides it under "App battery usage". */
+    val unrestricted get() = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 
     private fun time(name: String) = saved.getLong(name, 0).takeIf { it > 0 }
 
