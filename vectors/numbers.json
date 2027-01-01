@@ -624,6 +624,27 @@
     "offset": 3600,
     "startOffset": 7200,
     "stages": "A0-600,L600-28200,A28200-28800"
+   },
+   {
+    "source": "nodomain.freeyourgadget.gadgetbridge",
+    "start": 1729468800000,
+    "end": 1729497600000,
+    "offset": 3600,
+    "stages": "L0-28800"
+   },
+   {
+    "source": "nodomain.freeyourgadget.gadgetbridge",
+    "start": 1729468800000,
+    "end": 1729497600000,
+    "offset": 3600,
+    "stages": "L0-25200,A25200-28800"
+   },
+   {
+    "source": "nodomain.freeyourgadget.gadgetbridge",
+    "start": 1729468800000,
+    "end": 1729497600000,
+    "offset": 3600,
+    "stages": "D0-25200,A25200-28800"
    }
   ],
   "expected": [
@@ -769,6 +790,25 @@
     ],
     "offsets": [
      7200,
+     3600
+    ]
+   },
+   {
+    "day": 20017,
+    "source": "nodomain.freeyourgadget.gadgetbridge",
+    "start": 1729468800000,
+    "end": 1729497600000,
+    "asleep": 25200000,
+    "deep": 25200000,
+    "awake": 3600000,
+    "sleep": [
+     [
+      1729468800000,
+      1729494000000
+     ]
+    ],
+    "offsets": [
+     3600,
      3600
     ]
    }
@@ -1804,19 +1844,31 @@
   "asleep": [
    [
     20000,
-    50.0,
+    50,
+    "often"
+   ],
+   [
+    20001,
+    52,
+    "often"
+   ]
+  ],
+  "night": [
+   [
+    20000,
+    48,
     "often",
     3
    ],
    [
     20001,
-    52.0,
+    50,
     "often",
     4
    ],
    [
     20001,
-    40.0,
+    40,
     "sum",
     1
    ]

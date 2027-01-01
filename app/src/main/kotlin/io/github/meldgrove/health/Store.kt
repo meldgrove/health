@@ -403,23 +403,23 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     }
 
     /** The value of each night, per source, for what may be measured all day but only tells something asleep; see [nightly]. */
-    fun asleep(metric: Metric, nights: Collection<Night>, since: Long = 0): List<DayValue> = nightly(
-        during(metric, nights) { it.sleep },
-        if (metric in AT_NIGHT) days(metric, since) else during(metric, nights) { night -> night.sessions.map { it.start to it.end } }.map { it.first },
-    )
+    fun asleep(metric: Metric, nights: Collection<Night>, since: Long = 0): List<DayValue> {
+        val asleep = during(metric, nights) { it.sleep }.map { it.first }
+        // A value for the whole night may stand at its very end.
+        val inNight = during(metric, nights) { night -> night.sessions.map { it.start to it.end + 1 } }
+        return if (metric in AT_NIGHT) nightly(asleep, inNight, days(metric, since)) else nightly(asleep, inNight)
+    }
 
-    /** The average in some [stretches] of each night, and how many readings there are. Ten minutes count once. */
+    /** The average in some [stretches] of each night, and how many readings there are. */
     private fun during(metric: Metric, nights: Collection<Night>, stretches: (Night) -> List<Pair<Long, Long>>): List<Pair<DayValue, Int>> = nights
-        .flatMap { night -> stretches(night).map { (start, end) -> "(${night.day.toEpochDay()}, $start, $end)" }.takeIf { it.isNotEmpty() }?.let { listOf(it.joinToString()) }.orEmpty() }
+        .mapNotNull { night -> stretches(night).joinToString { (start, end) -> "(${night.day.toEpochDay()}, $start, $end)" }.ifEmpty { null } }
         // SQLite reads a million characters at most, and a night can have a hundred stretches.
         .chunked(100).flatMap { some ->
             // CROSS JOIN keeps SQLite to this order: one look into the index per stretch.
-            // DISTINCT, because a reading can be on the edge of two.
+            // DISTINCT, because sessions can overlap.
             readableDatabase.rows(
-                "WITH night (day, first, last) AS (VALUES ${some.joinToString()}) SELECT day, name, avg(value), sum(readings) FROM " +
-                    "(SELECT day, source, avg(value) AS value, count(*) AS readings FROM " +
-                    "(SELECT DISTINCT day, start, source, value FROM night CROSS JOIN sample ON type = ? AND start BETWEEN first AND last) " +
-                    "GROUP BY day, source, start / ${10 * MINUTE}) $FROM_SOURCE GROUP BY day, source",
+                "WITH night (day, first, last) AS (VALUES ${some.joinToString()}) SELECT day, name, avg(value), count(*) FROM " +
+                    "(SELECT DISTINCT day, start, source, value FROM night CROSS JOIN sample ON type = ? AND start >= first AND start < last) $FROM_SOURCE GROUP BY day, source",
                 metric.id,
             ) { DayValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getDouble(2)) to getInt(3) }
         }

@@ -228,7 +228,7 @@ private fun PulseCard(night: Night, store: Store, order: Order) {
             return@Card
         }
         val runs = remember(all) { runs(all) }
-        val low = remember(all) { night.lowest(all) }
+        val low = remember(night, all) { night.lowest(all) }
         val lowest = low?.let { "lowest ${number(it.value)} bpm at ${clock(it.start, night.offsetAt(it.start))}" } ?: "no value while asleep"
         val touch = rememberTouch(all)
         val length = night.end - night.start

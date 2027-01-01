@@ -136,6 +136,10 @@ export const total = (night, kind) => night.stages.reduce((sum, s) => sum + (s.k
 
 const GAP = 90 * MINUTE
 
+// Which of two sessions counts where they overlap. The last two only so that it is always the same one.
+const asText = (s) => s.stages.map((stage) => `${stage.kind}${(stage.start - s.start) / 1000}-${(stage.end - s.start) / 1000}`).join()
+const byFirst = (a, b) => a.start - b.start || b.end - a.end || b.stages.length - a.stages.length || (asText(a) < asText(b) ? -1 : 1)
+
 /**
  * What a night is made of its sessions: { source, start, end, offset, startOffset, stages }. Of the time
  * that two of them share the one that began first counts. sleep: all but the time awake.
@@ -144,7 +148,7 @@ function toNight(sessions) {
   const last = sessions.reduce((a, b) => (b.end > a.end ? b : a)), [first] = sessions
   const stages = [], sleep = []
   let until = -Infinity, awakeSometime = 0
-  for (const s of sessions.toSorted((a, b) => a.start - b.start || b.end - a.end)) {
+  for (const s of sessions.toSorted(byFirst)) {
     let from = Math.max(s.start, until)
     if (s.end <= from) continue
     until = s.end
@@ -159,28 +163,28 @@ function toNight(sessions) {
   }
   return {
     source: first.source, start: first.start, end: last.end, offset: last.offset, startOffset: first.startOffset ?? first.offset, day: dayOf(last.end, last.offset),
-    stages, sleep, awakeSometime, asleep: sleep.reduce((sum, [start, end]) => sum + end - start, 0) - awakeSometime, parts: sessions.map((s) => [s.start, s.end])
+    stages, sleep, awakeSometime, asleep: sleep.reduce((sum, [start, end]) => sum + end - start, 0) - awakeSometime, parts: sessions.map((s) => [s.start, s.end + 1])
   }
 }
 
-/** The time zone at a time of the night. Between its ends this computer knows when the clocks were changed. */
+/** The time zone at a time of the night. Between its ends this computer knows when the clocks were changed, if it was there. */
 export function offsetAt(night, time) {
   if (night.startOffset === night.offset || time >= night.end) return night.offset
   if (time <= night.start) return night.startOffset
-  const here = -new Date(time).getTimezoneOffset() * 60
-  return here === night.startOffset || here === night.offset ? here : time - night.start < night.end - time ? night.startOffset : night.offset
+  const here = (at) => -new Date(at).getTimezoneOffset() * 60
+  return here(night.start) === night.startOffset && here(night.end) === night.offset ? here(time) : time - night.start < night.end - time ? night.startOffset : night.offset
 }
 
 /** The lowest of some readings while asleep. readings: [time, value]. */
-export const lowest = (night, readings) => readings.filter(([time]) => night.sleep.some(([start, end]) => time >= start && time <= end)).reduce((a, b) => (a && a[1] <= b[1] ? a : b), null)
+export const lowest = (night, readings) => readings.filter(([time]) => night.sleep.some(([start, end]) => time >= start && time < end)).reduce((a, b) => (a && a[1] <= b[1] ? a : b), null)
 
 /**
- * The values of each night of something that may be measured all day. asleep: [day, average while asleep, source,
- * readings]. whole: the same without looking at the sleep. A source that measures often counts only while
+ * The values of each night of something that may be measured all day. asleep: [day, average while asleep, source].
+ * inNight: also while awake in between, with the number of readings. whole: without looking at the night. A source that measures often counts only while
  * asleep. One that sums up a night in a single value may write it at any time.
  */
-export function nightly(asleep, whole) {
-  const often = new Set(asleep.filter((v) => v[3] >= 4).map((v) => v[2]))
+export function nightly(asleep, inNight, whole) {
+  const often = new Set(inNight.filter((v) => v[3] >= 4).map((v) => v[2]))
   return [...asleep.filter((v) => often.has(v[2])).map((v) => v.slice(0, 3)), ...whole.filter((v) => !often.has(v[2])).map((v) => v.slice(0, 3))]
 }
 

@@ -175,9 +175,12 @@ class DaysTest {
         val night = Night.of(listOf("a" to second, "a" to first)).values.single()
         assertEquals(listOf(40L, 20, 10, 10, 10).map { it * MINUTE }, listOf(night.asleep) + listOf(StageKind.DEEP, StageKind.AWAKE, StageKind.LIGHT, StageKind.REM).map(night::total))
         assertEquals(listOf(at(10, 0) to at(10, 0, 20), at(10, 0, 30) to at(10, 0, 50)), night.sleep)
+        fun order(vararg all: Session) = Night.of(all.map { "a" to it }).values.single().sleep
+        val same = sleep(at(10, 0), at(10, 0, 30), stage(StageKind.DEEP, 0, 15), stage(StageKind.AWAKE, 15, 30))
+        assertEquals("whatever comes first", order(first, same), order(same, first))
         assertEquals("both are deleted", 2, night.sessions.size)
         fun pulse(minute: Int, bpm: Double) = Sample(Metric.HEART_RATE, at(10, 0, minute), at(10, 0, minute), 0, bpm)
-        assertEquals("not while awake", 50.0, night.lowest(listOf(pulse(5, 50.0), pulse(25, 45.0), pulse(35, 51.0)))!!.value, 0.0)
+        assertEquals("not while awake", 50.0, night.lowest(listOf(pulse(5, 50.0), pulse(20, 44.0), pulse(25, 45.0), pulse(35, 51.0)))!!.value, 0.0)
         assertEquals(null, night.lowest(listOf(pulse(25, 45.0))))
     }
 
@@ -190,6 +193,8 @@ class DaysTest {
         assertEquals(listOf(0L, 2 * HOUR + 59 * MINUTE, 2 * HOUR, 7 * HOUR), listOf(change - 3 * HOUR, change - MINUTE, change, change + 5 * HOUR).map { it + home.offsetAt(it, zone) * 1000L - home.day.toEpochDay() * 24 * HOUR })
         assertEquals(listOf(0.0, 7.0 * HOUR), listOf(Measure.FELL_ASLEEP, Measure.WOKE_UP).map { nightValues(mapOf(home.day to home)).getValue(it).values.single().value })
         val flight = Night("a", listOf(Session(SessionType.SLEEP, 0, 6 * HOUR, 9 * 3600, startOffset = 5 * 3600)))
+        val arrived = java.time.ZoneId.of("Asia/Tokyo")
+        assertEquals("the same wherever the phone is now", List(4) { flight.offsetAt((it + 1) * HOUR, zone) }, List(4) { flight.offsetAt((it + 1) * HOUR, arrived) })
         assertEquals("nobody knows when it changed: each half has that of its end", listOf(5, 5, 9, 9), listOf(0L, HOUR, 5 * HOUR, 6 * HOUR).map { flight.offsetAt(it, zone) / 3600 })
     }
 

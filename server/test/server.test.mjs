@@ -53,6 +53,8 @@ test("counts like the app", () => {
     day: n.day, source: n.source, start: n.start, end: n.end, asleep: n.asleep, deep: Numbers.total(n, "D"), awake: Numbers.total(n, "A"),
     sleep: n.sleep, offsets: [n.start, n.end].map((t) => Numbers.offsetAt(n, t))
   })).sort((a, b) => a.day - b.day), nights.expected)
+  const other = Numbers.nights(nights.sessions.map((s) => ({ ...s, stages: Numbers.decodeStages(s.stages, s.start) })).reverse())
+  assert.deepEqual([...other.values()].map((n) => [n.day, n.sleep]).sort((a, b) => a[0] - b[0]), nights.expected.map((n) => [n.day, n.sleep]))
   const values = new Map(usual.values)
   assert.deepEqual(Numbers.usual(values, usual.today), usual.expected)
   assert.equal(Numbers.usual(new Map([...values].slice(-6)), usual.today), null)
@@ -63,7 +65,7 @@ test("counts like the app", () => {
   }
   const rounded = (v) => Number(v.toFixed(6)), sorted = (all) => all.map(([day, value, source]) => [day, rounded(value), source]).sort((a, b) => a[0] - b[0] || (a[2] < b[2] ? -1 : 1))
   assert.deepEqual(sorted(Numbers.againstUsual(againstUsual.values)), againstUsual.expected)
-  assert.deepEqual(sorted(Numbers.nightly(nightly.asleep, nightly.whole)), nightly.expected)
+  assert.deepEqual(sorted(Numbers.nightly(nightly.asleep, nightly.night, nightly.whole)), nightly.expected)
   assert.deepEqual(sorted(Numbers.timePerDay(timePerDay.sessions)), timePerDay.expected)
   assert.deepEqual(Numbers.pickPressure(pressure.readings).map((r) => r.time), pressure.expected)
   for (const { profile, values, expected } of shapes) {
@@ -185,7 +187,7 @@ test("HRV measured all day counts only while asleep", () => {
   const store = newStore(), H = 3_600_000
   const hrv = (source, ...rows) => ({ type: "hrv", source, day: 0, rows: rows.map(([hour, value]) => [hour * H, hour * H, 0, value]) })
   send(store, 1, { type: "sleep", source: "a", day: 0, rows: [[0, 8 * H, 0, "", "L0-7200,A7200-10800,L10800-28800"]] },
-    hrv("a", [1, 50], [2.5, 20], [4, 60], [5, 50], [6, 60], [12, 20]), hrv("b", [12, 44]))
+    hrv("a", [1, 50], [2, 20], [2.5, 20], [4, 60], [5, 50], [6, 60], [12, 20]), hrv("b", [12, 44]))
   assert.deepEqual(store.asleep("hrv", [...store.nights().values()]), [[0, 55, "a"]])
 })
 

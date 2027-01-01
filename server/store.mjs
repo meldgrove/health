@@ -200,20 +200,19 @@ export class Store {
 
   /** The same for what may be measured all day, but only tells something asleep: the value of each night. See nightly. */
   asleep(type, nights) {
-    const rows = nightly(this.#during(type, nights, "sleep"), AT_NIGHT.includes(type) ? this.#perDay(type) : this.#during(type, nights, "parts"))
+    const asleep = this.#during(type, nights, "sleep"), inNight = this.#during(type, nights, "parts")
+    const rows = nightly(asleep, inNight, AT_NIGHT.includes(type) ? this.#perDay(type) : inNight)
     return pickSource(type === "skin_temperature" ? againstUsual(rows) : rows, this.order(type))
   }
 
-  /** The average in some stretches of each night, and how many readings there are. Ten minutes count once. */
+  /** The average in some stretches of each night, and how many readings there are. */
   #during(type, nights, stretches) {
     const times = nights.flatMap((night) => night[stretches].map(([start, end]) => [night.day, start, end]))
-    // CROSS JOIN keeps SQLite to this order: one look into the index per stretch. DISTINCT, because a reading can be on the edge of two.
+    // CROSS JOIN keeps SQLite to this order: one look into the index per stretch. DISTINCT, because sessions can overlap.
     return this.db.prepare(`
       WITH night AS (SELECT value ->> 0 AS on_day, value ->> 1 AS first, value ->> 2 AS last FROM json_each(?))
-      SELECT on_day, source, avg(value) AS value, sum(readings) AS readings FROM (
-        SELECT on_day, source, avg(value) AS value, count(*) AS readings FROM (
-          SELECT DISTINCT on_day, start, source, sample.value FROM night CROSS JOIN sample ON type = ? AND start BETWEEN first AND last
-        ) GROUP BY on_day, source, start / 600000
+      SELECT on_day, source, avg(value) AS value, count(*) AS readings FROM (
+        SELECT DISTINCT on_day, start, source, sample.value FROM night CROSS JOIN sample ON type = ? AND start >= first AND start < last
       ) GROUP BY on_day, source`).all(JSON.stringify(times), type).map((r) => [r.on_day, r.value, r.source, r.readings])
   }
 

@@ -38,13 +38,13 @@ internal fun timeOfAll(sessions: List<Pair<String, Session>>): Map<LocalDate, Da
 }
 
 /**
- * The values of each night of something that may be measured all day. [asleep]: the average while asleep,
- * with the number of readings. [whole]: the same without looking at the sleep. A source that measures
+ * The values of each night of something that may be measured all day. [asleep]: the average while asleep.
+ * [inNight]: also while awake in between, with the number of readings. [whole]: without looking at the night. A source that measures
  * often counts only while asleep. One that sums up a night in a single value may write it at any time.
  */
-fun nightly(asleep: List<Pair<DayValue, Int>>, whole: List<DayValue>): List<DayValue> {
-    val often = asleep.filter { (_, readings) -> readings >= 4 }.mapTo(mutableSetOf()) { (it, _) -> it.source }
-    return asleep.map { it.first }.filter { it.source in often } + whole.filter { it.source !in often }
+fun nightly(asleep: List<DayValue>, inNight: List<Pair<DayValue, Int>>, whole: List<DayValue> = inNight.map { it.first }): List<DayValue> {
+    val often = inNight.filter { (_, readings) -> readings >= 4 }.mapTo(mutableSetOf()) { (it, _) -> it.source }
+    return asleep.filter { it.source in often } + whole.filter { it.source !in often }
 }
 
 /**
@@ -91,7 +91,7 @@ data class Night(val source: String, val sessions: List<Session>) {
     /** Without the time that two sessions share: there the one that began first counts. */
     private val parts: List<Session> = buildList {
         var until = Long.MIN_VALUE
-        for (it in sessions.sortedWith(compareBy({ it.start }, { -it.end }))) {
+        for (it in sessions.sortedWith(FIRST)) {
             val from = maxOf(it.start, until)
             if (it.end <= from) continue
             until = it.end
@@ -126,21 +126,27 @@ data class Night(val source: String, val sessions: List<Session>) {
 
     fun total(kind: StageKind): Long = stages.filter { it.kind == kind }.sumOf { it.length } + if (kind == StageKind.AWAKE) awakeSometime else 0
 
-    /** The time zone at a [time] of the night. Between its ends the phone knows when the clocks were changed. */
+    /** The time zone at a [time] of the night. Between its ends the phone knows when the clocks were changed, if it was there. */
     fun offsetAt(time: Long, zone: ZoneId = ZoneId.systemDefault()): Int = when {
         startOffset == offset || time >= end -> offset
         time <= start -> startOffset
-        else -> zone.rules.getOffset(Instant.ofEpochMilli(time)).totalSeconds.takeIf { it == startOffset || it == offset } ?: if (time - start < end - time) startOffset else offset
+        listOf(start, end).map { at(it, zone) } == listOf(startOffset, offset) -> at(time, zone)
+        else -> if (time - start < end - time) startOffset else offset
     }
 
+    private fun at(time: Long, zone: ZoneId) = zone.rules.getOffset(Instant.ofEpochMilli(time)).totalSeconds
+
     /** The lowest of some [readings] while asleep. */
-    fun lowest(readings: List<Sample>): Sample? = readings.filter { one -> sleep.any { (start, end) -> one.start in start..end } }.minByOrNull { it.value }
+    fun lowest(readings: List<Sample>): Sample? = readings.filter { one -> sleep.any { (start, end) -> one.start in start until end } }.minByOrNull { it.value }
 
     /** What the clock showed, in milliseconds from the midnight of its [day]. Before it less than 0. */
     fun clock(time: Long): Long = time + offsetAt(time) * 1000L - day.toEpochDay() * 24 * HOUR
 
     companion object {
         const val GAP = 90 * MINUTE
+
+        /** Which of two sessions counts where they overlap. The last two only so that it is always the same one. */
+        private val FIRST = compareBy<Session>({ it.start }, { -it.end }, { -it.stages.size }, { it.stages.encode(it.start) })
 
         /**
          * The longest night per day: a nap in the afternoon is not the night. One without a

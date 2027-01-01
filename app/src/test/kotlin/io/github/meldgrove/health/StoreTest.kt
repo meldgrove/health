@@ -372,7 +372,7 @@ class StoreTest {
     fun `HRV measured all day counts only while asleep, and one value for a night always`() {
         val night = Night.of(listOf("a" to Session(SessionType.SLEEP, 23 * HOUR, 31 * HOUR, 0, stages = listOf(Stage(StageKind.AWAKE, 25 * HOUR, 26 * HOUR))))).values
         fun hrv(source: String, vararg at: Pair<Double, Double>) = Record(source, "hrv", at.map { (hour, value) -> one(Metric.HRV, (hour * HOUR).toLong(), value) })
-        store.put(listOf(hrv("often", 20.0 to 20.0, 24.0 to 50.0, 25.5 to 20.0, 27.0 to 60.0, 28.0 to 50.0, 29.0 to 60.0, 35.0 to 20.0), hrv("once", 24.0 - 1.5 to 44.0)))
+        store.put(listOf(hrv("often", 20.0 to 20.0, 24.0 to 50.0, 25.0 to 20.0, 25.5 to 20.0, 27.0 to 60.0, 28.0 to 50.0, 29.0 to 60.0, 35.0 to 20.0), hrv("once", 24.0 - 1.5 to 44.0)))
         assertEquals(mapOf("often" to 55.0, "once" to 44.0), store.asleep(Metric.HRV, night).associate { it.source to it.value })
     }
 

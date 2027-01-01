@@ -105,6 +105,14 @@ class ScoresTest {
     }
 
     @Test
+    fun `an hour that the clock shows twice counts once`() {
+        val before = (1L..7).map { "a" to Session(SessionType.SLEEP, at(today.minusDays(it), 2.0), at(today.minusDays(it), 9.0), 0) }
+        val stages = listOf(Stage(StageKind.AWAKE, at(today, 3.9), at(today, 4.1)))
+        val all = Night.of(before + ("a" to Session(SessionType.SLEEP, at(today, 0.0), at(today, 8.0), 3600, stages = stages, startOffset = 7200)))
+        assertEquals(1.0, SleepParts.of(all, SleepParts.NEED).getValue(today).inHours!!, .001)
+    }
+
+    @Test
     fun `what is not known is left out and does not count as bad`() {
         val first = sleep(*night(today, -1.0, 7.1).toList().toTypedArray(), days = 3).getValue(today)
         assertNull("no usual hours yet", first.timing)
@@ -123,6 +131,8 @@ class ScoresTest {
         val sometime = Night.of(listOf("a" to Session(SessionType.SLEEP, at(today, 0.0), at(today, 8.0), 0, stages = listOf(Stage(StageKind.AWAKE_SOMETIME, at(today, 0.0), at(today, 2.0))))))
         assertEquals("awake, but nobody knows when", .75, SleepParts.of(sometime, SleepParts.NEED).getValue(today).undisturbed!!, .001)
         fun parts(vararg stages: Stage) = SleepParts.of(Night.of(listOf("a" to Session(SessionType.SLEEP, at(today, 0.0), at(today, 8.0), 0, stages = stages.toList()))), SleepParts.NEED).getValue(today)
+        val twice = Night.of(listOf(0.0 to 3.0, 4.0 to 8.0).map { (from, to) -> "a" to Session(SessionType.SLEEP, at(today, from), at(today, to), 0) })
+        assertNull("the time between two sessions is not all of the time awake", SleepParts.of(twice, SleepParts.NEED).getValue(today).undisturbed)
         val awake = Stage(StageKind.AWAKE, at(today, 2.0), at(today, 4.0))
         assertEquals("only the time awake is told", .75, parts(awake).undisturbed!!, .001)
         val partly = parts(Stage(StageKind.DEEP, at(today, 1.0), at(today, 2.0)), awake)

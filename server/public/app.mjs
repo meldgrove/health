@@ -149,7 +149,7 @@ function heartToday() {
         if (night) {
           if (!night.stages.length) add("rect", { x: x(night.start), y: height + 6, width: x(night.end) - x(night.start), height: 12, fill: "var(--sleep)" })
           for (const s of night.stages) add("rect", { x: x(s.start), y: height + 6, width: x(s.end) - x(s.start), height: 12, fill: color(STAGES[s.kind][1]) })
-          text(`Asleep ${between(night)}`, x((night.start + night.end) / 2), height + 34)
+          text(`Asleep ${ends(night).map((t) => clockOf(night, t)).join(" to ")}`, x((night.start + night.end) / 2), height + 34)
         }
         for (const a of data.activities.filter((a) => a.end > from)) {
           bar(x(a.start), height + 6, Math.max(4, x(a.end) - x(a.start)), 12, "var(--heart)", 2)
@@ -240,6 +240,7 @@ function nightCard(night) {
   const withStages = [...data.nights].filter(([, n]) => n.stages.length)
   // A device that does not know REM did not measure 0 minutes of it.
   const known = (kind, source) => withStages.some(([, n]) => n.source === source && n.stages.some((s) => s.kind === kind))
+  const reported = (n, kind) => total(n, kind) > 0 || (n.stages.some((s) => !"AS".includes(s.kind)) && known(kind, n.source))
   return card(...parts, el("br"), title.node, chart({
     label: `Sleep stages from ${whole}`, height: lane * 4,
     onPoint: (place) => title.show(place === null ? null : `${clockOf(night, at(place))} · ${STAGES[night.stages.find((s) => at(place) >= s.start && at(place) < s.end)?.kind]?.[0] ?? "no value"}`),
@@ -251,8 +252,8 @@ function nightCard(night) {
       }
       axis(hours(night, wide))
     }
-  }), el("table", { class: "stages" }, el("tbody", {}, LANES.filter((kind) => known(kind, night.source)).map((kind) => {
-    const u = usual(new Map(withStages.filter(([, n]) => known(kind, n.source)).map(([d, n]) => [d, total(n, kind)])), night.day)
+  }), el("table", { class: "stages" }, el("tbody", {}, LANES.filter((kind) => reported(night, kind)).map((kind) => {
+    const u = usual(new Map([...data.nights].filter(([, n]) => reported(n, kind)).map(([d, n]) => [d, total(n, kind)])), night.day)
     return el("tr", {}, el("td", {}, dot(STAGES[kind][1], true), STAGES[kind][0]), el("td", {}, time(total(night, kind))), el("td", {}, u ? range(MEASURES.sleep, u) : ""))
   }))))
 }

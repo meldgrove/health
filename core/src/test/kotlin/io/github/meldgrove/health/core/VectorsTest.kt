@@ -115,7 +115,7 @@ class VectorsTest {
             })
             put("nightly", file["nightly"]!!.jsonObject.let { given ->
                 fun values(name: String) = given[name]!!.jsonArray.map { it.jsonArray }.map { DayValue(LocalDate.ofEpochDay(it[0].jsonPrimitive.long), it[2].jsonPrimitive.content, it[1].jsonPrimitive.content.toDouble()) to (it.getOrNull(3)?.jsonPrimitive?.int ?: 0) }
-                JsonObject(given + ("expected" to dayValues(nightly(values("asleep"), values("whole").map { it.first }))))
+                JsonObject(given + ("expected" to dayValues(nightly(values("asleep").map { it.first }, values("night"), values("whole").map { it.first }))))
             })
             put("timePerDay", file["timePerDay"]!!.jsonObject.let { given ->
                 val all = given["sessions"]!!.jsonArray.map { it.jsonObject }.map { it.text("source") to Session(SessionType.MINDFULNESS, it.number("start"), it.number("end"), it.number("offset").toInt()) }
