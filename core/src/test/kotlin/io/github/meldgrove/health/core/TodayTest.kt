@@ -172,8 +172,13 @@ class TodayTest {
     @Test
     fun `the usual day is that of one source`() {
         val values = (1L..7).flatMap { listOf(SlotValue(today.minusDays(it), GADGETBRIDGE, 1, 60.0), SlotValue(today.minusDays(it), "other", 1, 90.0), SlotValue(today.minusDays(it), "other", 2, 90.0)) }
-        assertEquals(listOf(null, Usual(60.0, 60.0, 60.0, 60.0), null), usualByTime(values, 3, today, GADGETBRIDGE))
-        assertEquals("another device since today", listOf(null, null, null), usualByTime(values, 3, today, "new"))
+        fun usual(now: String?, all: List<SlotValue> = values) = usualByTime(all, 3, today, compareBy(::rank), now)
+        val none = listOf(null, null, null)
+        assertEquals(listOf(null, Usual(60.0, 60.0, 60.0, 60.0), null), usual(GADGETBRIDGE))
+        assertEquals("another device since today", none, usual("new"))
+        assertEquals("one that did not count on the days before", none, usual("other"))
+        assertEquals("nothing yet today", usual(GADGETBRIDGE), usual(null))
+        assertEquals("nothing yet today, another device since yesterday", none, usual(null, values.filter { it.day < today.minusDays(1) } + SlotValue(today.minusDays(1), "new", 1, 90.0)))
     }
 
     @Test

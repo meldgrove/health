@@ -141,8 +141,13 @@ private val Sample.clock get() = Math.floorMod(start + offset * 1000L, 24 * HOUR
 /** When the day of a reading ends. */
 internal val Sample.midnight get() = start + 24 * HOUR - clock
 
-/** What is usual at each time of the day for one [source]. */
-fun usualByTime(values: List<SlotValue>, slots: Int, today: LocalDate, source: String?): List<Usual?> {
-    val picked = values.filter { it.source == source }.groupBy { it.slot }
-    return List(slots) { slot -> Usual.of(picked[slot].orEmpty().associate { it.day to it.value }, today) }
+/**
+ * What is usual at each time of the day, with one source per day, and only from days of the same source as today.
+ * [now]: that one. Null if today has none yet: then the source of the newest day.
+ */
+fun usualByTime(values: List<SlotValue>, slots: Int, today: LocalDate, by: Comparator<String>, now: String?): List<Usual?> {
+    val picked = values.groupBy { it.day }.values.flatMap { sameDay -> sameDay.fromBest(by) { it.source } }
+    val source = now ?: picked.maxByOrNull { it.day }?.source
+    val same = picked.filter { it.source == source }.groupBy { it.slot }
+    return List(slots) { slot -> Usual.of(same[slot].orEmpty().associate { it.day to it.value }, today) }
 }
