@@ -159,7 +159,7 @@ class TodayTest {
         val midnight = today.toEpochDay() * 24 * HOUR
         fun night(source: String, day: Long, vararg stages: Pair<StageKind, LongRange>): Pair<LocalDate, Night> {
             val list = stages.map { (kind, minutes) -> Stage(kind, midnight - day * 24 * HOUR + minutes.first * MINUTE, midnight - day * 24 * HOUR + minutes.last * MINUTE) }
-            return today.minusDays(day) to Night(source, list.first().start, list.last().end, 0, list, listOf(Session(SessionType.SLEEP, list.first().start, list.last().end, 0, stages = list)))
+            return today.minusDays(day) to Night(source, listOf(Session(SessionType.SLEEP, list.first().start, list.last().end, 0, stages = list)))
         }
         val values = nightValues(
             mapOf(

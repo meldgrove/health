@@ -48,6 +48,7 @@ A **package** holds many sheets as JSON:
 
 - A row is start, end, offset from UTC in seconds, then the value; for sleep,
   activities and mindfulness the title and the stages (seconds since the start).
+  A night has the offset at its end, and then that at its start if the time zone changed.
 - `order` says for each type which source counts first, so the dashboard shows the same.
   When only this, `highestHeartRate` or `profile` has changed, a package without sheets is sent.
 - `number` always grows. The server ignores a sheet with a lower number than the one

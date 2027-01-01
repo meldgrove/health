@@ -55,7 +55,8 @@ class Zepp(private val file: ByteArray, private val zone: ZoneId) {
     private fun export(zip: Zip): Sequence<Record> {
         if (TABLES.none { it in zip.names }) throw ZeppProblem(UNKNOWN)
         zip.check()
-        return minutes(zip, "HEARTRATE_AUTO", "heartRate", Metric.HEART_RATE, 0) + minutes(zip, "ACTIVITY_MINUTE", "steps", Metric.STEPS, MINUTE) + nights(zip) + weights(zip)
+        return (minutes(zip, "HEARTRATE_AUTO", "heartRate", Metric.HEART_RATE, 0) + minutes(zip, "ACTIVITY_MINUTE", "steps", Metric.STEPS, MINUTE) + nights(zip) + weights(zip))
+            .map { it.copy(version = zip.made) }
     }
 
     private fun midnight(date: LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -103,7 +104,10 @@ class Zepp(private val file: ByteArray, private val zone: ZoneId) {
                 StageKind.entries.find { it.code.code == code?.toInt() }
             }
             val fits = listOf(StageKind.DEEP, StageKind.LIGHT, StageKind.REM, StageKind.AWAKE).zip(row.drop(3)).all { (kind, sum) -> kinds.count { it == kind } == sum.toIntOrNull() }
-            yield(Record(ZEPP, "SLEEP ${row[1]}", sessions = listOf(Session(SessionType.SLEEP, start, end, offset(end), stages = if (fits) stages(kinds, start) else emptyList()))))
+            // Without the minutes only the night itself says how long somebody was awake.
+            val awake = (row.last().toIntOrNull() ?: 0) * MINUTE
+            val stages = if (fits) stages(kinds, start) else if (awake in 1..end - start) listOf(Stage(if (awake == end - start) StageKind.AWAKE else StageKind.AWAKE_SOMETIME, start, start + awake)) else emptyList()
+            yield(Record(ZEPP, "SLEEP ${row[1]}", sessions = listOf(Session(SessionType.SLEEP, start, end, offset(end), stages = stages, startOffset = offset(start)))))
         }
     }
 
@@ -137,7 +141,7 @@ class Zepp(private val file: ByteArray, private val zone: ZoneId) {
             val samples = listOf(Metric.HRV to "sleepHRV", Metric.RESTING_HEART_RATE to "sleepRHR").mapNotNull { (metric, name) ->
                 value.number(name)?.takeIf { it > 0 }?.let { Sample(metric, midnight, midnight, offset, it) }
             }
-            samples.takeIf { it.isNotEmpty() }?.let { Record(ZEPP, "readiness $midnight", it) }
+            samples.takeIf { it.isNotEmpty() }?.let { Record(ZEPP, "readiness $midnight", it, version = value.number("timestampUpdate")?.toLong() ?: 0) }
         }
     }
 
@@ -161,6 +165,10 @@ class Zepp(private val file: ByteArray, private val zone: ZoneId) {
         private val bytes = ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN)
         private fun short(at: Int) = bytes.getShort(at).toInt() and 0xffff
 
+        /** When its newest file was made: a number that only grows. */
+        var made = 0L
+            private set
+
         private val entries: Map<String, Entry> = buildMap {
             val end = (file.size - 22 downTo 0).firstOrNull { bytes.getInt(it) == 0x06054b50 } ?: throw ZeppProblem(DAMAGED)
             var at = bytes.getInt(end + 16)
@@ -173,6 +181,7 @@ class Zepp(private val file: ByteArray, private val zone: ZoneId) {
                     var field = extra
                     while (field < extra + short(at + 30) && short(field) != 0x9901) field += 4 + short(field + 2)
                     if (short(at + 10) != 99 || field >= extra + short(at + 30) || short(field + 9) != 8) throw ZeppProblem(UNKNOWN)
+                    made = maxOf(made, short(at + 14) * 0x10000L + short(at + 12))
                     put(name.substringBefore('/'), Entry(header + 30 + short(header + 26) + short(header + 28), bytes.getInt(at + 20), file[field + 8].toInt()))
                 }
                 at = extra + short(at + 30) + short(at + 32)

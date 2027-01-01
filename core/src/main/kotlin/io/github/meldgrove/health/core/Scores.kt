@@ -92,32 +92,24 @@ data class SleepParts(
 
         /** For each night. [base] is what the person needs in a night when they have not slept too little before. */
         fun of(nights: Map<LocalDate, Night>, base: Long): Map<LocalDate, SleepParts> {
-            val telling = nights.values.filter { night -> night.stages.any { it.kind == StageKind.AWAKE } }.mapTo(mutableSetOf()) { it.source }
-            fun Night.clock(time: Long) = (time + offset * 1000L - day.toEpochDay() * 24 * HOUR).toDouble()
+            val telling = nights.values.filter { it.total(StageKind.AWAKE) > 0 }.mapTo(mutableSetOf()) { it.source }
             return nights.mapValues { (day, night) ->
                 val sleep = night.sleep
                 val week = (1L..7).mapNotNull { nights[day.minusDays(it)] }
                 val short = if (week.size < 4) 0 else week.map { base - it.asleep }.average().toLong().coerceIn(0, LONGEST_CATCH_UP)
                 val before = (1L..14).mapNotNull { nights[day.minusDays(it)] }.filter { it.sleep.isNotEmpty() }
-                val hours = if (before.size < Usual.ENOUGH) null else median(before.map { it.clock(it.sleep.first().first) })!! to median(before.map { it.clock(it.sleep.last().second) })!!
+                val hours = if (before.size < Usual.ENOUGH) null else median(before.map { it.clock(it.fellAsleep).toDouble() })!! to median(before.map { it.clock(it.wokeUp).toDouble() })!!
                 val inHours = hours?.takeIf { (from, to) -> to > from }?.let { (from, to) ->
-                    sleep.sumOf { (start, end) -> (minOf(night.clock(end), to) - maxOf(night.clock(start), from)).coerceAtLeast(0.0) } / (to - from)
+                    night.clockAsleep.sumOf { (start, end) -> (minOf(end.toDouble(), to) - maxOf(start.toDouble(), from)).coerceAtLeast(0.0) } / (to - from)
                 }
-                val whole = if (sleep.isEmpty()) 0 else sleep.maxOf { it.second } - sleep.minOf { it.first }
-                val undisturbed = if (whole <= 0 || night.source !in telling && night.sessions.size == 1) null else sleep.sumOf { (start, end) -> end - start }.toDouble() / whole
+                val whole = night.wokeUp - night.fellAsleep
+                // A source that tells when somebody was awake may not have done so in this night.
+                val undisturbed = if (whole <= 0 || !night.told || night.source !in telling && night.asleep == whole) null else night.asleep.toDouble() / whole
                 SleepParts(night.asleep, base + short, short, hours.takeIf { inHours != null }, inHours, undisturbed)
             }
         }
     }
 }
-
-/** The stretches asleep: all but the time awake, like [Night.asleep]. */
-private val Night.sleep: List<Pair<Long, Long>>
-    get() = sessions.flatMap { session ->
-        var from = session.start
-        val parts = stages.filter { it.kind == StageKind.AWAKE && it.end > session.start && it.start < session.end }.map { awake -> (from to awake.start).also { from = maxOf(from, awake.end) } }
-        (parts + (from to session.end)).filter { (start, end) -> end > start }
-    }
 
 /**
  * How much the heart had to do: each minute counts more, the closer the heart rate is to the

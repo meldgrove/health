@@ -3,6 +3,7 @@ package io.github.meldgrove.health.core
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.zip.Deflater
@@ -58,18 +59,26 @@ class ZeppTest {
                 "2026-10-26,1,0,0,2026-10-25 22:59:00+0000,2026-10-25 23:00:00+0000,0,\n" + // the evening after the change
                 "2026-10-27,0,0,0,2026-10-26 22:00:00+0000,2026-10-27 04:00:00+0000,0,\n" +
                 "2026-10-28,0,0,0,2026-10-27 04:00:00+0000,2026-10-27 04:00:00+0000,0,\n" +
-                "2026-10-29,5,0,0,2026-10-28 22:00:00+0000,2026-10-28 22:05:00+0000,0,\n",
+                "2026-10-29,5,0,0,2026-10-28 22:00:00+0000,2026-10-28 22:05:00+0000,0,\n" +
+                "2026-10-25,360,0,20,2026-10-24 21:58:00+0000,2026-10-25 04:18:00+0000,0,\n" +
+                "2026-10-30,0,0,60,2026-10-29 22:00:00+0000,2026-10-29 23:00:00+0000,0,\n",
             "SLEEP_MINUTE" to "date,time,stage,hr,respiratory_rate\n" + minutes("2026-10-26", "23:59" to "DEEP") + minutes("2026-10-29", "23:00" to "DEEP"),
         )).flatMap { it.sessions }
-        assertEquals("a night without stages is a night, one without a length is none", 3, others.size)
+        assertEquals("a night without stages is a night, one without a length is none", 5, others.size)
         assertEquals(listOf(StageKind.DEEP), others[0].stages.map { it.kind })
         assertEquals(emptyList<Stage>(), others[1].stages)
         assertEquals("stages that do not add up to what the night says are left out", emptyList<Stage>(), others[2].stages)
+        assertEquals("only how long somebody was awake", listOf(20 * MINUTE), others[3].stages.filter { it.kind == StageKind.AWAKE_SOMETIME }.map { it.length })
+        assertEquals(StageKind.AWAKE, others[4].stages.single().kind)
+        assertEquals("nobody slept", emptyMap<LocalDate, Night>(), Night.of(listOf(ZEPP to others[4])))
+        assertEquals("the clocks were changed during the night", 7200 to 3600, others[3].startOffset to others[3].offset)
     }
 
     @Test
     fun `weights, and the newest HRV and resting heart rate of each day`() {
         val weights = read(export("BODY" to "time,weight,height,bmi,fatRate\n2026-07-01 05:00:00+0000,80.5,180.0,24.8,null\n2026-07-02 05:00:00+0000,0.0,180.0,0.0,null\n")).samples(Metric.WEIGHT)
+        fun version(date: Int, time: Int) = read(export("BODY" to "time,weight\n2026-07-01 05:00:00+0000,80.5\n", made = (date shl 16) + time)).single().version
+        assertTrue("a later export counts as newer", version(0x5d21, 9) > version(0x5d20, 0xbf7d))
         assertEquals(listOf(local("2026-07-01T07:00") to 80.5), weights.map { it.start to it.value })
 
         fun day(time: Long, update: Int, hrv: Int, resting: Int) = """{"timestamp":1,"value":{"timestamp":$time,"timestampUpdate":$update,"sleepHRV":$hrv,"sleepRHR":$resting,"timezoneId":"Europe/Berlin"}}"""
@@ -77,6 +86,7 @@ class ZeppTest {
         val two = local("2026-07-02T00:00")
         val daily = read("""{"streams":{"hrv_sdnn/real_data":{"items":[]},"readiness/watch_score":{"items":[${day(one, 2, 45, 52)},${day(one, 1, 40, 50)},${day(two, 1, 0, 53)}]}}}""".toByteArray(), "")
         assertEquals(listOf(one to 45.0), daily.samples(Metric.HRV).map { it.start to it.value })
+        assertEquals(listOf(2L, 1L), daily.map { it.version })
         assertEquals(listOf(one to 52.0, two to 53.0), daily.samples(Metric.RESTING_HEART_RATE).map { it.start to it.value })
         assertTrue("SDNN is never mixed in", daily.samples(Metric.HRV_SDNN).isEmpty())
     }
@@ -100,7 +110,7 @@ class ZeppTest {
     }
 
     /** A ZIP as Zepp makes it: WinZip AES with 256 bits, a folder and a file per table, and the sizes only at the end. */
-    private fun export(vararg tables: Pair<String, String>): ByteArray {
+    private fun export(vararg tables: Pair<String, String>, made: Int = 0): ByteArray {
         val out = ByteArrayOutputStream()
         val list = ByteArrayOutputStream()
         fun bytes(size: Int, fill: ByteBuffer.() -> Unit) = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).apply(fill).array()
@@ -116,7 +126,7 @@ class ZeppTest {
             val content = salt + keys.copyOfRange(64, 66) + sealed + mac
             val at = out.size()
             out.write(bytes(30) { putInt(0x04034b50); putShort(20); putShort(9); putShort(99); putShort(26, name.size.toShort()); putShort(28, 11) } + name + extra + content)
-            list.write(bytes(46) { putInt(0x02014b50); putShort(8, 9); putShort(10, 99); putInt(20, content.size); putShort(28, name.size.toShort()); putShort(30, 11); putInt(42, at) } + name + extra)
+            list.write(bytes(46) { putInt(0x02014b50); putShort(8, 9); putShort(10, 99); putInt(12, made); putInt(20, content.size); putShort(28, name.size.toShort()); putShort(30, 11); putInt(42, at) } + name + extra)
         }
         val at = out.size()
         out.write(list.toByteArray() + bytes(22) { putInt(0x06054b50); putShort(8, tables.size.toShort()); putShort(10, tables.size.toShort()); putInt(12, list.size()); putInt(16, at) })

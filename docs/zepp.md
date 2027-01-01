@@ -7,7 +7,8 @@ time was checked against a real account with a strap that Gadgetbridge had read 
 
 Everything gets the source `zepp-export`. It counts last, because it only fills in what the
 other sources do not have, and its last day ends when it was made. Importing a file again
-changes nothing; a newer export adds what is new.
+changes nothing; a newer export adds what is new, and an older one replaces nothing of a newer
+one: the ZIP says when its files were made.
 
 ## The export
 

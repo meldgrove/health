@@ -156,14 +156,18 @@
   lay awake. As 0 minutes it would pull down averages and the sleep score.
 - **A night belongs to the day it ends.** Sessions less than 90 minutes apart are
   one night, because some devices end a session when somebody gets up. The longest
-  one per day counts; time awake does not.
+  one per day counts; time awake does not. Time that two sessions share counts once.
+- **A night has two time zones if the clocks changed or somebody travelled.** Falling asleep
+  and waking are on the clock of their own moment.
 - **RMSSD and SDNN are two metrics.** Both are called HRV and counted in
   milliseconds, but their numbers can't be compared. Each has its own type in the
   database, its own usual range and its own trend.
-- **Breathing rate, blood oxygen and skin temperature count only during the
-  night.** Some devices measure all day, and movement and warm rooms change the
-  values.
-- **The average heart rate of a day is over time.** Devices measure every second during a workout, but only every one to ten minutes otherwise.
+- **Breathing rate, blood oxygen, skin temperature and HRV count only while asleep.** Some
+  devices measure all day, and movement and warm rooms change the values. A source that
+  has fewer than four readings in every night sums it up instead, and may write that at any
+  time: its value counts as it is.
+- **The average heart rate of a day is over time.** Devices measure every second during a workout,
+  but only every one to ten minutes otherwise.
   Averaged per reading, an hour of sport would outweigh the day. Days measured for less than two
   thirds are left out.
 - **Averages of a workout are over time too,** not over its readings.

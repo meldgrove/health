@@ -116,7 +116,7 @@ class Palette(
     }
 
     fun of(stage: StageKind) = when (stage) {
-        StageKind.AWAKE -> awake
+        StageKind.AWAKE, StageKind.AWAKE_SOMETIME -> awake
         StageKind.REM -> rem
         StageKind.LIGHT -> light
         StageKind.DEEP -> deep

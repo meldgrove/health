@@ -95,7 +95,7 @@ fun SleepScreen(data: Snapshot, app: HealthApp, sourceName: (String) -> String, 
     Row(Modifier.fillMaxWidth(), Arrangement.Center) { PinButton(Measure.SLEEP, app.tiles, app::arrange) }
     if (night != null) {
         Note("From ${sourceName(night.source)}.")
-        DeleteButton("this night", "Night to ${day.format(LONG_DAY)}, ${clock(night.start, night.offset)} to ${clock(night.end, night.offset)}. The heart rate stays.", Modifier.padding(horizontal = 4.dp)) {
+        DeleteButton("this night", "Night to ${day.format(LONG_DAY)}, ${clock(night.start, night.offsetAt(night.start))} to ${clock(night.end, night.offset)}. The heart rate stays.", Modifier.padding(horizontal = 4.dp)) {
             app.delete { delete(night.source, night.sessions) }
         }
     }
@@ -108,7 +108,7 @@ private fun NightCard(night: Night, check: DayCheck) = Card {
         Label(Measure.SLEEP.word(it), 15, weight = FontWeight.SemiBold, color = palette.of(Measure.SLEEP, it))
         Soft("Usually ${Measure.SLEEP.range(check.usual(Measure.SLEEP)!!)}")
     }
-    val whole = "${clock(night.start, night.offset)} to ${clock(night.end, night.offset)}"
+    val whole = "${clock(night.start, night.offsetAt(night.start))} to ${clock(night.end, night.offset)}"
     if (!night.staged) {
         Soft("$whole, without sleep stages", Modifier.padding(top = 12.dp))
         return@Card
@@ -118,7 +118,7 @@ private fun NightCard(night: Night, check: DayCheck) = Card {
     Reading(
         touch.value?.let { at ->
             val time = night.start + (at.x * length).toLong()
-            "${clock(time, night.offset)} · ${night.stages.find { time >= it.start && time < it.end }?.kind?.title ?: "no value"}"
+            "${clock(time, night.offsetAt(time))} · ${night.stages.find { time >= it.start && time < it.end }?.kind?.title ?: "no value"}"
         }, whole, Modifier.padding(top = 14.dp),
     )
     val lane = 30.dp
@@ -214,7 +214,7 @@ private fun hours(night: Night, wide: Float): List<Pair<Float, String>> {
     val shift = night.offset * 1000L
     val between = generateSequence((night.start + shift + step - 1) / step * step - shift) { it + step }.takeWhile { it < night.end }
         .filter { it - night.start > length / 6 && night.end - it > length / 6 }
-    return (listOf(night.start) + between + night.end).map { (it - night.start).toFloat() / length * wide to clock(it, night.offset) }
+    return (listOf(night.start) + between + night.end).map { (it - night.start).toFloat() / length * wide to clock(it, night.offsetAt(it)) }
 }
 
 @Composable
@@ -228,20 +228,21 @@ private fun PulseCard(night: Night, store: Store, order: Order) {
             return@Card
         }
         val runs = remember(all) { runs(all) }
-        val low = all.minBy { it.value }
+        val low = remember(night, all) { night.lowest(all) }
+        val lowest = low?.let { "lowest ${number(it.value)} bpm at ${clock(it.start, night.offsetAt(it.start))}" } ?: "no value while asleep"
         val touch = rememberTouch(all)
         val length = night.end - night.start
         fun x(time: Long) = (time - night.start).toFloat() / length
         Reading(
             touch.value?.let { at ->
                 val time = night.start + (at.x * length).toLong()
-                "${clock(time, night.offset)} · ${closest(runs, time)?.let { number(it.value) + " bpm" } ?: "no value"}"
-            }, "Lowest ${number(low.value)} bpm at ${clock(low.start, night.offset)}",
+                "${clock(time, night.offsetAt(time))} · ${closest(runs, time)?.let { number(it.value) + " bpm" } ?: "no value"}"
+            }, lowest.replaceFirstChar { it.uppercase() },
         )
-        Chart("Heart rate during the night, lowest ${number(low.value)} bpm at ${clock(low.start, night.offset)}", 80.dp, touch) {
-            val scale = Scale(low.value - 1, all.maxOf { it.value } + 1, plot, 4.dp.toPx())
+        Chart("Heart rate during the night, $lowest", 80.dp, touch) {
+            val scale = Scale(all.minOf { it.value } - 1, all.maxOf { it.value } + 1, plot, 4.dp.toPx())
             for (run in runs) line(run.map { Offset(x(it.start) * wide, scale.y(it.value)) }, colors.heart)
-            end(Offset(x(low.start) * wide, scale.y(low.value)), colors.heart)
+            low?.let { end(Offset(x(it.start) * wide, scale.y(it.value)), colors.heart) }
             axis(hours(night, wide))
         }
     }

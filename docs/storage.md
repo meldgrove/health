@@ -15,14 +15,14 @@ A SQLite database in the app's private storage. The code is
   then they stay away even if the source still has them.
 - A missing value has no row. A zero that means "not measured" is not stored.
 - Times are UTC in milliseconds, with the offset of that moment, so a value stays
-  on its day after a trip.
+  on its day after a trip. A night also has the offset at its start if that was another one.
 
 ## Tables
 
 | Table | One row is |
 | --- | --- |
 | `source` | an app that wrote data, or one of its devices; for openScale also whose measurements these are |
-| `record` | a record with the id its app gave it, and its state: there, deleted by its source, or deleted in this app |
+| `record` | a record with the id its app gave it, its state: there, deleted by its source, or deleted in this app, and its version, if the source counts them |
 | `sample` | one number at one time, or for a stretch of time. The types and their units are in [`Data.kt`](../core/src/main/kotlin/io/github/meldgrove/health/core/Data.kt) |
 | `session` | something with a beginning and an end: sleep with its stages, an activity, or mindfulness |
 | `progress` | where reading goes on for one type, and what went wrong last time; also that the activities were read again after more kinds were added |

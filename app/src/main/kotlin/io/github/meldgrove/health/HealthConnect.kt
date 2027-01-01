@@ -231,6 +231,7 @@ class HealthConnect(private val context: Context, private val store: Store) {
                 is SleepSessionRecord -> Session(
                     SessionType.SLEEP, record.startTime.toEpochMilli(), record.endTime.toEpochMilli(), record.endZoneOffset.totalSeconds,
                     stages = record.stages.mapNotNull { stage -> kind(stage.type)?.let { Stage(it, stage.startTime.toEpochMilli(), stage.endTime.toEpochMilli()) } },
+                    startOffset = record.startZoneOffset.totalSeconds,
                 )
                 is ExerciseSessionRecord -> Session(
                     SessionType.ACTIVITY, record.startTime.toEpochMilli(), record.endTime.toEpochMilli(), record.startZoneOffset.totalSeconds,

@@ -323,6 +323,63 @@ class StoreTest {
     }
 
     @Test
+    fun `an older file does not undo what a newer one brought`() {
+        fun day(version: Long, value: Double) = Record(ZEPP, "readiness 0", listOf(one(Metric.HRV, 0, value)), version = version)
+        for ((version, value) in listOf(1L to 40.0, 3L to 50.0, 2L to 45.0)) store.put(listOf(day(version, value)))
+        assertEquals(listOf(50.0), store.days(Metric.HRV, 0).map { it.value })
+        store.put(listOf(day(3, 51.0)))
+        assertEquals("the same one again counts", listOf(51.0), store.days(Metric.HRV, 0).map { it.value })
+    }
+
+    @Test
+    fun `a night with two time zones keeps both, also through the copy`() {
+        val night = Session(SessionType.SLEEP, 0, 8 * HOUR, 3600, startOffset = 7200)
+        val plain = Session(SessionType.SLEEP, 24 * HOUR, 32 * HOUR, 3600)
+        store.put(listOf(Record(ZEPP, "a", sessions = listOf(night)), Record(ZEPP, "b", sessions = listOf(plain))))
+        val sheets = store.waiting(1_000_000).map { it.sheet }
+        assertEquals("only where they differ", listOf("\"\",\"\"]]}", "\"\",\"\",7200]]}"), sheets.map { it.json().substringAfterLast("3600,") })
+        Store(ApplicationProvider.getApplicationContext(), null).use { other ->
+            other.restore(sheets)
+            assertEquals(listOf(plain, night), other.sessions(SessionType.SLEEP, 0).map { it.second })
+        }
+    }
+
+    @Test
+    fun `an update finds the nights in which the clocks were changed`() {
+        val zone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/Berlin"))
+        try {
+            val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+            val change = java.time.Instant.parse("2026-10-25T01:00:00Z").toEpochMilli()
+            context.openOrCreateDatabase("clock.db", 0, null).use { old ->
+                for (it in VERSION_1.split(";")) old.execSQL(it)
+                for ((id, start, offset) in listOf(Triple(11, change - 3 * HOUR, 3600), Triple(12, change + 21 * HOUR, 3600), Triple(13, change - 2 * HOUR, 32_400))) {
+                    old.execSQL("INSERT INTO record VALUES ($id, 'n$id', 2)")
+                    old.execSQL("INSERT INTO session VALUES ($id, ${SessionType.SLEEP.id}, 2, $start, ${start + 7 * HOUR}, $offset, '', '')")
+                }
+                old.version = 1
+            }
+            Store(context, "clock.db").use { store ->
+                assertEquals("not where somebody was elsewhere", listOf(7200, 32_400, 3600), store.sessions(SessionType.SLEEP, 0).map { it.second }.sortedBy { it.start }.map { it.startOffset })
+                assertEquals(1, store.waiting(1_000_000).size)
+            }
+        } finally {
+            java.util.TimeZone.setDefault(zone)
+        }
+    }
+
+    @Test
+    fun `HRV measured all day counts only while asleep, and one value for a night always`() {
+        val night = Night.of(listOf("a" to Session(SessionType.SLEEP, 23 * HOUR, 31 * HOUR, 0, stages = listOf(Stage(StageKind.AWAKE, 25 * HOUR, 26 * HOUR))))).values
+        fun hrv(source: String, vararg at: Pair<Double, Double>) = Record(source, "hrv", at.map { (hour, value) -> one(Metric.HRV, (hour * HOUR).toLong(), value) })
+        store.put(listOf(hrv("often", 20.0 to 20.0, 24.0 to 50.0, 25.0 to 20.0, 25.5 to 20.0, 27.0 to 60.0, 28.0 to 50.0, 29.0 to 60.0, 35.0 to 20.0), hrv("once", 24.0 - 1.5 to 44.0)))
+        assertEquals(mapOf("often" to 55.0, "once" to 44.0), store.asleep(Metric.HRV, night).associate { it.source to it.value })
+        val two = Night.of(listOf("a" to Session(SessionType.SLEEP, 23 * HOUR, 26 * HOUR, 0), "a" to Session(SessionType.SLEEP, 27 * HOUR, 31 * HOUR, 0))).values
+        store.put(listOf(hrv("gap", 20.0 to 20.0, 24.0 to 50.0, 26.5 to 20.0, 28.0 to 50.0, 29.0 to 56.0)))
+        assertEquals("a reading between two sessions shows how often it measures", 52.0, store.asleep(Metric.HRV, two).single { it.source == "gap" }.value, 0.0)
+    }
+
+    @Test
     fun `a corrected time leaves no old value behind`() {
         store.put(listOf(Record("scale", "7", listOf(one(Metric.WEIGHT, HOUR, 75.0)))))
         store.put(listOf(Record("scale", "7", listOf(one(Metric.WEIGHT, 2 * HOUR, 75.0)))))

@@ -37,7 +37,7 @@ test("opens what the phone sealed, and nothing else", () => {
 })
 
 test("counts like the app", () => {
-  const { nights, usual, trends, zones, sources, orders, heartRateSources, workouts, meant, againstUsual, timePerDay, pressure, sports, details, shapes } = vectors("numbers.json")
+  const { nights, usual, trends, zones, sources, orders, heartRateSources, workouts, meant, againstUsual, nightly, timePerDay, pressure, sports, details, shapes } = vectors("numbers.json")
   assert.deepEqual([...sources.given].sort(Numbers.inOrder()), sources.sorted)
   for (const { list, given, sorted } of orders) assert.deepEqual([...given].sort(Numbers.inOrder(list)), sorted)
   for (const { recorder, times, others, expected } of heartRateSources) {
@@ -50,8 +50,11 @@ test("counts like the app", () => {
   }
   const found = Numbers.nights(nights.sessions.map((s) => ({ ...s, stages: Numbers.decodeStages(s.stages, s.start) })))
   assert.deepEqual([...found.values()].map((n) => ({
-    day: n.day, source: n.source, start: n.start, end: n.end, asleep: n.asleep, deep: Numbers.total(n, "D"), awake: Numbers.total(n, "A")
+    day: n.day, source: n.source, start: n.start, end: n.end, asleep: n.asleep, deep: Numbers.total(n, "D"), awake: Numbers.total(n, "A"),
+    sleep: n.sleep, offsets: [n.start, n.end].map((t) => Numbers.offsetAt(n, t))
   })).sort((a, b) => a.day - b.day), nights.expected)
+  const other = Numbers.nights(nights.sessions.map((s) => ({ ...s, stages: Numbers.decodeStages(s.stages, s.start) })).reverse())
+  assert.deepEqual([...other.values()].map((n) => [n.day, n.sleep]).sort((a, b) => a[0] - b[0]), nights.expected.map((n) => [n.day, n.sleep]))
   const values = new Map(usual.values)
   assert.deepEqual(Numbers.usual(values, usual.today), usual.expected)
   assert.equal(Numbers.usual(new Map([...values].slice(-6)), usual.today), null)
@@ -62,6 +65,7 @@ test("counts like the app", () => {
   }
   const rounded = (v) => Number(v.toFixed(6)), sorted = (all) => all.map(([day, value, source]) => [day, rounded(value), source]).sort((a, b) => a[0] - b[0] || (a[2] < b[2] ? -1 : 1))
   assert.deepEqual(sorted(Numbers.againstUsual(againstUsual.values)), againstUsual.expected)
+  assert.deepEqual(sorted(Numbers.nightly(nightly.asleep, nightly.night, nightly.whole)), nightly.expected)
   assert.deepEqual(sorted(Numbers.timePerDay(timePerDay.sessions)), timePerDay.expected)
   assert.deepEqual(Numbers.pickPressure(pressure.readings).map((r) => r.time), pressure.expected)
   for (const { profile, values, expected } of shapes) {
@@ -177,6 +181,22 @@ test("HRV after 18:00 belongs to the next day, on the clock of the phone", () =>
   const H = 3_600_000
   send(store, 1, { type: "hrv", source: "a", day: 0, rows: [[16 * H, 16 * H, 0, 30], [17 * H, 17 * H, 3600, 40], [23 * H, 23 * H, 3600, 60]] })
   assert.deepEqual(store.days("hrv"), [[0, 30, "a"], [1, 50, "a"]])
+})
+
+test("HRV measured all day counts only while asleep", () => {
+  const store = newStore(), H = 3_600_000
+  const hrv = (source, ...rows) => ({ type: "hrv", source, day: 0, rows: rows.map(([hour, value]) => [hour * H, hour * H, 0, value]) })
+  send(store, 1, { type: "sleep", source: "a", day: 0, rows: [[0, 8 * H, 0, "", "L0-7200,A7200-10800,L10800-28800"]] },
+    hrv("a", [1, 50], [2, 20], [2.5, 20], [4, 60], [5, 50], [6, 60], [12, 20]), hrv("b", [12, 44]))
+  assert.deepEqual(store.asleep("hrv", [...store.nights().values()]), [[0, 55, "a"]])
+})
+
+test("a night with two time zones keeps both, also for a phone", () => {
+  const store = newStore(), H = 3_600_000, rows = [[0, 8 * H, 3600, "", "", 7200], [12 * H, 13 * H, 3600, "", ""]]
+  send(store, 1, { type: "sleep", source: "a", day: 0, rows })
+  assert.deepEqual(store.sessions("sleep").map((s) => [s.startOffset, s.offset]), [[7200, 3600], [3600, 3600]])
+  assert.deepEqual(JSON.parse(store.restore()[0]).sheets[0].rows, rows)
+  assert.throws(() => send(store, 2, { type: "sleep", source: "a", day: 0, rows: [[0, H, 0, "", "", "x"]] }))
 })
 
 test("breathing counts during sleep only, and blood pressure only as a pair", () => {
