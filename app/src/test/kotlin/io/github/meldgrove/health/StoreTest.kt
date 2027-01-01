@@ -71,7 +71,7 @@ class StoreTest {
     @Test
     fun `the usual day is averaged per part of a day`() {
         val offset = 3600
-        store.put(listOf(Record(GADGETBRIDGE, "a", listOf(0 to 50.0, 19 to 60.0, 20 to 90.0).map { (m, v) -> Sample(Metric.HEART_RATE, 24 * HOUR + m * MINUTE, 24 * HOUR + m * MINUTE, offset, v) })))
+        store.put(listOf(Record(GADGETBRIDGE, "a", (0 until 40).map { it to if (it < 10) 50.0 else if (it < 20) 60.0 else 90.0 }.map { (m, v) -> Sample(Metric.HEART_RATE, 24 * HOUR + m * MINUTE, 24 * HOUR + m * MINUTE, offset, v) })))
         val day = LocalDate.of(1970, 1, 2)
         assertEquals(listOf(SlotValue(day, GADGETBRIDGE, 3, 55.0), SlotValue(day, GADGETBRIDGE, 4, 90.0)), store.heartRateByTime(0, 20).sortedBy { it.slot })
     }

@@ -102,10 +102,13 @@ fun heartRateOfDay(day: LocalDate, readings: List<Sample>, today: LocalDate): Do
     return if (day != today && lengths.sum() * 3 < whole * 2) null else readings.indices.sumOf { readings[it].value * lengths[it] } / lengths.sum()
 }
 
-/** The average heart rate over time in each stretch of so many [minutes] of a [day], from the [readings] of one source. */
+/**
+ * The average heart rate over time in each stretch of so many [minutes] of a [day], from the [readings] of one source.
+ * One that was measured for less than two thirds is left out: nobody knows when the heart calms down after a workout.
+ */
 fun heartRateByTime(day: LocalDate, source: String, readings: List<Sample>, minutes: Int): List<SlotValue> {
     val size = minutes * MINUTE
-    val beats = DoubleArray((24 * HOUR / size).toInt())
+    val beats = DoubleArray(((24 * HOUR + size - 1) / size).toInt())
     val measured = LongArray(beats.size)
     lengths(readings, readings.last().midnight).forEachIndexed { i, length ->
         var time = readings[i].clock
@@ -118,7 +121,7 @@ fun heartRateByTime(day: LocalDate, source: String, readings: List<Sample>, minu
             time += part
         }
     }
-    return beats.indices.filter { measured[it] > 0 }.map { SlotValue(day, source, it, beats[it] / measured[it]) }
+    return beats.indices.filter { measured[it] * 3 >= size * 2 }.map { SlotValue(day, source, it, beats[it] / measured[it]) }
 }
 
 /** The time since midnight by the clock. */

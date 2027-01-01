@@ -211,8 +211,9 @@ class TodayTest {
         fun beats(from: Int, until: Int, every: Int, bpm: Double) = (from * 60 until until * 60 step every).map { Sample(Metric.HEART_RATE, start + it * 1000L, start + it * 1000L, 0, bpm) }
         for (every in listOf(1, 60)) assertEquals("every $every s", 105.0, heartRateOfDay(today, beats(0, 5, 60, 60.0) + beats(5, 10, every, 150.0), today)!!, .2)
         for (every in listOf(1, 5, 10)) {
-            val slots = heartRateByTime(today, "band", beats(0, 30, every * 60, 60.0) + beats(30, 40, 1, 150.0) + beats(40, 60, every * 60, 60.0), 20)
-            assertEquals("every $every minutes", listOf(60.0, 105.0, 60.0), slots.map { it.value })
+            fun workout(from: Int) = heartRateByTime(today, "band", beats(0, from, every * 60, 60.0) + beats(from, from + 10, 1, 150.0) + beats(from + 10, 80, every * 60, 60.0), 20).associate { it.slot to it.value }
+            assertEquals("every $every minutes", listOf(60.0, 105.0, 60.0), listOf(0, 1, 3).map(workout(30)::get))
+            assertEquals("every $every minutes, and nobody knows how long the last reading of a workout holds", every < 10, 1 in workout(20))
         }
     }
 }
