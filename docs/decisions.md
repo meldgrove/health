@@ -113,8 +113,8 @@
 - **Connections name no cause.** They put two groups of days next to each other,
   from 5 days in each group on. What is late or short is the person's own middle of
   the last 90 days, because a fixed time would fit few people.
-- **Journal and nights: rather miss something than show what is not there.** 30 questions and six
-  values make 180 comparisons, and one in twenty would look like something by chance. So a
+- **Journal and nights: rather miss something than show what is not there.** 29 questions and six
+  values make 174 comparisons, and one in twenty would look like something by chance. So a
   difference shows only with 10 nights on each side, if it is clear for all comparisons together
   (exact rank sum test, Holm, 5 percent), and if the older and the newer half of these nights
   agree. It looks at 180 days.

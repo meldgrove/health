@@ -52,11 +52,13 @@ enum class Metric(val id: Int, val title: String) {
     ALCOHOL(32, "Alcohol"),
     CAFFEINE(33, "Caffeine"),
     LAST_CAFFEINE(34, "Last caffeine"),
+
+    /** No longer asked, because [MEAL_TO_SLEEP] says the same. Kept for the answers there are. */
     LAST_MEAL(35, "Last meal of the day"),
-    MEAL_TO_SLEEP(36, "Last meal before sleep"),
+    MEAL_TO_SLEEP(36, "Time from last meal to sleep"),
     INTERMITTENT_FASTING(37, "Intermittent fasting"),
     WATER_FASTING(38, "Water fasting"),
-    SCREEN_TO_SLEEP(39, "Last screen before sleep"),
+    SCREEN_TO_SLEEP(39, "Time from last screen to sleep"),
     READ_IN_BED(40, "Read in bed"),
     SHARED_BED(41, "Shared bed"),
     SLEPT_AWAY(42, "Slept away from home"),
