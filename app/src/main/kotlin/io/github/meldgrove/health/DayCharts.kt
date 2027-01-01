@@ -19,6 +19,7 @@ import io.github.meldgrove.health.core.closest
 import io.github.meldgrove.health.core.number
 import io.github.meldgrove.health.core.runs
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 /** What the clock shows, in whole minutes. Not the time since midnight: a day can have 23 or 25 hours. */
@@ -46,7 +47,7 @@ fun Snapshot.usually(measure: Measure): String =
 fun Snapshot.last(measure: Measure): String = when (measure) {
     Measure.BLOOD_PRESSURE -> bloodPressure.firstOrNull { it.day < today }?.let { it.text to it.day }
     else -> check.last(measure)?.let { (day, value) -> measure.text(value) to day }
-}?.let { (text, day) -> "$text on ${day.format(DAY_MONTH)}" } ?: if (measure == Measure.SKIN) "Shows after ${Usual.ENOUGH} nights" else "None so far"
+}?.let { (text, day) -> "$text on ${day.text(today)}" } ?: if (since != null) "None in the last 2 years" else if (measure == Measure.SKIN) "Shows after ${Usual.ENOUGH} nights" else "None so far"
 
 val BloodPressure.text get() = BloodPressure.text(upper, lower)
 
@@ -54,9 +55,9 @@ val BloodPressure.text get() = BloodPressure.text(upper, lower)
 val Snapshot.pressure get() = bloodPressure.firstOrNull()?.takeIf { it.day == today }
 
 /** Upper and lower blood pressure, each as the average of a day. */
-fun Snapshot.pressure(period: Period): Pair<Trend, Trend> =
+fun Snapshot.pressure(period: Period, end: LocalDate = today): Pair<Trend, Trend> =
     bloodPressure.associate { it.day to it.source }.let { sources ->
-        fun trend(part: (BloodPressure) -> Double) = Trend.of(BloodPressure.average(bloodPressure, part), period, today, sources = sources)
+        fun trend(part: (BloodPressure) -> Double) = Trend.of(BloodPressure.average(bloodPressure, part), period, today, sources = sources, end = end)
         trend { it.upper } to trend { it.lower }
     }
 

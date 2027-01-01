@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -46,6 +47,7 @@ import io.github.meldgrove.health.core.closest
 import io.github.meldgrove.health.core.listed
 import io.github.meldgrove.health.core.number
 import io.github.meldgrove.health.core.runs
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -54,48 +56,48 @@ private val LANES = listOf(StageKind.AWAKE, StageKind.REM, StageKind.LIGHT, Stag
 /** The times and stages of a night, and what was measured during it. */
 private val PARTS = Group.SLEEP.measures - Measure.SLEEP
 
-/** One night, or sleep over a longer time. */
+/** One night, or sleep over a longer time. Both end on the same [day]. */
 @Composable
-fun SleepScreen(data: Snapshot, app: HealthApp, sourceName: (String) -> String, onOpen: (Measure) -> Unit, onFinding: (Finding, Outcome) -> Unit, onInsights: () -> Unit, onBack: () -> Unit) = Screen {
+fun SleepScreen(data: Snapshot, app: HealthApp, day: LocalDate, onDay: (LocalDate) -> Unit, sourceName: (String) -> String, onOpen: (Measure) -> Unit, onFinding: (Finding, Outcome) -> Unit, onInsights: () -> Unit, onBack: () -> Unit) = Screen {
     var period by rememberSaveable { mutableStateOf<Period?>(null) }
-    var ago by rememberSaveable(data.today) { mutableStateOf(0L) }
-    val day = data.today.minusDays(ago)
-    PageTitle("Sleep", if (period == null) "Night to ${day.format(LONG_DAY)}" else data.today.format(LONG_DAY), onBack)
+    PageTitle("Sleep", if (period == null) "Night to ${day.long(data.today)}" else data.today.format(LONG_DAY), onBack)
     Switch(listOf<Pair<Period?, String>>(null to "Night") + Period.entries.map { it to it.title }, period) { period = it }
     period?.let {
-        TrendCard(data, Measure.SLEEP, it)
-        NightsCard(data, 28)
-        if (it != Period.MONTH) YearCard(data.values.getValue(Measure.SLEEP), Measure.SLEEP, data.today)
+        History(data, app, Measure.SLEEP, it, day, { next -> period = next }, onDay) { if (it != Period.ALL) NightsCard(data, 28, end = day) }
         Along(app.insights, onFinding, onInsights)
         return@Screen
     }
 
     val first = data.nights.keys.minOrNull()
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        IconButton(Sign.BACK, "Night before", enabled = first != null && day > first) { ago++ }
-        Label(if (ago == 0L) "Last night" else day.format(LONG_DAY), 15, Modifier.weight(1f), FontWeight.SemiBold, align = TextAlign.Center)
-        IconButton(Sign.NEXT, "Next night", enabled = ago > 0) { ago-- }
+        IconButton(Sign.BACK, "Night before", enabled = data.since != null || first != null && day > first) { onDay(day.minusDays(1)) }
+        Label(if (day == data.today) "Last night" else day.long(data.today), 15, Modifier.weight(1f), FontWeight.SemiBold, align = TextAlign.Center)
+        IconButton(Sign.NEXT, "Next night", enabled = day < data.today) { onDay(day.plusDays(1)) }
     }
+    // What was usual before this night has to be there too.
+    val there = data.reaches(day.minusDays(Usual.DAYS))
+    LaunchedEffect(there) { if (!there) app.readAll() }
     val night = data.nights[day]
     val check = remember(data, day) { DayCheck(data.values, day, sources = data.sources) }
     if (night == null) {
         DashedCard {
             Label("No sleep recorded for this night", 17, weight = FontWeight.SemiBold)
             check.last(Measure.SLEEP)?.let { (last, value) ->
-                Soft("The night before with a value: ${last.format(DAY_MONTH)}, ${Measure.SLEEP.text(value)}." + if (ago == 0L) " If you wore your device, sync it with its app first." else "", Modifier.padding(top = 4.dp))
+                Soft("The night before with a value: ${last.text(data.today)}, ${Measure.SLEEP.text(value)}." + if (day == data.today) " If you wore your device, sync it with its app first." else "", Modifier.padding(top = 4.dp))
             }
         }
-        NightsCard(data, 14)
+        NightsCard(data, 14, end = day)
     } else {
         NightCard(night, check)
         Parts(data.shown(PARTS), check, onOpen)
         PulseCard(night, app.store, data.order)
         Along(app.insights, onFinding, onInsights)
     }
+    BackToToday(data, day, onDay)
     Row(Modifier.fillMaxWidth(), Arrangement.Center) { PinButton(Measure.SLEEP, app.tiles, app::arrange) }
     if (night != null) {
         Note("From ${sourceName(night.source)}.")
-        DeleteButton("this night", "Night to ${day.format(LONG_DAY)}, ${clock(night.start, night.offsetAt(night.start))} to ${clock(night.end, night.offset)}. The heart rate stays.", Modifier.padding(horizontal = 4.dp)) {
+        DeleteButton("this night", "Night to ${day.long(data.today)}, ${clock(night.start, night.offsetAt(night.start))} to ${clock(night.end, night.offset)}. The heart rate stays.", Modifier.padding(horizontal = 4.dp)) {
             app.delete { delete(night.source, night.sessions) }
         }
     }
@@ -250,24 +252,24 @@ private fun PulseCard(night: Night, store: Store, order: Order) {
 
 /** Nights from falling asleep to waking, in front of the usual times for both. */
 @Composable
-fun NightsCard(data: Snapshot, count: Int, title: String = "Falling asleep and waking", top: @Composable () -> Unit = {}) = Card {
-    val days = (count - 1L downTo 0).map(data.today::minusDays)
+fun NightsCard(data: Snapshot, count: Int, title: String = "Falling asleep and waking", end: LocalDate = data.today, top: @Composable () -> Unit = {}) = Card {
+    val days = (count - 1L downTo 0).map(end::minusDays)
     val asleep = data.values.getValue(Measure.FELL_ASLEEP)
     val awake = data.values.getValue(Measure.WOKE_UP)
-    val touch = rememberTouch(data)
+    val touch = rememberTouch(data, end)
     Heading(title)
     top()
     Reading(
         touch.value?.let { days[(it.x * count).toInt().coerceAtMost(count - 1)] }?.let { day ->
             "${day.format(DAY_MONTH)} · " + (asleep[day]?.let { "${Measure.FELL_ASLEEP.text(it)} to ${Measure.WOKE_UP.text(awake.getValue(day))}" } ?: "no value")
-        }, "Last $count nights. Bands: your usual times",
+        }, if (end == data.today) "Last $count nights. Bands: your usual times" else "$count nights to ${end.format(DAY_MONTH_YEAR)}. Bands: what was usual",
     )
     val shown = days.filter { it in asleep }
     val first = minOf(-HOUR.toDouble(), shown.minOfOrNull { asleep.getValue(it) } ?: 0.0) - HOUR / 4
     val bottom = maxOf(8.0 * HOUR, shown.maxOfOrNull { awake.getValue(it) } ?: 0.0) + HOUR / 4
-    Chart("Falling asleep and waking in the last $count nights", 150.dp, touch, right = 40.dp) {
+    Chart("Falling asleep and waking in the $count nights to ${end.format(DAY_MONTH_YEAR)}", 150.dp, touch, right = 40.dp) {
         fun y(time: Double) = ((time - first) / (bottom - first) * plot).toFloat()
-        for ((values, usual) in listOf(asleep, awake).map { it to Usual.of(it, data.today, sources = data.sources[Measure.SLEEP]) }) if (usual != null && values.isNotEmpty()) {
+        for ((values, usual) in listOf(asleep, awake).map { it to Usual.of(it, end, sources = data.sources[Measure.SLEEP]) }) if (usual != null && values.isNotEmpty()) {
             bar(0f, y(usual.low), wide, maxOf(2.dp.toPx(), y(usual.high) - y(usual.low)), colors.sleep.copy(alpha = .15f))
         }
         for (hour in -12..20 step 4) if (hour * HOUR >= first && hour * HOUR <= bottom) grid(y(hour.toDouble() * HOUR), "%02d:00".format((hour + 24) % 24))
@@ -278,7 +280,7 @@ fun NightsCard(data: Snapshot, count: Int, title: String = "Falling asleep and w
             if (from == null) write("–", (i + .5f) * slot, y(3.0 * HOUR))
             else bar((i + .5f) * slot - thick / 2, y(from), thick, y(awake.getValue(day)) - y(from), colors.sleep.copy(alpha = if (day == data.today) 1f else .55f), 6.dp)
         }
-        axis(listOf(0f to days.first().format(DAY_MONTH), wide to "today"))
+        axis(listOf(0f to days.first().format(DAY_MONTH), wide to if (end == data.today) "today" else end.format(DAY_MONTH)))
     }
 }
 

@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.toSize
 import io.github.meldgrove.health.core.Change
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.Measure
+import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.Recovery
 import io.github.meldgrove.health.core.State
 import io.github.meldgrove.health.core.Trend
@@ -57,6 +59,14 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 val DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+val DAY_MONTH_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+private val LONG_DAY_YEAR = DateTimeFormatter.ofPattern("EEE, d MMMM yyyy", Locale.ENGLISH)
+private val WHOLE_MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
+
+/** With the year, if the same day has come around again since. */
+fun LocalDate.text(today: LocalDate): String = format(if (this > today.minusYears(1)) DAY_MONTH else DAY_MONTH_YEAR)
+
+fun LocalDate.long(today: LocalDate): String = format(if (this > today.minusYears(1)) LONG_DAY else LONG_DAY_YEAR)
 
 /** Draws inside a chart: the plot is [plot] high and [wide] wide, below it is room for the axis. */
 class Plot(private val scope: DrawScope, private val measurer: TextMeasurer, val colors: Palette, val plot: Float, val wide: Float) : DrawScope by scope {
@@ -116,6 +126,9 @@ class Plot(private val scope: DrawScope, private val measurer: TextMeasurer, val
         drawLine(colors.ink.copy(alpha = .35f), Offset(x, 3.dp.toPx()), Offset(x, plot), 1.5.dp.toPx())
         drawCircle(colors.ink, 3.dp.toPx(), Offset(x, 3.dp.toPx()))
     }
+
+    /** From here on another device measured. */
+    fun device(x: Float) = drawLine(colors.soft, Offset(x, 0f), Offset(x, plot), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
 
     /** The usual range as a band behind a line, open where nothing was usual. From left to right: x, upper and lower end. */
     fun band(places: List<Triple<Float, Float, Float>?>, color: Color) = stretches(places) { run ->
@@ -208,25 +221,26 @@ class Scale(private val low: Double, private val high: Double, private val heigh
     fun y(value: Double): Float = air + (height - 2 * air) * (1 - (value - low) / (high - low)).toFloat()
 }
 
-/** The value under the finger, such as "12 Dec · 48 ms". */
+/** The value under the finger, such as "12 Dec · 48 ms", or "March 2021 · 51 ms" where a point is a month. */
 fun Trend.reading(touch: Offset, text: (Int) -> String?): String {
     val i = (touch.x * points.lastIndex + .5f).toInt()
     val point = points[i]
-    return (if (point.from == point.to) "" else "Week to ") + point.to.format(DAY_MONTH) + " · " + (text(i) ?: "no value")
+    val time = if (period == Period.ALL) point.to.format(WHOLE_MONTH) else (if (point.from == point.to) "" else "Week to ") + point.to.format(DAY_MONTH)
+    return time + " · " + (text(i) ?: "no value")
 }
 
 fun Trend.reading(touch: Offset, measure: Measure): String = reading(touch) { points[it].value?.let(measure::text) }
 
-/** Values over time in front of what was usual on each day. What differed has a ring. A [second] trend shares the scale. */
+/** Values over time in front of what was usual on each day. What differed has a ring. A [second] trend shares the scale. [today]: the trend ends today. */
 @Composable
 fun TrendChart(
     trend: Trend, measure: Measure, height: Dp, touch: Touch?, dates: Boolean = true, second: Trend? = null, average: String? = trend.average?.let(measure::text),
-    marks: Set<LocalDate> = emptySet(),
+    marks: Set<LocalDate> = emptySet(), today: Boolean = true,
 ) {
     val points = trend.points
     val color = palette.of(measure)
     val weeks = points.first().from != points.first().to
-    val title = "${measure.title}, ${points.first().from.format(DAY_MONTH)} to ${points.last().to.format(DAY_MONTH)}: " + (average?.let { "average $it" } ?: "no values")
+    val title = "${measure.title}, ${points.first().from.format(DAY_MONTH_YEAR)} to ${points.last().to.format(DAY_MONTH_YEAR)}: " + (average?.let { "average $it" } ?: "no values")
     Chart(title, height, touch, axis = if (dates) 20.dp else 0.dp, right = 40.dp, edge = EDGE) {
         val trends = listOfNotNull(trend, second)
         val values = trends.flatMap { it.points }.flatMap { listOf(it.value, it.usual?.low, it.usual?.high) }.filterNotNull()
@@ -235,12 +249,13 @@ fun TrendChart(
         val half = (x(1) - x(0)) / 2
         if (measure.daily) for (it in trend.gaps) gap((x(it.first) - half).coerceAtLeast(0f), (x(it.last) + half).coerceAtMost(wide))
         if (!weeks) points.forEachIndexed { i, it -> if (it.to in marks) mark(x(i)) }
+        for (i in trend.devices) device(x(i) - half)
         if (values.isEmpty()) return@Chart
         val (low, high) = measure.scale(values)
         val scale = Scale(low, high, plot, 5.dp.toPx())
         for (it in measure.ticks(low, high)) grid(scale.y(it), measure.short(it))
         // A day that is not over would look like a fall, so it stands alone.
-        val open = measure.running && !weeks
+        val open = measure.running && !weeks && today
         for ((points) in trends) {
             band(points.mapIndexed { i, it -> it.usual?.let { usual -> Triple(x(i), scale.y(usual.high), scale.y(usual.low)) } }, color)
             val places = points.mapIndexed { i, it -> it.value?.let { value -> Offset(x(i), scale.y(value)) } }
@@ -253,7 +268,7 @@ fun TrendChart(
             (if (measure.lasting) places.lastOrNull { it != null } else places.last())?.let { if (open) ring(it, colors.soft) else end(it, color) }
         }
         if (dates) axis(
-            listOf(0f to points.first().from, wide / 2 to points[points.size / 2].from).map { (x, day) -> x to day.format(if (weeks) MONTH_YEAR else DAY_MONTH) } + (wide to "today"),
+            listOf(0f to points.first().from, wide / 2 to points[points.size / 2].from).map { (x, day) -> x to day.format(if (weeks) MONTH_YEAR else DAY_MONTH) } + (wide to if (today) "today" else points.last().to.format(if (weeks) MONTH_YEAR else DAY_MONTH)),
         )
     }
 }
@@ -333,31 +348,31 @@ fun Meter(measure: Measure, value: Double, usual: Usual, modifier: Modifier = Mo
     }
 }
 
-/** A year as a calendar with a column per week, darker for more. A day without a value is an outline. */
+/** The year up to [end] as a calendar with a column per week, darker for more. A day without a value is an outline. */
 @Composable
-fun YearCard(values: Map<LocalDate, Double>, measure: Measure, today: LocalDate) {
-    val first = today.minusDays(51 * 7L + today.dayOfWeek.value - 1)
+fun YearCard(values: Map<LocalDate, Double>, measure: Measure, today: LocalDate, end: LocalDate) {
+    val first = end.minusDays(51 * 7L + end.dayOfWeek.value - 1)
     // What still grows would look like a low day.
     val open = today.takeIf { measure.running }
-    val shown = remember(values, today) { values.filterKeys { it >= first && it <= today && it != open }.values.sorted() }
+    val shown = remember(values, end) { values.filterKeys { it >= first && it <= end && it != open }.values.sorted() }
     if (shown.isEmpty()) return
     val color = palette.of(measure)
     // One odd day would make all others look the same.
     val low = shown[(shown.lastIndex * .04).toInt()]
     val high = shown[(shown.lastIndex * .96).toInt()]
-    val touch = rememberTouch(values)
-    val text = touch.value?.let { first.plusDays((it.x * 52).toInt().coerceAtMost(51) * 7L + (it.y * 7).toInt().coerceAtMost(6)) }?.takeIf { it <= today }
+    val touch = rememberTouch(values, end)
+    val text = touch.value?.let { first.plusDays((it.x * 52).toInt().coerceAtMost(51) * 7L + (it.y * 7).toInt().coerceAtMost(6)) }?.takeIf { it <= end }
         ?.let { "${it.format(DAY_MONTH)} · ${values[it]?.let(measure::text) ?: "no value"}${if (it == open && it in values) " so far" else ""}" }
     Card {
         Head(if (measure.group == Group.SLEEP) "Every night of the year" else "Every day of the year", text ?: "", Modifier.padding(bottom = 10.dp))
         BoxWithConstraints {
             val cell = maxWidth / 52
-            Chart("${measure.title} on ${shown.size} days of the last year, from ${measure.text(shown.first())} to ${measure.text(shown.last())}", cell * 7, touch, line = false) {
+            Chart("${measure.title} on ${shown.size} days of the year to ${end.format(DAY_MONTH_YEAR)}, from ${measure.text(shown.first())} to ${measure.text(shown.last())}", cell * 7, touch, line = false) {
                 val side = wide / 52
                 val gap = 1.dp.toPx()
                 var month = first.month
                 var day = first
-                while (day <= today) {
+                while (day <= end) {
                     val i = (day.toEpochDay() - first.toEpochDay()).toInt()
                     val at = Offset(i / 7 * side, i % 7 * side)
                     val value = values[day].takeIf { day != open }
@@ -379,7 +394,7 @@ fun YearCard(values: Map<LocalDate, Double>, measure: Measure, today: LocalDate)
             Box(Modifier.width(56.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Brush.horizontalGradient(listOf(color.copy(alpha = .12f), color))))
             Soft(measure.text(high), size = 13)
         }
-        Soft(if (open == null) "An outline is a day without a value." else "An outline is a day without a value, or today: it is not over.", Modifier.padding(top = 2.dp), 13)
+        Soft(if (open == null || end != today) "An outline is a day without a value." else "An outline is a day without a value, or today: it is not over.", Modifier.padding(top = 2.dp), 13)
     }
 }
 

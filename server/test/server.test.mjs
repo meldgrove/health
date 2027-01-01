@@ -59,16 +59,17 @@ test("counts like the app", () => {
   const values = new Map(usual.values)
   assert.deepEqual(Numbers.usual(values, usual.today), usual.expected)
   assert.equal(Numbers.usual(new Map([...values].slice(-6)), usual.today), null)
-  for (const { period, running, enough, values: own, average, change, points, gaps } of trends) {
-    const t = Numbers.trend(own ? new Map(own) : values, Numbers.PERIODS[period], usual.today, running, enough)
+  for (const { period, running, enough, end, values: own, average, change, points, gaps } of trends) {
+    const t = Numbers.trend(own ? new Map(own) : values, Numbers.PERIODS[period], usual.today, running, enough, undefined, end)
     assert.deepEqual([t.average, t.change, t.points.map((p) => p.value)].flat().map((v) => v && Number(v.toFixed(6))), [average, change, ...points])
     assert.deepEqual(Numbers.gaps(t.points), gaps)
   }
-  for (const { today, values: all, usual: range, change } of devices) {
+  for (const { today, values: all, usual: range, change, months } of devices) {
     const own = new Map(all.map(([day, value]) => [day, value])), by = new Map(all.map(([day, , source]) => [day, source]))
     assert.deepEqual(Numbers.usual(own, today, by), range)
     const found = Numbers.trend(own, Numbers.PERIODS.month, today, false, undefined, by).change
     assert.equal(found && Number(found.toFixed(6)), change)
+    assert.deepEqual(Numbers.trend(own, Numbers.PERIODS.all, today, false, undefined, by).devices, months)
   }
   const rounded = (v) => Number(v.toFixed(6)), sorted = (all) => all.map(([day, value, source]) => [day, rounded(value), source]).sort((a, b) => a[0] - b[0] || (a[2] < b[2] ? -1 : 1))
   assert.deepEqual(sorted(Numbers.againstUsual(againstUsual.values)), againstUsual.expected)

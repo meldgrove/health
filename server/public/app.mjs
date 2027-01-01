@@ -1,5 +1,5 @@
 import { chart, el, scale } from "./charts.mjs"
-import { APPLE, DAY, HOUR, MINUTE, PERIODS, REST, TYPED, ZEPP, average, bestSource, dayOf, gaps, lowest, missingTime, number, offsetAt, runs, speedText, speedTitle, total, trend, usual } from "./numbers.mjs"
+import { APPLE, DAY, HOUR, MINUTE, PERIODS, REST, TYPED, ZEPP, average, bestSource, dayOf, earlier, gaps, later, lowest, missingTime, number, offsetAt, runs, speedText, speedTitle, total, trend, usual } from "./numbers.mjs"
 
 const time = (millis) => {
   const minutes = Math.round(millis / MINUTE)
@@ -57,7 +57,7 @@ function sourceName(source) {
   return name ? [name, SOURCES[app]].filter(Boolean).join(", through ") : SOURCES[app] ?? app
 }
 const utc = (options) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options })
-const formats = { day: utc({ day: "numeric", month: "short" }), long: utc({ weekday: "long", day: "numeric", month: "long" }), week: utc({ weekday: "short", day: "numeric", month: "short" }), month: utc({ month: "short", year: "2-digit" }), clock: utc({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) }
+const formats = { day: utc({ day: "numeric", month: "short" }), long: utc({ weekday: "long", day: "numeric", month: "long" }), week: utc({ weekday: "short", day: "numeric", month: "short" }), month: utc({ month: "short", year: "2-digit" }), full: utc({ day: "numeric", month: "short", year: "numeric" }), whole: utc({ month: "long", year: "numeric" }), clock: utc({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) }
 const day = (d, kind = "day") => formats[kind].format(d * DAY)
 /** The clock at a time where the phone was. */
 const clock = (t, offset) => formats.clock.format(t + offset * 1000)
@@ -71,6 +71,8 @@ let data
 /** What has values, or should have. */
 const shown = () => Object.keys(MEASURES).filter((name) => !MEASURES[name].optional || data.values[name].size)
 let period = "month"
+/** The last day of the trends. Null: today, also after midnight. */
+let trendEnd = null
 let shownNight = null
 /** Which recording, also after new ones arrive. Without one the first of the newest activity. */
 let shownRecording = null
@@ -167,28 +169,30 @@ function heartToday() {
 // ---- trends ------------------------------------------------------------------
 
 function trendCard(name) {
-  const measure = MEASURES[name], p = PERIODS[period], of = (values) => trend(values, p, today(), measure.running, measure.tape ? 1 : undefined, data.sources[name])
+  const measure = MEASURES[name], p = PERIODS[period], all = p === PERIODS.all, end = all ? today() : trendEnd ?? today()
+  const of = (values) => trend(values, p, today(), measure.running, measure.tape ? 1 : undefined, data.sources[name], end)
   // The first one stands for both halves of a pair: they always come together.
   const both = measure.pair && [0, 1].map((i) => of(new Map([...data.values[name]].map(([d, v]) => [d, v[i]])))), t = both ? both[0] : of(data.values[name])
   const each = (get) => both ? both.map(get) : get(t)
   const amount = t.change === null || both || measure.against ? null : measure.change(Math.abs(t.change))
   const change = amount === null ? "" : amount === measure.change(0) ? `same as ${p.before}` : `${t.change > 0 ? "+" : "−"}${amount} vs. ${p.before}`
   const title = head(measure.title, change)
-  if (t.average === null) return card(title.node, el("p", { class: "none" }, data.values[name].has(today()) ? "Only today so far" : "No values in this period"))
-  const label = p.step > 1 ? "month" : "day", average = measure.text(each((one) => one.average))
+  if (t.average === null) return card(title.node, el("p", { class: "none" }, end === today() && data.values[name].has(today()) ? "Only today so far" : "No values in this period"))
+  const label = all || p.step > 1 ? "month" : "day", average = measure.text(each((one) => one.average))
   // A day without what nobody measures every day is no gap.
   const missing = measure.lasting || measure.pair || measure.sessions || measure.seldom ? [] : gaps(t.points)
   return card(title.node, value(average, { after: " average" }), measure.note && el("p", { class: "soft note" }, `${measure.note}.`), chart({
     label: `${measure.title}, ${p.title}: average ${average}. ${change}`, height: 80,
     onPoint(at) {
       const i = at === null ? null : Math.min(Math.floor(at * t.points.length), t.points.length - 1), point = i === null ? null : t.points[i]
-      title.show(point && `${point.from === point.to ? "" : "week to "}${day(point.to)} · ${point.value === null ? "no value" : measure.text(each((one) => one.points[i].value))}`)
+      title.show(point && `${all ? day(point.to, "whole") : `${point.from === point.to ? "" : "week to "}${day(point.to)}`} · ${point.value === null ? "no value" : measure.text(each((one) => one.points[i].value))}`)
     },
     draw({ wide, height, grid, line, bar, add, axis }) {
       const lines = both || [t], values = lines.flatMap((one) => one.points.map((q) => q.value)).filter((v) => v !== null), slot = wide / t.points.length
       const x = (i) => (i + 0.5) * slot
       // Or an empty place would look like 0, or like a low value.
       for (const [from, to] of missing) add("rect", { x: from * slot, y: 0, width: (to - from + 1) * slot, height, fill: "var(--soft)", opacity: 0.13 })
+      for (const i of t.devices) add("line", { x1: i * slot, x2: i * slot, y1: 0, y2: height, stroke: "var(--soft)", "stroke-width": 1.5, "stroke-dasharray": "4 4" })
       if (measure.running) {
         grid(height)
         const w = Math.min(24, slot - Math.min(2, slot / 3))
@@ -210,13 +214,25 @@ function trendCard(name) {
       }
       axis([[0, day(t.points[0].from, label)], [wide / 2, day(t.points[t.points.length >> 1].from, label)], [wide, day(t.points.at(-1).to, label)]])
     }
-  }), missing.length > 0 && el("p", { class: "soft" }, "Grey: no value"))
+  }), (missing.length > 0 || t.devices.length > 0) && el("p", { class: "soft" }, [missing.length && "Grey: no value", t.devices.length && "Dashed line: another device from here on, so the two sides can't be compared"].filter(Boolean).join(". ")))
+}
+
+/** The stretch of time that the trends show, and arrows to the ones before and after it. */
+function stretch() {
+  const p = PERIODS[period], end = trendEnd ?? today(), start = end - p.days + 1
+  if (p === PERIODS.all) return null
+  const first = Math.min(...shown().flatMap((name) => [...data.values[name].keys()].reduce((a, b) => Math.min(a, b), today())))
+  const move = (to, name) => { trendEnd = to === today() ? null : to; replace("trends", trends()); (document.querySelector(`#trends [aria-label="${name}"]:enabled`) ?? document.querySelector("#trends [aria-pressed=true]")).focus() }
+  const arrow = (name, sign, on, to) => el("button", { "aria-label": name, disabled: !on, onclick: () => move(to, name) }, sign)
+  return el("div", { class: "stretch" }, arrow(`${p.title} before`, "‹", start > first, earlier(p, end, first)),
+    el("span", { role: "status" }, `${day(start, "full")} to ${end === today() ? "today" : day(end, "full")}`), arrow(`${p.title} after`, "›", end < today(), later(p, end, today())),
+    end < today() && el("button", { onclick: () => move(today()) }, "Back to today"))
 }
 
 function trends() {
   const choose = el("div", { class: "switch", role: "group", "aria-label": "Period" }, Object.entries(PERIODS).map(([key, p]) =>
     el("button", { "aria-pressed": String(key === period), onclick: () => { period = key; replace("trends", trends()); document.querySelector("#trends [aria-pressed=true]").focus() } }, p.title)))
-  return el("div", { id: "trends" }, el("div", { class: "bar" }, el("h2", {}, "Trends"), choose), el("div", { class: "grid" }, shown().map(trendCard)))
+  return el("div", { id: "trends" }, el("div", { class: "bar" }, el("h2", {}, "Trends"), choose), stretch(), el("div", { class: "grid" }, shown().map(trendCard)))
 }
 
 // ---- sleep -------------------------------------------------------------------

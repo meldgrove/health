@@ -43,7 +43,7 @@ private fun Values(data: Snapshot, marks: List<Marks>) = Card {
             Box(Modifier.clip(CircleShape).toggleable(on, role = Role.Checkbox) { chosen = (if (on) names - measure.name else names + measure.name).joinToString(",") }) { Chip(measure.title, on) }
         }
     }
-    PeriodBar(period) { period = it }
+    Switch((Period.entries - Period.ALL).map { it to it.title }, period) { period = it }
     var marked by rememberSaveable { mutableStateOf<String?>(null) }
     // A year has a point per week, which a single day can't mark.
     val begin = data.today.minusDays(period.days - 1L)

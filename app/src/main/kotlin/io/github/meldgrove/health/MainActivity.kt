@@ -154,10 +154,13 @@ class MainActivity : ComponentActivity() {
         var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
         var path by rememberSaveable { mutableStateOf("") }
         var period by rememberSaveable { mutableStateOf(Period.MONTH) }
+        // The last day that charts show. Null: today, also after midnight. Once all pages are closed it is today again.
+        var chosenEnd by rememberSaveable { mutableStateOf<LocalDate?>(null) }
         val states = rememberSaveableStateHolder()
         val page = path.substringAfterLast('/')
         // Going back finds a page as it was left. Opened anew, it starts at the top.
         fun leave() { states.removeState("$tab$path"); path = path.substringBeforeLast('/', "") }
+        fun close() { leave(); if (path.isEmpty()) chosenEnd = null }
         fun open(page: String) { path += "/$page" }
         fun open(measure: Measure) = open(measure.name)
         fun type(day: LocalDate, first: Measure? = null) = open("$TYPE:${day.toEpochDay()}:${first?.name.orEmpty()}")
@@ -166,7 +169,7 @@ class MainActivity : ComponentActivity() {
         val settings = { open(SETTINGS) }
         var adding by rememberSaveable { mutableStateOf(false) }
         fun choose(next: Tab) {
-            while (path.isNotEmpty()) leave()
+            while (path.isNotEmpty()) close()
             tab = next
         }
         LaunchedEffect(app.offered) {
@@ -176,20 +179,22 @@ class MainActivity : ComponentActivity() {
                 if (page != COPY) open(COPY)
             }
         }
-        BackHandler(path.isNotEmpty() || tab != Tab.TODAY) { if (path.isNotEmpty()) leave() else tab = Tab.TODAY }
+        BackHandler(path.isNotEmpty() || tab != Tab.TODAY) { if (path.isNotEmpty()) close() else tab = Tab.TODAY }
         Box(Modifier.weight(1f)) {
             val data = app.snapshot
             // These work before the values are there.
             if (page in BEFORE_VALUES || data != null) states.SaveableStateProvider("$tab$path") {
                 val measure = Measure.entries.find { it.name == page }
+                val end = data?.let { minOf(chosenEnd ?: it.today, it.today) } ?: LocalDate.now()
+                val move = { day: LocalDate -> chosenEnd = day.takeIf { it != data?.today } }
                 when {
-                    page == SOURCES -> SourcesScreen(app, { open(HEALTH_CONNECT) }, { open(OPENSCALE) }, { open(FROM_ZEPP) }, { open(FROM_APPLE) }, { open(FIRST_SOURCE) }, ::leave)
-                    page == HEALTH_CONNECT -> HealthConnectScreen(app, ::sourceName, { ask(HealthConnect.Type.entries.map { it.permission } + HealthConnect.HISTORY) }, ::leave)
-                    page == OPENSCALE -> OpenScaleScreen(app, ::sourceName, { ask(listOf(OpenScale.PERMISSION)) }, ::leave)
+                    page == SOURCES -> SourcesScreen(app, { open(HEALTH_CONNECT) }, { open(OPENSCALE) }, { open(FROM_ZEPP) }, { open(FROM_APPLE) }, { open(FIRST_SOURCE) }, ::close)
+                    page == HEALTH_CONNECT -> HealthConnectScreen(app, ::sourceName, { ask(HealthConnect.Type.entries.map { it.permission } + HealthConnect.HISTORY) }, ::close)
+                    page == OPENSCALE -> OpenScaleScreen(app, ::sourceName, { ask(listOf(OpenScale.PERMISSION)) }, ::close)
                     // Some apps hand over a ZIP without saying that it is one.
-                    page == FROM_ZEPP -> ZeppScreen(app, { picker.launch(arrayOf("*/*")) }, ::leave)
-                    page == FROM_APPLE -> AppleScreen(app, { applePicker.launch(arrayOf("*/*")) }, ::leave)
-                    page == FIRST_SOURCE -> FirstSourceScreen(app, ::sourceName, ::appName, ::leave)
+                    page == FROM_ZEPP -> ZeppScreen(app, { picker.launch(arrayOf("*/*")) }, ::close)
+                    page == FROM_APPLE -> AppleScreen(app, { applePicker.launch(arrayOf("*/*")) }, ::close)
+                    page == FIRST_SOURCE -> FirstSourceScreen(app, ::sourceName, ::appName, ::close)
                     page == COPY -> CopyScreen(
                         app,
                         onAllowNetwork = { ask(listOf(Manifest.permission.INTERNET)) },
@@ -207,29 +212,29 @@ class MainActivity : ComponentActivity() {
                         },
                         onBack = ::leave,
                     )
-                    page == SETTINGS -> SettingsScreen(app, { open(PROFILE) }, { open(SOURCES) }, { open(COPY) }, { open(QUESTIONS) }, { open(ASKED) }, ::leave)
+                    page == SETTINGS -> SettingsScreen(app, { open(PROFILE) }, { open(SOURCES) }, { open(COPY) }, { open(QUESTIONS) }, { open(ASKED) }, ::close)
                     data == null -> {}
-                    page == PROFILE -> ProfileScreen(app, data, ::open, ::leave)
-                    page.startsWith(JOURNAL) -> JournalScreen(app, data.today, LocalDate.ofEpochDay(page.substringAfter(':').toLong()), { open(QUESTIONS) }, ::leave)
-                    page == QUESTIONS -> QuestionsScreen(app, ::leave) { choose(Tab.TODAY) }
-                    page == ASKED -> AskedScreen(app.asked, app.profile.sex, app::ask, ::leave)
+                    page == PROFILE -> ProfileScreen(app, data, ::open, ::close)
+                    page.startsWith(JOURNAL) -> JournalScreen(app, data.today, LocalDate.ofEpochDay(page.substringAfter(':').toLong()), { open(QUESTIONS) }, ::close)
+                    page == QUESTIONS -> QuestionsScreen(app, ::close) { choose(Tab.TODAY) }
+                    page == ASKED -> AskedScreen(app.asked, app.profile.sex, app::ask, ::close)
                     page.startsWith(TYPE) -> page.split(':').let { (_, day, first) ->
-                        TypeScreen(data, app, Measure.entries.find { it.name == first }, LocalDate.ofEpochDay(day.toLong()), { open(ASKED) }, ::leave)
+                        TypeScreen(data, app, Measure.entries.find { it.name == first }, LocalDate.ofEpochDay(day.toLong()), { open(ASKED) }, ::close)
                     }
                     page.startsWith(FINDING) -> page.split(':').let { (_, name, outcome) ->
                         val factor = Factor.of(name)!!
-                        FindingScreen(data, factor, app.insights?.findings?.find { it.factor == factor }, Outcome.valueOf(outcome), ::leave)
+                        FindingScreen(data, factor, app.insights?.findings?.find { it.factor == factor }, Outcome.valueOf(outcome), ::close)
                     }
-                    page.startsWith(CHANGE) -> Measure.valueOf(page.substringAfter(':')).let { of -> ChangeScreen(app.insights?.changes?.find { it.measure == of }, of, ::open, ::leave) }
-                    page == SIDE_BY_SIDE -> SideBySideScreen(data, app.insights?.marks.orEmpty(), ::leave)
-                    page == ASK -> AskScreen(app.insights?.findings.orEmpty(), app.kept, app::keep, ::open, { open(QUESTIONS) }, ::leave)
-                    measure == Measure.SLEEP -> SleepScreen(data, app, ::sourceName, ::open, ::open, { choose(Tab.INSIGHTS) }, ::leave)
-                    measure?.group == Group.SCORES -> ScoreScreen(measure, data, app, period, { period = it }, { leave(); open(it) }, ::open, { open(PROFILE) }, { open(QUESTIONS) }, ::leave)
-                    measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, ::appName, { period = it }, { leave(); open(it) }, ::type, ::leave)
+                    page.startsWith(CHANGE) -> Measure.valueOf(page.substringAfter(':')).let { of -> ChangeScreen(app.insights?.changes?.find { it.measure == of }, of, ::open, ::close) }
+                    page == SIDE_BY_SIDE -> SideBySideScreen(data, app.insights?.marks.orEmpty(), ::close)
+                    page == ASK -> AskScreen(app.insights?.findings.orEmpty(), app.kept, app::keep, ::open, { open(QUESTIONS) }, ::close)
+                    measure == Measure.SLEEP -> SleepScreen(data, app, end, move, ::sourceName, ::open, ::open, { choose(Tab.INSIGHTS) }, ::close)
+                    measure?.group == Group.SCORES -> ScoreScreen(measure, data, app, period, end, { period = it }, move, { leave(); open(it) }, ::open, { open(PROFILE) }, { open(QUESTIONS) }, ::close)
+                    measure != null -> MeasureScreen(measure, data, app, period, end, ::sourceName, ::appName, { period = it }, move, { leave(); open(it) }, ::type, ::close)
                     tab == Tab.TODAY -> TodayScreen(data, app, maxOf(now, LocalDateTime.now()), notice(data), settings, ::open, { type(data.today) }, { write(Journal.morning(LocalDateTime.now())) }, { open(QUESTIONS) }, ::open)
                     tab == Tab.JOURNAL -> JournalTab(app, Journal.morning(maxOf(now, LocalDateTime.now())), ::write, { open(QUESTIONS) }, settings)
                     tab == Tab.INSIGHTS -> InsightsScreen(data, app.insights, app.journal.on == true, ::open, { open("$CHANGE:${it.measure.name}") }, { open(SIDE_BY_SIDE) }, app.kept.all.size, { open(ASK) }, { open(QUESTIONS) }, settings)
-                    else -> DataScreen(data, settings, ::open)
+                    else -> DataScreen(data, app, settings, ::open)
                 }
             }
         }

@@ -109,6 +109,7 @@ class VectorsTest {
                     val period = Period.valueOf(it.text("period").uppercase())
                     val trend = Trend.of(
                         it["values"]?.jsonArray?.let(::days) ?: values, period, today, it["running"]!!.jsonPrimitive.boolean, it["enough"]?.jsonPrimitive?.int ?: (period.days / 4),
+                        end = it["end"]?.let { end -> LocalDate.ofEpochDay(end.jsonPrimitive.long) } ?: today,
                     )
                     add(JsonObject(it + mapOf("average" to num(trend.average), "change" to num(trend.change), "points" to JsonArray(trend.points.map { num(it.value) }), "gaps" to JsonArray(trend.gaps.map { JsonArray(listOf(it.first, it.last).map(::JsonPrimitive)) }))))
                 }
@@ -117,7 +118,7 @@ class VectorsTest {
                 val all = given["values"]!!.jsonArray.map { it.jsonArray }.associate { LocalDate.ofEpochDay(it[0].jsonPrimitive.long) to (it[1].jsonPrimitive.content.toDouble() to it[2].jsonPrimitive.content) }
                 val (own, by, day) = Triple(all.mapValues { it.value.first }, all.mapValues { it.value.second }, LocalDate.ofEpochDay(given.number("today")))
                 val range = Usual.of(own, day, sources = by)?.let { obj("low" to num(it.low), "high" to num(it.high), "min" to num(it.min), "max" to num(it.max)) } ?: JsonNull
-                JsonObject(given + mapOf("usual" to range, "change" to num(Trend.of(own, Period.MONTH, day, sources = by).change)))
+                JsonObject(given + mapOf("usual" to range, "change" to num(Trend.of(own, Period.MONTH, day, sources = by).change), "months" to JsonArray(Trend.of(own, Period.ALL, day, sources = by).devices.map(::JsonPrimitive))))
             }))
             put("againstUsual", file["againstUsual"]!!.jsonObject.let { given ->
                 val all = given["values"]!!.jsonArray.map { it.jsonArray }.map { (day, value, source) -> DayValue(LocalDate.ofEpochDay(day.jsonPrimitive.long), source.jsonPrimitive.content, value.jsonPrimitive.content.toDouble()) }

@@ -67,6 +67,8 @@ import org.json.JSONArray
 /** Everything the screens show, worked out once per change. */
 class Snapshot(
     val today: LocalDate,
+    /** Older values than from this day are there, but not read yet; see [HealthApp.readAll]. Null: everything is read. */
+    val since: LocalDate?,
     val nights: Map<LocalDate, Night>,
     val days: Map<Measure, Map<LocalDate, DayValue>>,
     /** What has values at all, even if none could be worked out for a day yet. */
@@ -78,8 +80,10 @@ class Snapshot(
     /** What each sleep score is made of. */
     val sleep: Map<LocalDate, SleepParts>,
     val effort: EffortTimes,
+    /** The newest ones. */
     val activities: List<Activity>,
-    val moreActivities: Boolean,
+    /** All of them with their recordings, the newest first. */
+    val workouts: List<List<Pair<String, Session>>>,
     /** Heart rate from [chartFrom] until now. */
     val chartFrom: Long,
     val heartRate: List<Sample>,
@@ -113,6 +117,12 @@ class Snapshot(
 
     /** When a value was measured last, up to a [day]. */
     fun newest(measure: Measure, day: LocalDate = today): LocalDate? = values.getValue(measure).keys.filter { it <= day }.maxOrNull()
+
+    /** The first day with a value, as far as it is read. */
+    fun first(measure: Measure): LocalDate? = if (measure == Measure.BLOOD_PRESSURE) bloodPressure.minOfOrNull { it.day } else values.getValue(measure).keys.minOrNull()
+
+    /** Whether everything from a [day] on is read. */
+    fun reaches(day: LocalDate) = since == null || day >= since
 
     /** How many of the last [days] nights are left out of these. */
     fun unusual(days: Long) = answers.unusual.count { it > today.minusDays(days) && it <= today }
@@ -185,13 +195,23 @@ class HealthApp : Application() {
                 answers = withContext(Dispatchers.IO) { store.answers() }
                 // Two years of heart rate take a moment, and Today does not need them.
                 if (snapshot == null) snapshot = withContext(Dispatchers.IO) { load(RECENT, EFFORT, answers) }
-                val all = withContext(Dispatchers.IO) { load(ALL, Finding.DAYS + 1, answers) }
+                val all = withContext(Dispatchers.IO) { load(null, Finding.DAYS + 1, answers) }
                 val found = withContext(Dispatchers.Default) { Insights(Finding.of(all.days, answers, all.today), Change.of(all.days, all.today), Marks.of(all.days, answers, all.today)) }
                 // Together, so that they never show next to other nights than their own.
                 snapshot = all
                 insights = found
             }
         }
+    }
+
+    /** Whether somebody wants to see older values than those of [ALL]. */
+    @Volatile private var everything = false
+
+    /** Reads the older values too, until the app is closed. Only when somebody looks at them, because many years take a moment. */
+    fun readAll() {
+        if (everything) return
+        everything = true
+        changes.value++
     }
 
     /** The tiles on Today as the person arranged them. */
@@ -372,22 +392,22 @@ class HealthApp : Application() {
         keep {}
     }
 
-    /** So many days get their average heart rate, and so many their effort. */
-    private fun load(heartRateDays: Long, effortDays: Long, answers: Answers): Snapshot {
+    /** So many days get their average heart rate, or all that are read, and so many their effort. */
+    private fun load(heartRateDays: Long?, effortDays: Long, answers: Answers): Snapshot {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now()
         fun daysAgo(days: Long) = today.minusDays(days).atStartOfDay(zone).toInstant().toEpochMilli()
-        val since = daysAgo(ALL)
+        val older = !everything && store.since { true }.firstOrNull()?.let { (_, first) -> first < daysAgo(ALL) } == true
+        val since = if (older) daysAgo(ALL) else 0
         val order = order()
         val nights = Night.of(store.sessions(SessionType.SLEEP, since), order.of(SessionType.SLEEP))
-        val workouts = store.workouts(since)
-        val chosen = store.chosen()
+        val workouts = store.workouts(0)
         val asleep = nightValues(nights)
         val measured = Measure.entries.filter { it.group != Group.SCORES && !it.fromTape }.associateWith { measure ->
             if (measure == Measure.ACTIVITIES) timeActive(workouts.map { it.first() }) else asleep[measure] ?: pickSource(
                 when (measure) {
                     Measure.MINDFULNESS -> timePerDay(store.sessions(SessionType.MINDFULNESS, since))
-                    Measure.HEART_RATE -> store.averageHeartRates(daysAgo(heartRateDays), today)
+                    Measure.HEART_RATE -> store.averageHeartRates(heartRateDays?.let(::daysAgo) ?: since, today)
                     Measure.HRV, Measure.HRV_SDNN, Measure.BREATHING, Measure.OXYGEN -> store.asleep(measure.metric!!, nights.values, since)
                     Measure.SKIN -> againstUsual(store.asleep(Metric.SKIN_TEMPERATURE, nights.values))
                     // Two numbers are no value of a day: see [Snapshot.bloodPressure].
@@ -408,16 +428,23 @@ class HealthApp : Application() {
         )
         val bloodPressure = BloodPressure.pick(store.bloodPressure(since), order.of(Metric.SYSTOLIC))
         val arrived = Measure.entries.filterTo(mutableSetOf()) { days.getValue(it).isNotEmpty() || it.metric?.let(store::delivered)?.isNotEmpty() == true }
-        if (bloodPressure.isNotEmpty()) arrived += Measure.BLOOD_PRESSURE
+        // Also if all of it is older than what is read.
+        if (store.sources(Metric.SYSTOLIC).isNotEmpty()) arrived += Measure.BLOOD_PRESSURE
+        if (store.sources(SessionType.MINDFULNESS).isNotEmpty()) arrived += Measure.MINDFULNESS
         // From 22:00 the evening before, or earlier for an early night.
         val evening = today.atStartOfDay(zone).toInstant().toEpochMilli() - 2 * HOUR
         val from = minOf(evening, nights[today]?.start ?: evening)
         return Snapshot(
-            today, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone), sleep, effort,
-            workouts.take(ACTIVITIES).map { all -> activity(all, all.firstNotNullOfOrNull { chosen[it.second.start to it.second.end] }) }, workouts.size > ACTIVITIES,
+            today, today.minusDays(ALL).takeIf { older }, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone), sleep, effort,
+            activities(workouts.take(ACTIVITIES)), workouts,
             // One source per day, so an app that has stopped does not hide today's values of another.
             from, order.of(Metric.HEART_RATE).let { by -> store.heartRate(from, daysAgo(0), by) + store.heartRate(daysAgo(0), System.currentTimeMillis(), by) }, order, answers, shape,
         )
+    }
+
+    /** Some of [Snapshot.workouts] with their heart rate and what the person said they were. */
+    fun activities(workouts: List<List<Pair<String, Session>>>): List<Activity> = store.chosen().let { chosen ->
+        workouts.map { all -> activity(all, all.firstNotNullOfOrNull { chosen[it.second.start to it.second.end] }) }
     }
 
     /** The first recording gets the best heart rate, the others only their own. */

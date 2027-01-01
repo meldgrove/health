@@ -51,6 +51,7 @@ import io.github.meldgrove.health.core.Vital
 import io.github.meldgrove.health.core.dayOf
 import io.github.meldgrove.health.core.number
 import io.github.meldgrove.health.core.time
+import java.time.LocalDate
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -177,7 +178,7 @@ private fun VitalRow(measure: Measure, value: Double?, range: Usual?, unusual: B
 
 /** One score: what it is made of, how it went over time, and what it can't see. */
 @Composable
-fun ScoreScreen(measure: Measure, data: Snapshot, app: HealthApp, period: Period, onPeriod: (Period) -> Unit, onSwitch: (Measure) -> Unit, onOpen: (Measure) -> Unit, onSettings: () -> Unit, onJournal: () -> Unit, onBack: () -> Unit) = Screen {
+fun ScoreScreen(measure: Measure, data: Snapshot, app: HealthApp, period: Period, end: LocalDate, onPeriod: (Period) -> Unit, onEnd: (LocalDate) -> Unit, onSwitch: (Measure) -> Unit, onOpen: (Measure) -> Unit, onSettings: () -> Unit, onJournal: () -> Unit, onBack: () -> Unit) = Screen {
     PageTitle(measure.title, data.today.format(LONG_DAY), onBack)
     Siblings(measure, Group.SCORES.measures, onSwitch)
     Card {
@@ -204,11 +205,10 @@ fun ScoreScreen(measure: Measure, data: Snapshot, app: HealthApp, period: Period
         else -> OfEffort(data, app.profile.heartMedicine == true, onSettings) { onOpen(Measure.ACTIVITIES) }
     }
     if (measure != Measure.EFFORT) Felt(measure, data, app, onJournal)
-    val periods = Period.entries.filter { measure != Measure.EFFORT || it != Period.YEAR }
+    val periods = Period.entries.filter { measure != Measure.EFFORT || it < Period.YEAR }
     val shown = if (period in periods) period else periods.last()
     Switch(periods.map { it to it.title }, shown, onPeriod)
-    TrendCard(data, measure, shown)
-    if (shown != Period.MONTH && measure != Measure.EFFORT) YearCard(data.values.getValue(measure), measure, data.today)
+    History(data, app, measure, shown, end, onPeriod, onEnd)
 }
 
 @Composable

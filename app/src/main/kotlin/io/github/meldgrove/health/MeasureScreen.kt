@@ -41,6 +41,8 @@ import io.github.meldgrove.health.core.Side
 import io.github.meldgrove.health.core.Site
 import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.Usual
+import io.github.meldgrove.health.core.YearOfValues
+import io.github.meldgrove.health.core.listed
 import io.github.meldgrove.health.core.usualByTime
 import java.time.LocalDate
 import java.time.ZoneId
@@ -53,8 +55,8 @@ private const val MORE = 10
 /** One value: today, over time, and what else belongs to it. */
 @Composable
 fun MeasureScreen(
-    measure: Measure, data: Snapshot, app: HealthApp, period: Period, sourceName: (String) -> String, appName: (String) -> String,
-    onPeriod: (Period) -> Unit, onSwitch: (Measure) -> Unit, onType: (LocalDate, Measure?) -> Unit, onBack: () -> Unit,
+    measure: Measure, data: Snapshot, app: HealthApp, period: Period, end: LocalDate, sourceName: (String) -> String, appName: (String) -> String,
+    onPeriod: (Period) -> Unit, onEnd: (LocalDate) -> Unit, onSwitch: (Measure) -> Unit, onType: (LocalDate, Measure?) -> Unit, onBack: () -> Unit,
 ) = Screen {
     PageTitle(measure.title, data.today.format(LONG_DAY), onBack)
     Siblings(measure, data.shown(measure.group.measures), onSwitch)
@@ -62,14 +64,19 @@ fun MeasureScreen(
         Measure.HEART_RATE -> PulseToday(data, app)
         Measure.ACTIVITIES -> {
             Row { PinButton(measure, app.tiles, app::arrange) }
-            ActivitiesPage(data, app.store, app.zones, appName, app::choose, app::delete)
+            ActivitiesPage(data, app, appName)
             return@Screen
         }
         Measure.BLOOD_PRESSURE -> {
             PressureToday(data, app)
             PeriodBar(period, onPeriod)
-            PressureTrend(data, period)
-            Readings(data, sourceName) { app.delete { delete(it) } }
+            Stretch(data, period, end, data.first(measure), data.since != null, onEnd)
+            Older(data, app, period, end) {
+                PressureTrend(data, period, end)
+                if (period == Period.ALL) YearsCard(data, measure) { onPeriod(Period.YEAR); onEnd(it) }
+            }
+            BackToToday(data, if (period == Period.ALL) data.today else end, onEnd)
+            Readings(data, app, sourceName) { app.delete { delete(it) } }
             return@Screen
         }
         else -> ValueToday(measure, data, app) { onType(data.today, measure) }
@@ -84,10 +91,13 @@ fun MeasureScreen(
         StepsChart(data, 130.dp, touch)
     }
     PeriodBar(period, onPeriod)
-    TrendCard(data, measure, period)
-    if (period != Period.MONTH && !measure.tape) YearCard(data.values.getValue(measure), measure, data.today)
-    if (measure.group == Group.BODY) Measurements(measure, data, app.store, sourceName, { onType(it, null) }) { app.delete { delete(it) } }
-    if (!measure.fromTape) data.newest(measure)?.let { Note("From ${sourceName(data.days.getValue(measure).getValue(it).source)}.") }
+    History(data, app, measure, period, end, onPeriod, onEnd)
+    if (measure.group == Group.BODY) Measurements(measure, data, app, sourceName, { onType(it, null) }) { app.delete { delete(it) } }
+    val from = remember(data, measure, period, end) {
+        val days = data.days.getValue(measure)
+        if (period == Period.ALL) days.values.sortedByDescending { it.day }.map { it.source }.distinct() else listOfNotNull(data.newest(measure, end)?.let { days.getValue(it).source })
+    }
+    if (!measure.fromTape && from.isNotEmpty()) Note("From ${listed(from.map(sourceName))}.")
 }
 
 /** What the name alone does not tell. */
@@ -127,7 +137,7 @@ private fun ValueToday(measure: Measure, data: Snapshot, app: HealthApp, onType:
     val last = data.check.last(measure)
     if (value == null && measure.lasting && last != null) {
         Value(measure.text(last.second), size = 46)
-        Soft("on ${last.first.format(DAY_MONTH)}")
+        Soft("on ${last.first.text(data.today)}")
     } else if (value == null) {
         Missing()
         Soft(data.last(measure))
@@ -161,13 +171,73 @@ private fun PulseToday(data: Snapshot, app: HealthApp) = Card {
     Box(Modifier.padding(top = 12.dp)) { PinButton(Measure.HEART_RATE, app.tiles, app::arrange) }
 }
 
+/** How a value went over a period up to [end], below the choice of that period. [more]: what else belongs to the same time. */
 @Composable
-fun TrendCard(data: Snapshot, measure: Measure, period: Period) = Card {
-    val trend = remember(data, measure, period) { data.trend(measure, period) }
+fun History(data: Snapshot, app: HealthApp, measure: Measure, period: Period, end: LocalDate, onPeriod: (Period) -> Unit, onEnd: (LocalDate) -> Unit, more: @Composable () -> Unit = {}) {
+    // The effort of older days is never worked out.
+    Stretch(data, period, end, data.first(measure), data.since != null && measure != Measure.EFFORT, onEnd)
+    Older(data, app, period, end) {
+        TrendCard(data, measure, period, end)
+        when (period) {
+            Period.MONTH -> {}
+            Period.ALL -> YearsCard(data, measure) { onPeriod(Period.YEAR); onEnd(it) }
+            else -> if (!measure.tape && measure != Measure.EFFORT) YearCard(data.values.getValue(measure), measure, data.today, end)
+        }
+        more()
+    }
+    BackToToday(data, if (period == Period.ALL) data.today else end, onEnd)
+}
+
+/** Shows [content] once all values are read that it needs, also those before the period that it is compared with. */
+@Composable
+fun Older(data: Snapshot, app: HealthApp, period: Period, end: LocalDate, content: @Composable () -> Unit) {
+    // Today is as far as it always was: nothing waits there.
+    val there = data.since == null || period != Period.ALL && (end == data.today || data.reaches(period.start(end).minusDays(period.days + Usual.DAYS)))
+    LaunchedEffect(there) { if (!there) app.readAll() }
+    if (there) content() else Card { Soft("Reading older values …") }
+}
+
+/** Each year with its average. A tap opens it. */
+@Composable
+private fun YearsCard(data: Snapshot, measure: Measure, onOpen: (LocalDate) -> Unit) {
+    val years = remember(data, measure) {
+        fun years(values: Map<LocalDate, Double>) = YearOfValues.of(values, data.today, measure.running)
+        if (measure != Measure.BLOOD_PRESSURE) years(data.values.getValue(measure)).map { it to measure.text(it.average) }
+        else years(BloodPressure.average(data.bloodPressure) { it.upper }).zip(years(BloodPressure.average(data.bloodPressure) { it.lower })) { upper, lower -> upper to pressure(upper.average, lower.average)!! }
+    }
+    if (years.isNotEmpty()) Card {
+        Heading("Years", Modifier.padding(bottom = 6.dp))
+        for ((it, average) in years) {
+            Hairline()
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Show this year", role = Role.Button) { onOpen(minOf(LocalDate.of(it.year, 12, 31), data.today)) }.heightIn(min = 48.dp).padding(vertical = 6.dp),
+                Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+            ) {
+                Label("${it.year}", 16, weight = FontWeight.Medium)
+                Soft(if (it.days == 1) "1 day" else "${it.days} days", Modifier.weight(1f))
+                Label(average, 16, weight = FontWeight.SemiBold)
+                Icon(Sign.NEXT, palette.soft, 16.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrendCard(data: Snapshot, measure: Measure, period: Period, end: LocalDate) = Card {
+    val trend = remember(data, measure, period, end) { data.trend(measure, period, end) }
     val touch = rememberTouch(trend)
     val average = trend.average
     if (average == null) {
-        Label(if (data.check.value(measure) == null) "No values in this period" else "Only today so far", 18, color = palette.soft)
+        Label(if (end != data.today || data.check.value(measure) == null) "No values in this period" else "Only today so far", 18, color = palette.soft)
+        return@Card
+    }
+    if (period == Period.ALL) {
+        Soft(when (measure) { Measure.HEART_RATE -> "Average of each month, whole days"; Measure.MINDFULNESS -> "Average of each month, days with a session"; else -> "Average of each month" })
+        val months = trend.points.mapNotNull { it.value }
+        Value(listOf(measure.text(months.min()), measure.text(months.max())).distinct().let { if (it.size == 1) it[0] else "${measure.short(months.min())} to ${it[1]}" }, size = 30)
+        Reading(touch.value?.let { trend.reading(it, measure) }, "Lowest to highest month")
+        TrendChart(trend, measure, 150.dp, touch)
+        Soft(listOfNotNull("A point is the average of a month", DEVICES.takeIf { trend.devices.isNotEmpty() }, gapNote(measure, trend)).joinToString(". "), Modifier.padding(top = 6.dp), 13)
         return@Card
     }
     Soft(when (measure) { Measure.HEART_RATE -> "Average of whole days"; Measure.MINDFULNESS -> "Average of days with a session"; else -> "Average" })
@@ -178,9 +248,11 @@ fun TrendCard(data: Snapshot, measure: Measure, period: Period) = Card {
         else -> trend.change?.let { measure.change(it, "the ${period.before}").replaceFirstChar(Char::uppercase) } ?: "Nothing to compare with before"
     }
     Reading(touch.value?.let { trend.reading(it, measure) }, before)
-    TrendChart(trend, measure, 150.dp, touch)
+    TrendChart(trend, measure, 150.dp, touch, today = end == data.today)
     Legend(period, gapNote(measure, trend))
 }
+
+private const val DEVICES = "Dashed line: another device from here on, so the two sides can't be compared"
 
 @Composable
 private fun Legend(period: Period, gaps: String? = null) =
@@ -196,8 +268,8 @@ private fun PressureToday(data: Snapshot, app: HealthApp) = Card {
 }
 
 @Composable
-private fun PressureTrend(data: Snapshot, period: Period) = Card {
-    val (upper, lower) = remember(data, period) { data.pressure(period) }
+private fun PressureTrend(data: Snapshot, period: Period, end: LocalDate) = Card {
+    val (upper, lower) = remember(data, period, end) { data.pressure(period, end) }
     val touch = rememberTouch(upper)
     val average = pressure(upper.average, lower.average)
     if (average == null) {
@@ -206,20 +278,20 @@ private fun PressureTrend(data: Snapshot, period: Period) = Card {
     }
     Soft("Average")
     Value(average, size = 34)
-    Reading(touch.value?.let { at -> upper.reading(at) { pressure(upper.points[it].value, lower.points[it].value) } }, "Upper and lower, as the average of each day")
-    PressureChart(data, period, 150.dp, touch)
-    Legend(period)
+    Reading(touch.value?.let { at -> upper.reading(at) { pressure(upper.points[it].value, lower.points[it].value) } }, "Upper and lower, as the average of each ${if (period == Period.ALL) "month" else "day"}")
+    PressureChart(data, period, 150.dp, touch, end)
+    if (period != Period.ALL) Legend(period) else if (upper.devices.isNotEmpty()) Soft(DEVICES, Modifier.padding(top = 6.dp), 13)
 }
 
 @Composable
-fun PressureChart(data: Snapshot, period: Period, height: Dp, touch: Touch?) {
-    val (upper, lower) = remember(data, period) { data.pressure(period) }
-    TrendChart(upper, Measure.BLOOD_PRESSURE, height, touch, second = lower, average = pressure(upper.average, lower.average))
+fun PressureChart(data: Snapshot, period: Period, height: Dp, touch: Touch?, end: LocalDate = data.today) {
+    val (upper, lower) = remember(data, period, end) { data.pressure(period, end) }
+    TrendChart(upper, Measure.BLOOD_PRESSURE, height, touch, second = lower, average = pressure(upper.average, lower.average), today = end == data.today)
 }
 
 /** Every blood pressure reading, because a day can have several. */
 @Composable
-private fun Readings(data: Snapshot, sourceName: (String) -> String, onDelete: (BloodPressure) -> Unit) {
+private fun Readings(data: Snapshot, app: HealthApp, sourceName: (String) -> String, onDelete: (BloodPressure) -> Unit) {
     val all = data.bloodPressure
     if (all.isEmpty()) return
     var shown by rememberSaveable { mutableIntStateOf(MORE) }
@@ -232,7 +304,7 @@ private fun Readings(data: Snapshot, sourceName: (String) -> String, onDelete: (
             Hairline()
             Cells(time(it), listOf(it.text)) { open = it }
         }
-        if (all.size > shown) Button("Show more", Modifier.padding(top = 8.dp)) { shown += MORE }
+        More(data, app, all.size > shown) { shown += MORE }
     }
     Note("From ${all.map { it.source }.distinct().joinToString(" and ", transform = sourceName)}.")
     open?.let {
@@ -257,7 +329,7 @@ private val TABLES = listOf(
 )
 
 @Composable
-private fun Measurements(measure: Measure, data: Snapshot, store: Store, sourceName: (String) -> String, onType: (LocalDate) -> Unit, onDelete: (Measurement) -> Unit) {
+private fun Measurements(measure: Measure, data: Snapshot, app: HealthApp, sourceName: (String) -> String, onType: (LocalDate) -> Unit, onDelete: (Measurement) -> Unit) {
     val columns = TABLES.first { table -> table.any { it.first == measure } }.filter { (it, _) -> data.values.getValue(it).isNotEmpty() }
     val days = columns.flatMap { (it, _) -> data.values.getValue(it).keys }.distinct().sortedDescending()
     var shown by rememberSaveable { mutableIntStateOf(MORE) }
@@ -270,9 +342,9 @@ private fun Measurements(measure: Measure, data: Snapshot, store: Store, sourceN
             Hairline()
             Cells(name(day, data.today), columns.map { (it, _) -> data.values.getValue(it)[day]?.let(it::short) ?: "none" }) { open = day }
         }
-        if (days.size > shown) Button("Show more", Modifier.padding(top = 8.dp)) { shown += MORE }
+        More(data, app, days.size > shown) { shown += MORE }
     }
-    open?.let { day -> DayQuestion(day, data, store, sourceName, { open = null }, { open = null; onType(day) }) { open = null; onDelete(it) } }
+    open?.let { day -> DayQuestion(day, data, app.store, sourceName, { open = null }, { open = null; onType(day) }) { open = null; onDelete(it) } }
 }
 
 /** Lists what was measured on one [day], because it can be more than the table shows. What was typed is changed where it was typed. */
@@ -281,7 +353,7 @@ private fun DayQuestion(day: LocalDate, data: Snapshot, store: Store, sourceName
     val found by produceState<List<Measurement>?>(null, day, data) { value = withContext(Dispatchers.IO) { store.measurements(day) } }
     val (typed, read) = (found ?: return).partition { it.source == TYPED }
     fun values(all: List<Measurement>) = Group.BODY.measures.mapNotNull { measure -> all.firstNotNullOfOrNull { it.values[measure.metric] }?.let { "${measure.inText} ${measure.text(it)}" } }.joinToString().replaceFirstChar(Char::uppercase)
-    Question("Measured on ${day.format(DAY_MONTH)}", onCancel) {
+    Question("Measured on ${day.text(data.today)}", onCancel) {
         if (typed.isNotEmpty()) {
             Label(values(typed), 16)
             Soft("From ${sourceName(TYPED)}.")
@@ -296,7 +368,16 @@ private fun DayQuestion(day: LocalDate, data: Snapshot, store: Store, sourceName
     }
 }
 
-private fun name(day: LocalDate, today: LocalDate) = if (day == today) "Today" else day.format(DAY_MONTH)
+private fun name(day: LocalDate, today: LocalDate) = if (day == today) "Today" else day.text(today)
+
+/** Shows more of a list. What is not read yet is read for it. */
+@Composable
+private fun More(data: Snapshot, app: HealthApp, more: Boolean, onMore: () -> Unit) {
+    if (more || data.since != null) Button("Show more", Modifier.padding(top = 8.dp)) {
+        if (!more) app.readAll()
+        onMore()
+    }
+}
 
 @Composable
 private fun Cells(first: String, rest: List<String>, header: Boolean = false, onClick: (() -> Unit)? = null) = Row(
