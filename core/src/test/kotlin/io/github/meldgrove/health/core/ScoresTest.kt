@@ -213,8 +213,11 @@ class ScoresTest {
     fun `each day has the resting heart rate of its time, and only days of the same device are usual`() {
         val readings = before + (today to mapOf("band" to day(today, 30)))
         val fitter = today.minusDays(5)
-        val times = EffortTimes(today, compareBy(::rank), { day -> if (day < today.minusDays(18)) null else if (day < fitter) Effort(65.0, 190) else effort }) { use -> readings.forEach(use) }
+        // The middle of both is 50.
+        val resting = mapOf(today.minusDays(18) to 65.0, fitter to 35.0)
+        val times = EffortTimes(today, compareBy(::rank), { Effort.on(it, resting, 190) }) { use -> readings.forEach(use) }
         assertEquals("without one a day has no effort", today.minusDays(18), times.days.keys.min())
+        assertNull("higher than the highest", Effort.on(today, resting, 40))
         assertEquals(Effort.score(16 * Effort(65.0, 190).points(150.0)), times.days.getValue(today.minusDays(6)).value, 0.0)
         assertEquals(Effort.score(15 * effort.points(150.0)), times.days.getValue(fitter).value, 0.0)
         assertTrue(times.usual(24 * 60) != null)

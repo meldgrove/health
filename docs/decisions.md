@@ -109,7 +109,7 @@
 - **Effort is Banister's training impulse,** each minute weighted by the heart rate between resting
   and highest. Below 30 percent nothing counts. 100 points are a score of 63, so it never
   reaches an end. Days measured for less than two thirds are left out. Each day counts with the
-  resting heart rate of the 60 days before it, or a fitter heart would change the past.
+  resting heart rate of that day and the 60 before it, or a fitter heart would change the past.
 - **Effort misses strength training.** It needs how hard it felt, and training is not logged in this
   app. It may come from another app later.
 - **The values of the night have a wider range,** the middle 90 percent. With five values at once,

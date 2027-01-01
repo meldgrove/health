@@ -261,14 +261,15 @@ data class Usual(val low: Double, val high: Double, val min: Double, val max: Do
     }
 }
 
-/** The middle of the last [Usual.DAYS] nights of one source: how long, and from when to when, as in [Measure.FELL_ASLEEP]. */
+/** The middle of the last [Usual.DAYS] nights of the newest source: how long, and from when to when, as in [Measure.FELL_ASLEEP]. */
 data class UsualNight(val asleep: Double, val from: Double, val to: Double, val nights: Int) {
     companion object {
         /** Null with fewer than [Usual.ENOUGH] nights. */
         fun of(values: Map<Measure, Map<LocalDate, DayValue>>, today: LocalDate): UsualNight? {
-            val asleep = fromOneSource(values[Measure.SLEEP].orEmpty(), (0 until Usual.DAYS).map(today::minusDays))
-            fun middle(measure: Measure) = median(asleep.keys.mapNotNull { values[measure].orEmpty()[it]?.value })
-            return if (asleep.size < Usual.ENOUGH) null else UsualNight(median(asleep.values.toList())!!, middle(Measure.FELL_ASLEEP) ?: return null, middle(Measure.WOKE_UP) ?: return null, asleep.size)
+            val nights = (0 until Usual.DAYS).mapNotNull { values[Measure.SLEEP].orEmpty()[today.minusDays(it)] }
+            val asleep = nights.filter { it.source == nights.first().source }
+            fun middle(measure: Measure) = median(asleep.mapNotNull { values[measure].orEmpty()[it.day]?.value })
+            return if (asleep.size < Usual.ENOUGH) null else UsualNight(median(asleep.map { it.value })!!, middle(Measure.FELL_ASLEEP) ?: return null, middle(Measure.WOKE_UP) ?: return null, asleep.size)
         }
     }
 }

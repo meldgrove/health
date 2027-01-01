@@ -135,7 +135,7 @@ private fun Snapshot.scoreWord(measure: Measure): String {
         State.BELOW -> "Low $end"
         State.USUAL -> "As usual"
         State.ABOVE -> "High $end"
-        null -> if (measure == Measure.EFFORT && effort?.enough == false) "${time(effort.measured * MINUTE)} measured" else "So far"
+        null -> if (measure == Measure.EFFORT && !effort.enough) "${time(effort.measured * MINUTE)} measured" else "So far"
     }
 }
 
@@ -191,7 +191,7 @@ fun ScoreScreen(measure: Measure, data: Snapshot, app: HealthApp, period: Period
             when {
                 measure == Measure.RECOVERY && data.recoveryNights < Recovery.ENOUGH && value == null -> "Shows after ${Recovery.ENOUGH} nights with HRV and resting heart rate from the same device. So far: ${data.recoveryNights}"
                 measure == Measure.EFFORT && value == null -> if (data.pulse == null) "No heart rate today" else "It needs your resting heart rate"
-                measure == Measure.EFFORT && data.effort?.enough == false -> "Measured for too short a time today to compare it"
+                measure == Measure.EFFORT && !data.effort.enough -> "Measured for too short a time today to compare it"
                 value == null -> data.last(measure)
                 else -> data.usually(measure)
             },

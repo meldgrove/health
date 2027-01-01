@@ -120,6 +120,10 @@ class Effort(private val resting: Double, private val highest: Int) {
     fun points(bpm: Double): Double = ((bpm - resting) / (highest - resting)).coerceAtMost(1.0).let { if (it < .3) 0.0 else it * .64 * exp(1.92 * it) }
 
     companion object {
+        /** For one [day], with the middle [resting] heart rate of that time: a fitter heart must not change the days before. Null without one. */
+        fun on(day: LocalDate, resting: Map<LocalDate, Double>, highest: Int): Effort? =
+            median((0..Usual.DAYS).mapNotNull { resting[day.minusDays(it)] })?.takeIf { it < highest }?.let { Effort(it, highest) }
+
         /** Gets harder to climb towards 100, so no day is ever off the scale. */
         fun score(points: Double): Double = rounded(100 * (1 - exp(-points / 100)))
     }

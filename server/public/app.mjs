@@ -461,7 +461,6 @@ async function load() {
   // Time that somebody spent is the same on all devices, so sessions have none.
   const sources = Object.fromEntries(Object.entries(next.days).filter(([name]) => !MEASURES[name]?.sessions).map(([name, all]) => [name, new Map(all.map(([d, , s]) => [d, s]))]))
   sources.sleep = new Map(next.nights.map((n) => [n.day, n.source]))
-  sources.blood_pressure = new Map(next.bloodPressure.map((r) => [dayOf(r.time, r.offset), r.source]))
   const mean = (all) => all.reduce((a, b) => a + b, 0) / all.length
   values.blood_pressure = new Map([...Map.groupBy(next.bloodPressure, (r) => dayOf(r.time, r.offset))].map(([d, all]) => [d, [mean(all.map((r) => r.upper)), mean(all.map((r) => r.lower))]]))
   data = { ...next, values, sources, nights: new Map(next.nights.map((n) => [n.day, n])) }

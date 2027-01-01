@@ -17,6 +17,8 @@ class TodayTest {
         assertEquals(UsualNight(470.0 * MINUTE, -30.0 * MINUTE, 445.0 * MINUTE, 7), UsualNight.of(values(7), day))
         val two = values(8).mapValues { (_, all) -> all.mapValues { (at, it) -> if (at > day.minusDays(4)) it.copy(source = "new") else it } }
         assertEquals("two devices with 4 nights each", null, UsualNight.of(two, day))
+        val newer = values(20).mapValues { (_, all) -> all.mapValues { (at, it) -> if (at > day.minusDays(7)) it.copy(source = "new") else it } }
+        assertEquals("the newest counts, not the one with the most nights", 7, UsualNight.of(newer, day)!!.nights)
     }
 
     private val today = LocalDate.of(2026, 3, 1)
@@ -168,10 +170,10 @@ class TodayTest {
     }
 
     @Test
-    fun `the usual day has one source per day`() {
+    fun `the usual day is that of one source`() {
         val values = (1L..7).flatMap { listOf(SlotValue(today.minusDays(it), GADGETBRIDGE, 1, 60.0), SlotValue(today.minusDays(it), "other", 1, 90.0), SlotValue(today.minusDays(it), "other", 2, 90.0)) }
-        assertEquals(listOf(null, Usual(60.0, 60.0, 60.0, 60.0), null), usualByTime(values, 3, today))
-        assertEquals("another device since today", listOf(null, null, null), usualByTime(values + SlotValue(today, "new", 1, 60.0), 3, today))
+        assertEquals(listOf(null, Usual(60.0, 60.0, 60.0, 60.0), null), usualByTime(values, 3, today, GADGETBRIDGE))
+        assertEquals("another device since today", listOf(null, null, null), usualByTime(values, 3, today, "new"))
     }
 
     @Test

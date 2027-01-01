@@ -149,7 +149,7 @@ private fun PulseToday(data: Snapshot, app: HealthApp) = Card {
     val usual by produceState<List<Usual?>?>(null, data) {
         value = withContext(Dispatchers.IO) {
             val since = data.today.minusDays(Usual.DAYS).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            usualByTime(app.store.heartRateByTime(since, USUAL_DAY_SLOT), 24 * 60 / USUAL_DAY_SLOT, data.today, data.order.of(Metric.HEART_RATE))
+            usualByTime(app.store.heartRateByTime(since, USUAL_DAY_SLOT), 24 * 60 / USUAL_DAY_SLOT, data.today, data.newest(Measure.HEART_RATE)?.let { data.sources.getValue(Measure.HEART_RATE)[it] })
         }
     }
     val touch = rememberTouch(data)
