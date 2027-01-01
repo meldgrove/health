@@ -19,14 +19,17 @@ internal fun Usual.distance(measure: Measure, value: Double): Double =
 
 /**
  * One day next to what was usual before it. Steps and effort are compared with what is
- * usual at the same time of day: see [StepTimes] and [EffortTimes].
+ * usual at the same time of day: see [StepTimes] and [EffortTimes]. [sources]: see [Usual.of].
  */
-class DayCheck(private val values: Map<Measure, Map<LocalDate, Double>>, val day: LocalDate, steps: StepTimes? = null, effort: EffortTimes? = null) {
+class DayCheck(
+    private val values: Map<Measure, Map<LocalDate, Double>>, val day: LocalDate, steps: StepTimes? = null, effort: EffortTimes? = null,
+    sources: Map<Measure, Map<LocalDate, String>> = emptyMap(),
+) {
     private val usual = Measure.entries.filter { it.comparable }.associateWith { measure ->
         when {
             measure == Measure.STEPS && steps != null -> steps.usual(steps.until)
             measure == Measure.EFFORT && effort != null -> if (effort.enough) effort.usual(effort.until) else null
-            else -> Usual.of(values[measure].orEmpty(), day)
+            else -> Usual.of(values[measure].orEmpty(), day, sources = sources[measure])
         }
     }
 
@@ -72,9 +75,10 @@ class StepTimes(days: Map<LocalDate, List<Sample>>, private val today: LocalDate
     fun usual(minute: Int): Usual? = Usual.of(sums.keys.filter { (from[it] ?: 0) <= minute }.associateWith { at(it, minute)!! }, today)
 
     companion object {
-        /** [all]: every record with its source. Each day counts with the source of its value in [days]. */
+        /** [all]: every record with its source. Only days count that have their value in [days] from the same one as today. */
         fun of(all: List<Pair<String, Sample>>, days: Map<LocalDate, DayValue>, today: LocalDate, until: Int, from: Map<LocalDate, Int>): StepTimes {
-            val parts = all.groupBy({ it.first }, { it.second }).flatMap { (source, own) -> WholeSteps().let { own.flatMap(it::of) }.filter { days[dayOf(it.start, it.offset)]?.source == source } }
+            val source = days[today]?.source
+            val parts = WholeSteps().let { all.filter { (by) -> by == source }.flatMap { (_, record) -> it.of(record) } }.filter { days[dayOf(it.start, it.offset)]?.source == source }
             return StepTimes(parts.groupBy { dayOf(it.start, it.offset) }, today, until, from)
         }
 
@@ -137,8 +141,10 @@ private val Sample.clock get() = Math.floorMod(start + offset * 1000L, 24 * HOUR
 /** When the day of a reading ends. */
 internal val Sample.midnight get() = start + 24 * HOUR - clock
 
-/** What is usual at each time of the day, with one source per day. */
+/** What is usual at each time of the day, from the source of the newest day. */
 fun usualByTime(values: List<SlotValue>, slots: Int, today: LocalDate, by: Comparator<String> = compareBy(::rank)): List<Usual?> {
-    val picked = values.groupBy { it.day }.values.flatMap { sameDay -> sameDay.fromBest(by) { it.source } }.groupBy { it.slot }
+    val days = values.groupBy { it.day }.mapValues { (_, sameDay) -> sameDay.fromBest(by) { it.source } }
+    val source = days.maxByOrNull { it.key }?.value?.first()?.source
+    val picked = days.values.flatten().filter { it.source == source }.groupBy { it.slot }
     return List(slots) { slot -> Usual.of(picked[slot].orEmpty().associate { it.day to it.value }, today) }
 }

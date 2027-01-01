@@ -77,7 +77,7 @@ fun SleepScreen(data: Snapshot, app: HealthApp, sourceName: (String) -> String, 
         IconButton(Sign.NEXT, "Next night", enabled = ago > 0) { ago-- }
     }
     val night = data.nights[day]
-    val check = remember(data, day) { DayCheck(data.values, day) }
+    val check = remember(data, day) { DayCheck(data.values, day, sources = data.sources) }
     if (night == null) {
         DashedCard {
             Label("No sleep recorded for this night", 17, weight = FontWeight.SemiBold)
@@ -167,7 +167,7 @@ private fun Parts(parts: List<Measure>, check: DayCheck, onOpen: (Measure) -> Un
     val early = parts.filter { check.value(it) != null && check.usual(it) == null }
     if (early.isNotEmpty()) Card {
         Heading("Times and stages")
-        Soft("What is usual shows after ${Usual.ENOUGH} days")
+        Soft("What is usual shows after ${Usual.ENOUGH} nights with the same device")
         for (measure in early) {
             Hairline(Modifier.padding(top = 10.dp))
             Part(measure, check, onOpen)
@@ -267,7 +267,7 @@ fun NightsCard(data: Snapshot, count: Int, title: String = "Falling asleep and w
     val bottom = maxOf(8.0 * HOUR, shown.maxOfOrNull { awake.getValue(it) } ?: 0.0) + HOUR / 4
     Chart("Falling asleep and waking in the last $count nights", 150.dp, touch, right = 40.dp) {
         fun y(time: Double) = ((time - first) / (bottom - first) * plot).toFloat()
-        for ((values, usual) in listOf(asleep, awake).map { it to Usual.of(it, data.today) }) if (usual != null && values.isNotEmpty()) {
+        for ((values, usual) in listOf(asleep, awake).map { it to Usual.of(it, data.today, sources = data.sources[Measure.SLEEP]) }) if (usual != null && values.isNotEmpty()) {
             bar(0f, y(usual.low), wide, maxOf(2.dp.toPx(), y(usual.high) - y(usual.low)), colors.sleep.copy(alpha = .15f))
         }
         for (hour in -12..20 step 4) if (hour * HOUR >= first && hour * HOUR <= bottom) grid(y(hour.toDouble() * HOUR), "%02d:00".format((hour + 24) % 24))

@@ -254,6 +254,10 @@ class FindingsTest {
     fun `a night is on the side that somebody reads`() {
         // Half of them a few seconds under 7 hours, all shown as 7 h 0 min.
         val sleep = nights { 420.0 * MINUTE - if (it % 2 == 0) 20_000 else 0 }
+        // Two of three nights have the middle itself, and none is shorter.
+        val often = nights { if (it % 3 == 0) 8.0 * HOUR else 7.0 * HOUR }
+        val split = Finding.of(mapOf(Measure.SLEEP to often, Measure.HRV to nights { 50.0 + it % 2 }), emptyMap(), today).single { it.factor == Circumstance.SHORT_NIGHT }[Outcome.HRV]!!
+        assertEquals(listOf("Under 8 h 0 min" to 120, "Longer" to 60), listOf(split.more, split.less).map { it.name to it.values.size })
         assertEquals(emptyList<Finding.Compared>(), Finding.of(mapOf(Measure.SLEEP to sleep, Measure.HRV to nights { 50.0 }), emptyMap(), today).single { it.factor == Circumstance.SHORT_NIGHT }.compared)
     }
 

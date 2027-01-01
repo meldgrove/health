@@ -126,14 +126,17 @@ class Effort(private val resting: Double, private val highest: Int) {
 }
 
 /**
- * How the effort of each day adds up. [readings]: the heart rate per day and source.
- * The source of a day is the first one by [by]; while a chest strap measures, that counts instead.
+ * How the effort of each day adds up. The source of a day is the first one by [by]; while a chest strap measures,
+ * that counts instead. [effort]: what counts on a day, because the resting heart rate changes. A day without it is left out.
+ * [readings] hands over the heart rate per source, one day after the other: half a year of it does not fit into memory.
  */
-class EffortTimes(readings: Map<LocalDate, Map<String, List<Sample>>>, effort: Effort, private val today: LocalDate, by: Comparator<String>) {
+class EffortTimes(private val today: LocalDate, private val by: Comparator<String>, effort: (LocalDate) -> Effort?, readings: ((LocalDate, Map<String, List<Sample>>) -> Unit) -> Unit) {
     private class Day(val source: String, val points: DoubleArray, val measured: DoubleArray, val passed: IntArray, val until: Int)
 
-    private val all: Map<LocalDate, Day> = readings.mapNotNull { (day, sources) ->
-        val main = sources.filterValues { it.isNotEmpty() }.keys.let { some -> some.filterNot(::isChestStrap).ifEmpty { some } }.minWithOrNull(by) ?: return@mapNotNull null
+    private val all: Map<LocalDate, Day> = buildMap { readings { day, sources -> effort(day)?.let { add(day, sources, it) }?.let { put(day, it) } } }
+
+    private fun add(day: LocalDate, sources: Map<String, List<Sample>>, effort: Effort): Day? {
+        val main = sources.filterValues { it.isNotEmpty() }.keys.let { some -> some.filterNot(::isChestStrap).ifEmpty { some } }.minWithOrNull(by) ?: return null
         val strap = sources.keys.filter { it != main && isChestStrap(it) }.minWithOrNull(by)?.let(sources::getValue).orEmpty()
         val worn = mutableListOf<LongArray>()
         for ((it, length) in strap.withLengths()) {
@@ -175,8 +178,8 @@ class EffortTimes(readings: Map<LocalDate, Map<String, List<Sample>>>, effort: E
             measured[i] += measured[i - 1]
             if (passed[i] < 0) passed[i] = passed[i - 1] + 1
         }
-        day to Day(main, points, measured, passed, until)
-    }.toMap()
+        return Day(main, points, measured, passed, until)
+    }
 
     /** The minute up to which today was measured. */
     val until: Int = all[today]?.until ?: 0
@@ -190,8 +193,9 @@ class EffortTimes(readings: Map<LocalDate, Map<String, List<Sample>>>, effort: E
     /** Whole days, and today up to now. A day that was measured for less than two thirds is left out: it would look calm. */
     val days: Map<LocalDate, DayValue> = all.filter { (day, it) -> day == today || it.enough(DAY) }.mapValues { (day, it) -> DayValue(day, it.source, Effort.score(it.points.last())) }
 
-    /** What is usual up to a [minute] of the day. Days on which the time before it was hardly measured are left out too. */
-    fun usual(minute: Int): Usual? = Usual.of(all.filterValues { it.enough(DAY) && it.enough(minute) }.mapValues { (_, it) -> Effort.score(it.points[minute]) }, today)
+    /** What is usual up to a [minute] of the day. Days of another device, or on which the time before it was hardly measured, are left out too. */
+    fun usual(minute: Int): Usual? =
+        Usual.of(all.filterValues { it.source == all[today]?.source && it.enough(DAY) && it.enough(minute) }.mapValues { (_, it) -> Effort.score(it.points[minute]) }, today)
 
     private fun Day.enough(minute: Int) = measured[minute] * 3 >= passed[minute] * 2
 
@@ -215,7 +219,7 @@ enum class Vital(val measure: Measure, val strain: State) {
          * The middle 90 percent of the last 60 nights. Wider than [Usual], because with five values at once
          * one would be outside of that on most days.
          */
-        fun range(values: Map<LocalDate, Double>, today: LocalDate): Usual? = Usual.of(values, today, .05, Recovery.ENOUGH)
+        fun range(values: Map<LocalDate, Double>, today: LocalDate, sources: Map<LocalDate, String>? = null): Usual? = Usual.of(values, today, .05, Recovery.ENOUGH, sources)
     }
 }
 
@@ -227,8 +231,8 @@ internal fun ranks(values: List<Double>): List<Double> {
 
 /** Whether a score fits how the person rated that morning. The two are never mixed. */
 data class Agreement(val mornings: Int, private val together: Double?) {
-    /** Null until there are [ENOUGH] mornings: with fewer, chance decides too much. */
-    val fits: Boolean? get() = if (mornings < ENOUGH) null else (together ?: 0.0) >= FITS
+    /** Null until there are [ENOUGH] mornings: with fewer, chance decides too much. Also if one of the two was always the same: then nothing can go along with it. */
+    val fits: Boolean? get() = if (mornings < ENOUGH || together == null) null else together >= FITS
 
     companion object {
         const val ENOUGH = 90

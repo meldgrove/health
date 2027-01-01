@@ -294,13 +294,13 @@ private fun Felt(measure: Measure, data: Snapshot, app: HealthApp, onJournal: ()
         Heading("Does it fit your own rating?")
         Soft(
             when (agreement.fits) {
-                null -> "${agreement.mornings} of ${Agreement.ENOUGH} mornings on which you said $own. Before that, chance decides too much."
+                null -> if (agreement.mornings >= Agreement.ENOUGH) "Nobody can tell. On all ${agreement.mornings} mornings your rating or the score was the same." else "${agreement.mornings} of ${Agreement.ENOUGH} mornings on which you said $own. Before that, chance decides too much."
                 true -> "Yes. Over ${agreement.mornings} mornings your own rating was mostly higher when the score was higher."
                 false -> "No. Over ${agreement.mornings} mornings the score hardly went along with $own. Trust your own rating more than this number."
             },
             Modifier.padding(top = 4.dp),
         )
-        if (agreement.fits == null) Progress(agreement.mornings / Agreement.ENOUGH.toFloat(), palette.of(measure), Modifier.padding(top = 10.dp))
+        if (agreement.mornings < Agreement.ENOUGH) Progress(agreement.mornings / Agreement.ENOUGH.toFloat(), palette.of(measure), Modifier.padding(top = 10.dp))
         if (app.journal.on != true) Link("Turn on the journal", onJournal)
     }
 }

@@ -167,7 +167,7 @@ fun TrendCard(data: Snapshot, measure: Measure, period: Period) = Card {
     val touch = rememberTouch(trend)
     val average = trend.average
     if (average == null) {
-        Label("No values in this period", 18, color = palette.soft)
+        Label(if (data.check.value(measure) == null) "No values in this period" else "Only today so far", 18, color = palette.soft)
         return@Card
     }
     Soft(when (measure) { Measure.HEART_RATE -> "Average of whole days"; Measure.MINDFULNESS -> "Average of days with a session"; else -> "Average" })

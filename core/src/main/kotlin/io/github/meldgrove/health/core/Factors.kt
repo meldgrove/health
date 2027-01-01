@@ -108,7 +108,9 @@ private fun atMiddle(
     val source = sourceOf(all, days)
     fun shown(day: LocalDate) = all[day]?.takeIf { it.source == source }?.let { (it.value / unit).roundToLong() * unit }
     val known = days.mapNotNull(::shown)
-    val limit = median(known)?.let { (it / unit).roundToLong() * unit } ?: return null
+    val middle = median(known)?.let { (it / unit).roundToLong() * unit } ?: return null
+    // Many equal values at the middle go to the side that makes both as even as they can be.
+    val limit = listOfNotNull(middle, known.filter { it > middle }.minOrNull()).maxBy { limit -> known.count { it >= limit }.let { minOf(it, known.size - it) } }
     fun more(value: Double) = if (below) value < limit else value >= limit
     val same = known.map(::more).distinct().size < 2
     val (more, less) = names(limit)

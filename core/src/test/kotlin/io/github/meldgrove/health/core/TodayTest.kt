@@ -139,9 +139,39 @@ class TodayTest {
     }
 
     @Test
+    fun `what another device measured is not compared`() {
+        // The new one shows 10 more.
+        val values = (0L..60).associate { today.minusDays(it) to if (it < 5) 70.0 else 60.0 }
+        fun sources(days: Long) = values.mapValues { (day, _) -> if (day > today.minusDays(days)) "new" else "old" }
+        fun check(days: Long) = DayCheck(mapOf(Measure.RESTING to values), today, sources = mapOf(Measure.RESTING to sources(days))).state(Measure.RESTING)
+        assertEquals(State.ABOVE, DayCheck(mapOf(Measure.RESTING to values), today).state(Measure.RESTING))
+        assertNull("four days of the new one before today", check(5))
+        assertEquals("seven of them, three with 60", State.USUAL, check(8))
+        assertEquals("the band of an earlier day is that of its own device", 60.0, Trend.of(values, Period.MONTH, today, sources = sources(5)).points[20].usual!!.high, 0.0)
+
+        fun change(days: Long) = Trend.of(values, Period.MONTH, today, sources = sources(days)).change
+        assertNull("the new one has nothing in the weeks before", change(5))
+        assertEquals("both periods from the new one", 50.0 / 28, change(40)!!, 1e-9)
+        assertNull("two values say nothing about four weeks", Trend.of(values.filterKeys { it <= today.minusDays(26) }, Period.MONTH, today).change)
+    }
+
+    @Test
+    fun `steps are compared with days of the same device`() {
+        fun on(ago: Long, source: String) = source to steps(9, if (source == "new") 2000.0 else 1000.0).let { it.copy(start = it.start + today.minusDays(ago).toEpochDay() * 24 * HOUR, end = it.end + today.minusDays(ago).toEpochDay() * 24 * HOUR) }
+        fun usual(changed: Long): Usual? {
+            val all = (20L downTo 0).map { on(it, if (it < changed) "new" else "old") }
+            val days = all.associate { (source, it) -> dayOf(it.start, 0).let { day -> day to DayValue(day, source, it.value) } }
+            return StepTimes.of(all.map { (source, it) -> source to it }, days, today, 12 * 60, emptyMap()).usual(12 * 60)
+        }
+        assertNull(usual(5))
+        assertEquals(2000.0, usual(8)!!.low, 0.0)
+    }
+
+    @Test
     fun `the usual day has one source per day`() {
         val values = (1L..7).flatMap { listOf(SlotValue(today.minusDays(it), GADGETBRIDGE, 1, 60.0), SlotValue(today.minusDays(it), "other", 1, 90.0), SlotValue(today.minusDays(it), "other", 2, 90.0)) }
         assertEquals(listOf(null, Usual(60.0, 60.0, 60.0, 60.0), null), usualByTime(values, 3, today))
+        assertEquals("another device since today", listOf(null, null, null), usualByTime(values + SlotValue(today, "new", 1, 60.0), 3, today))
     }
 
     @Test

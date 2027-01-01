@@ -488,7 +488,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
 
     /** The average heart rate in each stretch of so many [minutes] of a day. */
     fun heartRateByTime(since: Long, minutes: Int): List<SlotValue> =
-        buildList { eachHeartRateDay(since) { day, source, readings -> addAll(heartRateByTime(day, source, readings, minutes)) } }
+        buildList { eachHeartRateDay(since) { day, sources -> for ((source, readings) in sources) addAll(heartRateByTime(day, source, readings, minutes)) } }
 
     /** Heart rate in a stretch of time, from the best source. */
     fun heartRate(from: Long, to: Long, by: Comparator<String>): List<Sample> = heartRates(from, to).let { all -> all[all.keys.minWithOrNull(by)] }.orEmpty()
@@ -502,32 +502,20 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
 
     /** The average heart rate per day and source; see [heartRateOfDay]. */
     fun averageHeartRates(since: Long, today: LocalDate): List<DayValue> =
-        buildList { eachHeartRateDay(since) { day, source, readings -> heartRateOfDay(day, readings, today)?.let { add(DayValue(day, source, it)) } } }
+        buildList { eachHeartRateDay(since) { day, sources -> for ((source, readings) in sources) heartRateOfDay(day, readings, today)?.let { add(DayValue(day, source, it)) } } }
 
-    /** The readings of each day and source, one day after the other: years of them do not fit into memory. */
-    private fun eachHeartRateDay(since: Long, use: (LocalDate, String, List<Sample>) -> Unit) {
+    /** The readings of each day per source, one day after the other: years of them do not fit into memory. */
+    fun eachHeartRateDay(since: Long, use: (LocalDate, Map<String, List<Sample>>) -> Unit) {
         val names = readableDatabase.rows("SELECT id, name FROM source WHERE $SHOWN") { getLong(0) to getString(1) }.toMap()
-        val open = mutableMapOf<Long, MutableList<Sample>>()
-        fun close(source: Long) = open.remove(source)?.let { own -> use(dayOf(own.first().start, own.first().offset), names.getValue(source), own) }
+        val open = sortedMapOf<LocalDate, MutableMap<String, MutableList<Sample>>>()
         readableDatabase.each("SELECT source, start, end, offset_s, value FROM sample WHERE type = ? AND start >= ? ORDER BY start", Metric.HEART_RATE.id, since) {
-            val source = getLong(0)
-            if (source in names) {
-                val reading = Sample(Metric.HEART_RATE, getLong(1), getLong(2), getInt(3), getDouble(4))
-                if (open[source]?.first()?.let { dayOf(it.start, it.offset) != dayOf(reading.start, reading.offset) } == true) close(source)
-                open.getOrPut(source, ::mutableListOf) += reading
-            }
+            val reading = Sample(Metric.HEART_RATE, getLong(1), getLong(2), getInt(3), getDouble(4))
+            val source = names[getLong(0)]
+            // A day is over once it is over in every time zone: a source can have been in another one.
+            while (open.isNotEmpty() && reading.start >= (open.firstKey().toEpochDay() + 1) * 24 * HOUR + 12 * HOUR) open.pollFirstEntry()!!.let { (day, sources) -> use(day, sources) }
+            if (source != null) open.getOrPut(dayOf(reading.start, reading.offset), ::mutableMapOf).getOrPut(source, ::mutableListOf) += reading
         }
-        open.keys.toList().forEach(::close)
-    }
-
-    /** Every reading since a time, per day and source. */
-    fun heartRateDays(since: Long): Map<LocalDate, Map<String, List<Sample>>> {
-        val names = readableDatabase.rows("SELECT id, name FROM source WHERE $SHOWN") { getLong(0) to getString(1) }.toMap()
-        return readableDatabase.rows(
-            "SELECT source, start, end, offset_s, value FROM sample WHERE type = ? AND start >= ? ORDER BY start", Metric.HEART_RATE.id, since,
-        ) { getLong(0) to Sample(Metric.HEART_RATE, getLong(1), getLong(2), getInt(3), getDouble(4)) }
-            .groupBy { (_, it) -> dayOf(it.start, it.offset) }
-            .mapValues { (_, all) -> all.groupBy({ it.first }, { it.second }).mapNotNull { (id, own) -> names[id]?.let { it to own } }.toMap() }
+        open.forEach(use)
     }
 
     /** Which source counts for each type: the one with values on the most days since a time. */

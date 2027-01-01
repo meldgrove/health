@@ -245,9 +245,13 @@ export const pickPressure = (readings, by) => [...Map.groupBy(readings, (r) => d
   return same.filter((r) => r.source === best)
 })
 
-/** The range of most days: 15th to 85th percentile of the 60 days before. values: Map of day to number. */
-export function usual(values, today) {
-  const sorted = [...values].filter(([day]) => day < today && day >= today - DAYS).map(([, v]) => v).sort((a, b) => a - b)
+/**
+ * The range of most days: 15th to 85th percentile of the 60 days before. values: Map of day to number. With sources, a Map too,
+ * only days count that the device of today measured, or of the newest day before it: two never measure the same.
+ */
+export function usual(values, today, sources) {
+  const source = sources && Array.from({ length: DAYS + 1 }, (_, ago) => sources.get(today - ago)).find(Boolean)
+  const sorted = [...values].filter(([day]) => day < today && day >= today - DAYS && sources?.get(day) === source).map(([, v]) => v).sort((a, b) => a - b)
   if (sorted.length < ENOUGH) return null
   const at = (share) => sorted[Math.trunc((sorted.length - 1) * share)]
   return { low: at(0.15), high: at(0.85), min: sorted[0], max: sorted.at(-1) }
@@ -261,9 +265,9 @@ export const PERIODS = {
 
 /**
  * running: a sum that still grows, such as steps. Today is then shown but not averaged.
- * enough: compared only when the period before has so many values.
+ * enough: compared only when this period and the one before have so many values, with sources (a Map of day to device) from the newest one.
  */
-export function trend(values, period, today, running = false, enough = Math.trunc(period.days / 4)) {
+export function trend(values, period, today, running = false, enough = Math.trunc(period.days / 4), sources) {
   const whole = running ? new Map([...values].filter(([day]) => day !== today)) : values
   const average = (from, to, of = whole) => {
     let sum = 0, count = 0
@@ -277,10 +281,11 @@ export function trend(values, period, today, running = false, enough = Math.trun
     points.push({ from, to, value: average(from, to, from === to ? values : whole) })
   }
   const start = points[0].from
-  const now = average(start, today)
-  const old = start - period.days
-  const before = [...values.keys()].filter((day) => day >= old && day < start).length >= enough ? average(old, start - 1) : null
-  return { points, average: now, change: now !== null && before !== null ? now - before : null }
+  const source = sources?.get(Math.max(...[...sources.keys()].filter((day) => day <= today)))
+  const alike = new Map([...whole].filter(([day]) => sources?.get(day) === source))
+  const side = (from, to) => [...alike.keys()].filter((day) => day >= from && day <= to).length >= enough ? average(from, to, alike) : null
+  const now = side(start, today), before = side(start - period.days, start - 1)
+  return { points, average: average(start, today), change: now !== null && before !== null ? now - before : null }
 }
 
 /** The stretches of points without a value, as first and last index. */
