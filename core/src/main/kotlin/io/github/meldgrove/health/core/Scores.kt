@@ -100,9 +100,7 @@ data class SleepParts(
                 val before = (1L..14).mapNotNull { nights[day.minusDays(it)] }.filter { it.sleep.isNotEmpty() }
                 val hours = if (before.size < Usual.ENOUGH) null else median(before.map { it.clock(it.fellAsleep).toDouble() })!! to median(before.map { it.clock(it.wokeUp).toDouble() })!!
                 val inHours = hours?.takeIf { (from, to) -> to > from }?.let { (from, to) ->
-                    // After the clocks went back, they show an hour again. It counts once.
-                    var until = from
-                    sleep.sumOf { (start, end) -> (minOf(night.clock(end).toDouble(), to) - maxOf(night.clock(start).toDouble(), until)).coerceAtLeast(0.0).also { until = maxOf(until, night.clock(end).toDouble()) } } / (to - from)
+                    night.clockAsleep.sumOf { (start, end) -> (minOf(end.toDouble(), to) - maxOf(start.toDouble(), from)).coerceAtLeast(0.0) } / (to - from)
                 }
                 val whole = night.wokeUp - night.fellAsleep
                 // A source that tells when somebody was awake may not have done so in this night.

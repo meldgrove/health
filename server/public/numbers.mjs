@@ -144,11 +144,11 @@ const byFirst = (a, b) => a.start - b.start || b.end - a.end || b.stages.length 
  * What a night is made of its sessions: { source, start, end, offset, startOffset, stages }. Of the time
  * that two of them share the one that began first counts. sleep: all but the time awake.
  */
-function toNight(sessions) {
-  const last = sessions.reduce((a, b) => (b.end > a.end ? b : a)), [first] = sessions
+function toNight(unsorted) {
+  const sessions = unsorted.toSorted(byFirst), last = sessions.reduce((a, b) => (b.end > a.end ? b : a)), [first] = sessions
   const stages = [], sleep = []
   let until = -Infinity, awakeSometime = 0
-  for (const s of sessions.toSorted(byFirst)) {
+  for (const s of sessions) {
     let from = Math.max(s.start, until)
     if (s.end <= from) continue
     until = s.end
@@ -163,7 +163,7 @@ function toNight(sessions) {
   }
   return {
     source: first.source, start: first.start, end: last.end, offset: last.offset, startOffset: first.startOffset ?? first.offset, day: dayOf(last.end, last.offset),
-    stages, sleep, awakeSometime, asleep: sleep.reduce((sum, [start, end]) => sum + end - start, 0) - awakeSometime, parts: sessions.map((s) => [s.start, s.end + 1])
+    stages, sleep, awakeSometime, asleep: sleep.reduce((sum, [start, end]) => sum + end - start, 0) - awakeSometime, parts: sessions.map((s) => [s.start, s.end + 1]), whole: [[first.start, last.end + 1]]
   }
 }
 
@@ -180,7 +180,7 @@ export const lowest = (night, readings) => readings.filter(([time]) => night.sle
 
 /**
  * The values of each night of something that may be measured all day. asleep: [day, average while asleep, source].
- * inNight: also while awake in between, with the number of readings. whole: without looking at the night. A source that measures often counts only while
+ * inNight: from its start to its end, with the number of readings. whole: as if the source sums it up. A source that measures often counts only while
  * asleep. One that sums up a night in a single value may write it at any time.
  */
 export function nightly(asleep, inNight, whole) {

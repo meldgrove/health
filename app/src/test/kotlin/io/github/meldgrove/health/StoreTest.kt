@@ -374,6 +374,9 @@ class StoreTest {
         fun hrv(source: String, vararg at: Pair<Double, Double>) = Record(source, "hrv", at.map { (hour, value) -> one(Metric.HRV, (hour * HOUR).toLong(), value) })
         store.put(listOf(hrv("often", 20.0 to 20.0, 24.0 to 50.0, 25.0 to 20.0, 25.5 to 20.0, 27.0 to 60.0, 28.0 to 50.0, 29.0 to 60.0, 35.0 to 20.0), hrv("once", 24.0 - 1.5 to 44.0)))
         assertEquals(mapOf("often" to 55.0, "once" to 44.0), store.asleep(Metric.HRV, night).associate { it.source to it.value })
+        val two = Night.of(listOf("a" to Session(SessionType.SLEEP, 23 * HOUR, 26 * HOUR, 0), "a" to Session(SessionType.SLEEP, 27 * HOUR, 31 * HOUR, 0))).values
+        store.put(listOf(hrv("gap", 20.0 to 20.0, 24.0 to 50.0, 26.5 to 20.0, 28.0 to 50.0, 29.0 to 56.0)))
+        assertEquals("a reading between two sessions shows how often it measures", 52.0, store.asleep(Metric.HRV, two).single { it.source == "gap" }.value, 0.0)
     }
 
     @Test

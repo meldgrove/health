@@ -200,8 +200,8 @@ export class Store {
 
   /** The same for what may be measured all day, but only tells something asleep: the value of each night. See nightly. */
   asleep(type, nights) {
-    const asleep = this.#during(type, nights, "sleep"), inNight = this.#during(type, nights, "parts")
-    const rows = nightly(asleep, inNight, AT_NIGHT.includes(type) ? this.#perDay(type) : inNight)
+    const asleep = this.#during(type, nights, "sleep"), inNight = this.#during(type, nights, "whole")
+    const rows = nightly(asleep, inNight, AT_NIGHT.includes(type) ? this.#perDay(type) : this.#during(type, nights, "parts"))
     return pickSource(type === "skin_temperature" ? againstUsual(rows) : rows, this.order(type))
   }
 

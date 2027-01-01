@@ -405,9 +405,10 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     /** The value of each night, per source, for what may be measured all day but only tells something asleep; see [nightly]. */
     fun asleep(metric: Metric, nights: Collection<Night>, since: Long = 0): List<DayValue> {
         val asleep = during(metric, nights) { it.sleep }.map { it.first }
+        val inNight = during(metric, nights) { listOf(it.start to it.end + 1) }
         // A value for the whole night may stand at its very end.
-        val inNight = during(metric, nights) { night -> night.sessions.map { it.start to it.end + 1 } }
-        return if (metric in AT_NIGHT) nightly(asleep, inNight, days(metric, since)) else nightly(asleep, inNight)
+        val whole = if (metric in AT_NIGHT) days(metric, since) else during(metric, nights) { night -> night.sessions.map { it.start to it.end + 1 } }.map { it.first }
+        return nightly(asleep, inNight, whole)
     }
 
     /** The average in some [stretches] of each night, and how many readings there are. */

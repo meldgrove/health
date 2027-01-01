@@ -39,10 +39,10 @@ internal fun timeOfAll(sessions: List<Pair<String, Session>>): Map<LocalDate, Da
 
 /**
  * The values of each night of something that may be measured all day. [asleep]: the average while asleep.
- * [inNight]: also while awake in between, with the number of readings. [whole]: without looking at the night. A source that measures
+ * [inNight]: from its start to its end, with the number of readings. [whole]: as if the source sums it up. A source that measures
  * often counts only while asleep. One that sums up a night in a single value may write it at any time.
  */
-fun nightly(asleep: List<DayValue>, inNight: List<Pair<DayValue, Int>>, whole: List<DayValue> = inNight.map { it.first }): List<DayValue> {
+fun nightly(asleep: List<DayValue>, inNight: List<Pair<DayValue, Int>>, whole: List<DayValue>): List<DayValue> {
     val often = inNight.filter { (_, readings) -> readings >= 4 }.mapTo(mutableSetOf()) { (it, _) -> it.source }
     return asleep.filter { it.source in often } + whole.filter { it.source !in often }
 }
@@ -81,17 +81,18 @@ data class BloodPressure(val source: String, val time: Long, val offset: Int, va
  * because some devices end a session when somebody gets up for a while.
  */
 data class Night(val source: String, val sessions: List<Session>) {
-    val start = sessions.minOf { it.start }
+    private val ordered = sessions.sortedWith(FIRST)
+    val start = ordered.first().start
     val end = sessions.maxOf { it.end }
 
     /** The time zone at the end, and at the start. */
-    val offset = sessions.maxBy { it.end }.offset
-    private val startOffset = sessions.minBy { it.start }.startOffset
+    val offset = ordered.maxBy { it.end }.offset
+    private val startOffset = ordered.first().startOffset
 
     /** Without the time that two sessions share: there the one that began first counts. */
     private val parts: List<Session> = buildList {
         var until = Long.MIN_VALUE
-        for (it in sessions.sortedWith(FIRST)) {
+        for (it in ordered) {
             val from = maxOf(it.start, until)
             if (it.end <= from) continue
             until = it.end
@@ -141,6 +142,20 @@ data class Night(val source: String, val sessions: List<Session>) {
 
     /** What the clock showed, in milliseconds from the midnight of its [day]. Before it less than 0. */
     fun clock(time: Long): Long = time + offsetAt(time) * 1000L - day.toEpochDay() * 24 * HOUR
+
+    /** From when to when the clock showed times at which somebody was asleep. After the clocks went back, an hour comes again: it is there once. */
+    val clockAsleep: List<Pair<Long, Long>> by lazy {
+        val parts = if (offset >= startOffset) sleep.map { (from, to) -> clock(from) to clock(to) } else {
+            var change = start
+            var after = end
+            while (after - change > 1) ((change + after) / 2).let { if (offsetAt(it) == offset) after = it else change = it }
+            val shift = -day.toEpochDay() * 24 * HOUR
+            sleep.flatMap { (from, to) -> listOf(Triple(from, minOf(to, after), startOffset), Triple(maxOf(from, after), to, offset)) }
+                .filter { (from, to) -> to > from }.map { (from, to, offset) -> from + offset * 1000L + shift to to + offset * 1000L + shift }
+        }
+        var until = Long.MIN_VALUE
+        parts.sortedBy { it.first }.mapNotNull { (from, to) -> (maxOf(from, until) to to).takeIf { to > it.first }?.also { until = to } }
+    }
 
     companion object {
         const val GAP = 90 * MINUTE

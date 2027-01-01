@@ -110,6 +110,17 @@ class ScoresTest {
         val stages = listOf(Stage(StageKind.AWAKE, at(today, 3.9), at(today, 4.1)))
         val all = Night.of(before + ("a" to Session(SessionType.SLEEP, at(today, 0.0), at(today, 8.0), 3600, stages = stages, startOffset = 7200)))
         assertEquals(1.0, SleepParts.of(all, SleepParts.NEED).getValue(today).inHours!!, .001)
+        // From midnight by the clock, which goes back from 3:00 to 2:00: awake from 2:10 to 2:20, and from 2:50 to the second 2:05.
+        val zone = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/Berlin"))
+            val start = java.time.LocalDate.of(2026, 10, 25).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val awake = listOf(130 to 140, 170 to 185).map { (from, to) -> Stage(StageKind.AWAKE, start + from * MINUTE, start + to * MINUTE) }
+            val night = Night("a", listOf(Session(SessionType.SLEEP, start, start + 8 * HOUR, 3600, stages = awake, startOffset = 7200)))
+            assertEquals(listOf(7 * HOUR, 0L, 7 * HOUR), listOf(night.clockAsleep.sumOf { (from, to) -> to - from }, night.clockAsleep.first().first, night.clockAsleep.last().second))
+        } finally {
+            java.util.TimeZone.setDefault(zone)
+        }
     }
 
     @Test

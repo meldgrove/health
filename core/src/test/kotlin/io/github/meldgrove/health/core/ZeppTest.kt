@@ -69,6 +69,7 @@ class ZeppTest {
         assertEquals(emptyList<Stage>(), others[1].stages)
         assertEquals("stages that do not add up to what the night says are left out", emptyList<Stage>(), others[2].stages)
         assertEquals("only how long somebody was awake", listOf(20 * MINUTE), others[3].stages.filter { it.kind == StageKind.AWAKE_SOMETIME }.map { it.length })
+        assertEquals(StageKind.AWAKE, others[4].stages.single().kind)
         assertEquals("nobody slept", emptyMap<LocalDate, Night>(), Night.of(listOf(ZEPP to others[4])))
         assertEquals("the clocks were changed during the night", 7200 to 3600, others[3].startOffset to others[3].offset)
     }

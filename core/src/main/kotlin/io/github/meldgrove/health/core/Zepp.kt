@@ -106,7 +106,7 @@ class Zepp(private val file: ByteArray, private val zone: ZoneId) {
             val fits = listOf(StageKind.DEEP, StageKind.LIGHT, StageKind.REM, StageKind.AWAKE).zip(row.drop(3)).all { (kind, sum) -> kinds.count { it == kind } == sum.toIntOrNull() }
             // Without the minutes only the night itself says how long somebody was awake.
             val awake = (row.last().toIntOrNull() ?: 0) * MINUTE
-            val stages = if (fits) stages(kinds, start) else if (awake in 1..end - start) listOf(Stage(StageKind.AWAKE_SOMETIME, start, start + awake)) else emptyList()
+            val stages = if (fits) stages(kinds, start) else if (awake in 1..end - start) listOf(Stage(if (awake == end - start) StageKind.AWAKE else StageKind.AWAKE_SOMETIME, start, start + awake)) else emptyList()
             yield(Record(ZEPP, "SLEEP ${row[1]}", sessions = listOf(Session(SessionType.SLEEP, start, end, offset(end), stages = stages, startOffset = offset(start)))))
         }
     }

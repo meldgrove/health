@@ -235,7 +235,7 @@ function nightCard(night) {
   const u = usual(data.values.sleep, night.day), whole = between(night)
   const at = (place) => night.start + place * (night.end - night.start)
   const parts = [value(time(night.asleep), { big: true }), u && el("p", { class: "soft" }, `Usually ${time(u.low)} to ${time(u.high)}`)]
-  if (!night.stages.some((s) => LANES.includes(s.kind))) return card(...parts, el("p", {}, `${whole}, without sleep stages`))
+  if (!night.stages.some((s) => LANES.includes(s.kind))) return card(...parts, el("p", {}, `${whole}, without sleep stages${total(night, "A") > 0 ? `. Awake for ${time(total(night, "A"))}` : ""}`))
   const title = head("Stages", whole), lane = 28
   const withStages = [...data.nights].filter(([, n]) => n.stages.length)
   // A device that does not know REM did not measure 0 minutes of it.
