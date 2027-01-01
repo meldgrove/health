@@ -106,7 +106,7 @@ function meter(measure, v, u) {
 // ---- today -------------------------------------------------------------------
 
 function tile(name) {
-  const measure = MEASURES[name], [newest] = data.bloodPressure
+  const measure = MEASURES[name], newest = data.bloodPressure.find((r) => dayOf(r.time, r.offset) <= today())
   // Of blood pressure the newest reading, not the average of the day.
   const values = measure.pair && newest ? new Map([...data.values[name], [dayOf(newest.time, newest.offset), [newest.upper, newest.lower]]]) : data.values[name]
   const now = values.get(today()), u = measure.pair || measure.sessions ? null : usual(values, today())
