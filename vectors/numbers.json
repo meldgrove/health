@@ -645,6 +645,20 @@
     "end": 1729497600000,
     "offset": 3600,
     "stages": "D0-25200,A25200-28800"
+   },
+   {
+    "source": "nodomain.freeyourgadget.gadgetbridge",
+    "start": 1729787400000,
+    "end": 1729812600000,
+    "offset": 3600,
+    "stages": "L0-25200"
+   },
+   {
+    "source": "nodomain.freeyourgadget.gadgetbridge",
+    "start": 1729787400000,
+    "end": 1729812600000,
+    "offset": 0,
+    "stages": "L0-25200"
    }
   ],
   "expected": [
@@ -810,6 +824,25 @@
     "offsets": [
      3600,
      3600
+    ]
+   },
+   {
+    "day": 20020,
+    "source": "nodomain.freeyourgadget.gadgetbridge",
+    "start": 1729787400000,
+    "end": 1729812600000,
+    "asleep": 25200000,
+    "deep": 0,
+    "awake": 0,
+    "sleep": [
+     [
+      1729787400000,
+      1729812600000
+     ]
+    ],
+    "offsets": [
+     0,
+     0
     ]
    }
   ]

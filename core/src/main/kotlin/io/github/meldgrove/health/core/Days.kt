@@ -160,8 +160,8 @@ data class Night(val source: String, val sessions: List<Session>) {
     companion object {
         const val GAP = 90 * MINUTE
 
-        /** Which of two sessions counts where they overlap. The last two only so that it is always the same one. */
-        private val FIRST = compareBy<Session>({ it.start }, { -it.end }, { -it.stages.size }, { it.stages.encode(it.start) })
+        /** Which of two sessions counts where they overlap. The last four only so that it is always the same one. */
+        private val FIRST = compareBy<Session>({ it.start }, { -it.end }, { -it.stages.size }, { it.stages.encode(it.start) }, { it.offset }, { it.startOffset })
 
         /**
          * The longest night per day: a nap in the afternoon is not the night. One without a

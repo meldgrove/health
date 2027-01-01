@@ -136,9 +136,10 @@ export const total = (night, kind) => night.stages.reduce((sum, s) => sum + (s.k
 
 const GAP = 90 * MINUTE
 
-// Which of two sessions counts where they overlap. The last two only so that it is always the same one.
+// Which of two sessions counts where they overlap. The last four only so that it is always the same one.
 const asText = (s) => s.stages.map((stage) => `${stage.kind}${(stage.start - s.start) / 1000}-${(stage.end - s.start) / 1000}`).join()
-const byFirst = (a, b) => a.start - b.start || b.end - a.end || b.stages.length - a.stages.length || (asText(a) < asText(b) ? -1 : 1)
+const byFirst = (a, b) => a.start - b.start || b.end - a.end || b.stages.length - a.stages.length || (asText(a) < asText(b) ? -1 : asText(a) > asText(b) ? 1 : 0) ||
+  a.offset - b.offset || (a.startOffset ?? a.offset) - (b.startOffset ?? b.offset)
 
 /**
  * What a night is made of its sessions: { source, start, end, offset, startOffset, stages }. Of the time
