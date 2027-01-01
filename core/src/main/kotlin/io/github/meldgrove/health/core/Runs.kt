@@ -10,7 +10,7 @@ fun runs(readings: List<Sample>, shortest: Long = 20 * MINUTE): List<List<Sample
     val runs = mutableListOf(mutableListOf(readings.first()))
     for (i in 1..readings.lastIndex) {
         val distance = readings[i].start - readings[i - 1].start
-        if (distance > shortest && distance > 2 * readings.usualDistance(i - 1)) runs += mutableListOf(readings[i]) else runs.last() += readings[i]
+        if (distance > shortest && readings.isGap(i - 1, distance)) runs += mutableListOf(readings[i]) else runs.last() += readings[i]
     }
     return runs
 }
@@ -23,7 +23,7 @@ fun lengths(readings: List<Sample>, end: Long? = null, shortest: Long = 2 * MINU
     var before = Long.MAX_VALUE
     return readings.mapIndexed { i, it ->
         val distance = ((if (i < readings.lastIndex) readings[i + 1].start else end) ?: Long.MAX_VALUE) - it.start
-        val length = if (distance <= shortest) distance.coerceAtLeast(0) else readings.usualDistance(i).let { usual -> if (distance <= 2 * usual && !readings.slowsDown(i, distance)) distance else minOf(before, usual.coerceAtLeast(1)) }
+        val length = if (distance <= shortest || !readings.isGap(i, distance)) distance.coerceAtLeast(0) else minOf(before, readings.usualDistance(i).coerceAtLeast(1))
         length.also { before = it }
     }
 }
@@ -39,6 +39,8 @@ fun average(readings: List<Sample>, end: Long? = null, shortest: Long = 2 * MINU
 const val REST = MINUTE / 6
 
 private const val NEAR = 5
+
+private fun List<Sample>.isGap(i: Int, distance: Long) = distance > 2 * usualDistance(i) || slowsDown(i, distance)
 
 /**
  * The usual time between two readings next to the one after the reading [i]: the middle of the five

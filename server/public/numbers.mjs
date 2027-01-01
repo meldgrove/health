@@ -271,6 +271,8 @@ function regularDistance(readings, i) {
 /** Whether a device measures more rarely from the reading i on: the last one of a workout says nothing about the rest after it. */
 const slowsDown = (readings, i, distance) => i > 0 && distance > 2 * Math.max(middleDistance(readings, i - NEAR, i - 1), readings[i][0] - readings[i - 1][0])
 
+const isGap = (readings, i, distance) => distance > 2 * usualDistance(readings, i) || slowsDown(readings, i, distance)
+
 /**
  * How long each reading counts: until the next one, or until end. Before a gap, and at the end
  * without an end, it counts as long as the one before it did. Nothing shorter than shortest is a gap.
@@ -279,9 +281,7 @@ export function lengths(readings, end = Infinity, shortest = 2 * MINUTE) {
   let before = Infinity
   return readings.map(([time], i) => {
     const distance = (readings[i + 1]?.[0] ?? end) - time
-    if (distance <= shortest) return before = Math.max(distance, 0)
-    const usual = usualDistance(readings, i)
-    return before = distance <= 2 * usual && !slowsDown(readings, i, distance) ? distance : Math.min(before, Math.max(usual, 1))
+    return before = distance <= shortest || !isGap(readings, i, distance) ? Math.max(distance, 0) : Math.min(before, Math.max(usualDistance(readings, i), 1))
   })
 }
 
@@ -310,7 +310,7 @@ export function runs(readings, shortest = 20 * MINUTE) {
   const result = [[readings[0]]]
   readings.slice(1).forEach((r, i) => {
     const distance = r[0] - readings[i][0]
-    if (distance > shortest && distance > 2 * usualDistance(readings, i)) result.push([r]); else result.at(-1).push(r)
+    if (distance > shortest && isGap(readings, i, distance)) result.push([r]); else result.at(-1).push(r)
   })
   return result
 }

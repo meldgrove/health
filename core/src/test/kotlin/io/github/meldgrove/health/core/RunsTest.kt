@@ -56,6 +56,7 @@ class RunsTest {
         val workout = (0 until 600).map { Sample(Metric.HEART_RATE, it * 1000L, it * 1000L, 0, 150.0) }
         val rest = (1..3).map { Sample(Metric.HEART_RATE, it * 10 * MINUTE, it * 10 * MINUTE, 0, 60.0) }
         assertEquals("only of the first nobody knows how long it held", listOf(1000L, 10 * MINUTE, 10 * MINUTE), lengths(workout + rest, end = 40 * MINUTE).drop(600))
+        assertEquals("nor does the line", listOf(601, 2), runs(workout + rest, 2 * MINUTE).map { it.size })
     }
 
     @Test

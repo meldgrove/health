@@ -157,6 +157,13 @@ class ScoresTest {
     }
 
     @Test
+    fun `what a strap measures counts once, also when it ends before the next reading of the band`() {
+        fun beats(minutes: IntProgression, bpm: (Int) -> Double) = minutes.map { at(today, 0.0).let { start -> Sample(Metric.HEART_RATE, start + it * MINUTE, start + it * MINUTE, 0, bpm(it)) } }
+        val day = mapOf("band" to beats(0..720 step 30) { if (it == 720) 150.0 else 70.0 }, "app/Polar H10/strap" to beats(720..729) { 150.0 })
+        assertEquals(Effort.score(10 * effort.points(150.0)), times(mapOf(today to day)).days.getValue(today).value, 0.0)
+    }
+
+    @Test
     fun `the last reading of a day lasts until midnight at most`() {
         val day = today.minusDays(1)
         val readings = (0..31).map { at(day, 0.0).let { start -> Sample(Metric.HEART_RATE, start + (509 + it * 30) * MINUTE, start + (509 + it * 30) * MINUTE, 0, 70.0) } }

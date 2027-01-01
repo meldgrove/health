@@ -91,13 +91,18 @@ class StepTimes(days: Map<LocalDate, List<Sample>>, private val today: LocalDate
 data class SlotValue(val day: LocalDate, val source: String, val slot: Int, val value: Double)
 
 /**
- * The average heart rate of each day from its half hours, which count once each: many devices measure
- * more often during a workout. A day that was measured for less than two thirds is left out, or one with
- * only a workout would look like a hard day. Today stays, because it is not over.
+ * The average heart rate of a day over time, from the [readings] of one source. Null if it was measured for less than
+ * two thirds of the day, or one with only a workout would look like a hard day. Not so today, because it is not over.
  */
-fun heartRateOfDays(halfHours: List<SlotValue>, today: LocalDate): List<DayValue> = halfHours.groupBy { it.day to it.source }
-    .filter { (key, own) -> key.first == today || own.size * 3 >= 48 * 2 }
-    .map { (key, own) -> DayValue(key.first, key.second, own.map { it.value }.average()) }
+fun heartRateOfDay(day: LocalDate, readings: List<Sample>, today: LocalDate): Double? {
+    val last = readings.last()
+    // Nobody knows yet how long the last one of today holds.
+    val end = last.start + if (day == today) MINUTE else 24 * HOUR - Math.floorMod(last.start + last.offset * 1000L, 24 * HOUR)
+    val lengths = lengths(readings, end)
+    // An hour more or less after the clocks were changed.
+    val whole = 24 * HOUR + (readings.first().offset - last.offset) * 1000L
+    return if (day != today && lengths.sum() * 3 < whole * 2) null else readings.indices.sumOf { readings[it].value * lengths[it] } / lengths.sum()
+}
 
 /** What is usual at each time of the day, with one source per day. */
 fun usualByTime(values: List<SlotValue>, slots: Int, today: LocalDate, by: Comparator<String> = compareBy(::rank)): List<Usual?> {

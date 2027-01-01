@@ -77,11 +77,17 @@ class StoreTest {
     }
 
     @Test
-    fun `a workout measured every second counts no more than the time around it`() {
-        store.put(listOf(Record(GADGETBRIDGE, "a", listOf(0, 10).map { one(Metric.HEART_RATE, it * MINUTE, 60.0) } + (20 * 60 until 30 * 60).map { one(Metric.HEART_RATE, it * 1000L, 120.0) })))
-        assertEquals(listOf(SlotValue(LocalDate.of(1970, 1, 1), GADGETBRIDGE, 0, 80.0)), store.heartRateByTime(0, 30))
-        for ((day, every) in listOf(1 to 60, 2 to 1)) store.put(listOf(Record(GADGETBRIDGE, "day $day", (0 until 1800 step 60).filter { it < 1500 }.plus(1500 until 1800 step every).map { one(Metric.HEART_RATE, day * 24 * HOUR + it * 1000L, if (it < 1500) 60.0 else 150.0) })))
-        assertEquals("between two stretches of ten minutes", listOf(75.0, 75.0), store.heartRateByTime(24 * HOUR, 30).map { it.value })
+    fun `each minute counts once in a part of a day`() {
+        store.put(listOf(Record(GADGETBRIDGE, "a", (0 until 15).map { one(Metric.HEART_RATE, it * MINUTE, 60.0) } + (15 * 60 until 20 * 60).map { one(Metric.HEART_RATE, it * 1000L, 120.0) })))
+        assertEquals(listOf(SlotValue(LocalDate.of(1970, 1, 1), GADGETBRIDGE, 0, 75.0)), store.heartRateByTime(0, 20))
+    }
+
+    @Test
+    fun `the average heart rate comes per day and source, without those measured too little`() {
+        fun beats(source: String, day: Int, hours: IntRange, bpm: Double) = Record(source, "$source $day", hours.flatMap { hour -> (0 until 60 step 10).map { one(Metric.HEART_RATE, (day * 24 + hour) * HOUR + it * MINUTE, bpm) } })
+        store.put(listOf(beats("a", 0, 0..23, 60.0), beats("b", 0, 0..23, 70.0), beats("a", 1, 0..9, 65.0), beats("b", 1, 5..23, 75.0), beats("a", 2, 7..7, 80.0)))
+        val all = store.averageHeartRates(0, LocalDate.ofEpochDay(2)).associate { (it.source to it.day.toEpochDay()) to it.value }
+        assertEquals(mapOf(("a" to 0L) to 60.0, ("b" to 0L) to 70.0, ("b" to 1L) to 75.0, ("a" to 2L) to 80.0), all)
     }
 
     @Test

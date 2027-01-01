@@ -195,8 +195,13 @@ class TodayTest {
     @Test
     fun `the average heart rate needs two thirds of a day, but not today`() {
         val today = LocalDate.of(2026, 3, 1)
-        fun day(ago: Long, slots: IntRange, value: Double = 60.0) = slots.map { SlotValue(today.minusDays(ago), "band", it, if (it == 20) 156.0 else value) }
-        val days = heartRateOfDays(day(3, 0..31) + day(2, 0..30) + day(1, 20..20) + day(0, 0..0), today)
-        assertEquals(mapOf(today.minusDays(3) to 63.0, today to 60.0), days.associate { it.day to it.value })
+        fun day(ago: Long, minutes: IntRange, every: Int = 1, hard: IntRange = IntRange.EMPTY) = today.minusDays(ago).let { day ->
+            val start = day.toEpochDay() * 24 * HOUR
+            day to minutes.filter { it % every == 0 || it in hard }.map { Sample(Metric.HEART_RATE, start + it * MINUTE, start + it * MINUTE, 0, if (it in hard) 170.0 else 60.0) }
+        }
+        fun of(vararg days: Pair<LocalDate, List<Sample>>) = days.mapNotNull { (day, own) -> heartRateOfDay(day, own, today)?.let { today.toEpochDay() - day.toEpochDay() to it } }.toMap()
+        assertEquals(mapOf(3L to 60.0, 0L to 60.0), of(day(3, 0 until 960), day(2, 0 until 959), day(1, 600..660, hard = 600..660), day(0, 0..0)))
+        // A workout from 12:29 to 13:00, whatever the device does during the rest of the day.
+        for (every in listOf(1, 5, 30)) assertEquals("every $every minutes", 62.4, of(day(1, 0 until 1440, every, 749 until 780)).getValue(1), .1)
     }
 }
