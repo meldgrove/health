@@ -280,6 +280,14 @@ test("of a profile only what changed on a phone counts", () => {
   from(phone, 7, { sex: "male", height: null })
   from(1, 14, { sex: null, height: 180 })
   assert.deepEqual(store.profile(), { sex: "male", height: null }, "what was deleted stays deleted")
+  const next = JSON.parse(store.restore()[0]).phone
+  from(phone, 8, { sex: "female", height: null })
+  from(next, 1, { sex: null, height: null })
+  assert.deepEqual(store.profile(), { sex: null, height: null }, "deleted before the first package")
+  const last = JSON.parse(store.restore()[0]).phone
+  from(next, 2, { sex: null, height: 170 })
+  from(last, 1, { sex: null, height: null })
+  assert.deepEqual(store.profile(), { sex: null, height: 170 }, "changed on the other phone since the file")
   const only = newStore()
   from(1, 1, { height: 180 }, only)
   assert.deepEqual(only.restore().map((text) => JSON.parse(text)).map((p) => [p.parts, p.profile, p.sheets]), [[1, { height: 180 }, []]], "without any measurement")

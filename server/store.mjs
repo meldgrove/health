@@ -173,8 +173,9 @@ export class Store {
       }
     }
     const highestHeartRate = this.meta("highest"), profile = this.meta("profile")
-    if (!texts.length && profile) texts.push([])
+    if (!texts.length && (profile ?? highestHeartRate) !== null) texts.push([])
     this.setMeta("restored", phone)
+    if (profile) this.setMeta(`profile ${phone}`, profile)
     return texts.map((sheets, i) => `{"version":1,"part":${i + 1},"parts":${texts.length},"phone":${phone},"highestHeartRate":${highestHeartRate},"profile":${profile},"sheets":[${sheets.join(",")}]}`)
   }
 
