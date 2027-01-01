@@ -51,6 +51,6 @@ class RestoreImport(app: HealthApp) : FileImport(app) {
         val (count, file) = app.sync.restore(bytes(uri))
         file.highestHeartRate?.let(app::restoreHighestHeartRate)
         file.profile?.let { app.tell(app.profile.filledFrom(it)) }
-        result = if (count == 0) "Everything in this file is here now." else "Restored: %,d values.".format(Locale.ENGLISH, count)
+        result = if (count == 0) "Restore complete, without new values." else "Restored: %,d values.".format(Locale.ENGLISH, count)
     }
 }
