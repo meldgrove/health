@@ -116,8 +116,9 @@ export function nights(sessions, by) {
         if (s.end > last.end) Object.assign(last, { end: s.end, offset: s.offset })
         last.stages.push(...s.stages)
         last.asleep += s.end - s.start
+        last.parts.push([s.start, s.end])
       } else {
-        last = { source, start: s.start, end: s.end, offset: s.offset, stages: [...s.stages], asleep: s.end - s.start }
+        last = { source, start: s.start, end: s.end, offset: s.offset, stages: [...s.stages], asleep: s.end - s.start, parts: [[s.start, s.end]] }
         all.push(last)
       }
     }
@@ -134,10 +135,38 @@ export function nights(sessions, by) {
   return result
 }
 
+/** One source per day. values: [day, value, source]. */
+export const pickSource = (values, by) => [...Map.groupBy(values, (v) => v[0]).values()].map((same) => {
+  const best = bestSource(same.map((v) => v[2]), by)
+  return same.find((v) => v[2] === best)
+}).sort((a, b) => a[0] - b[0])
+
+/** The time of all sessions that begin on a day, per source. */
+export const timePerDay = (sessions) => [...Map.groupBy(sessions, (s) => `${dayOf(s.start, s.offset)} ${s.source}`).values()]
+  .map((own) => [dayOf(own[0].start, own[0].offset), own.reduce((sum, s) => sum + s.end - s.start, 0), own[0].source])
+
+const DAYS = 60, ENOUGH = 7
+
+/**
+ * How far each day is from what was usual before it: the median of the 60 days before. Days
+ * with fewer than 7 values before them are left out. Per source, because two devices never
+ * measure the same skin.
+ */
+export const againstUsual = (values) => [...Map.groupBy(values, (v) => v[2]).values()].flatMap((own) => own.flatMap(([day, value, source]) => {
+  const before = own.filter((v) => v[0] < day && v[0] >= day - DAYS).map((v) => v[1]).sort((a, b) => a - b)
+  return before.length < ENOUGH ? [] : [[day, value - (before[(before.length - 1) >> 1] + before[before.length >> 1]) / 2, source]]
+}))
+
+/** All blood pressure readings of one source per day. readings: { source, time, offset, upper, lower }. */
+export const pickPressure = (readings, by) => [...Map.groupBy(readings, (r) => dayOf(r.time, r.offset)).values()].flatMap((same) => {
+  const best = bestSource(same.map((r) => r.source), by)
+  return same.filter((r) => r.source === best)
+})
+
 /** The range of most days: 15th to 85th percentile of the 60 days before. values: Map of day to number. */
 export function usual(values, today) {
-  const sorted = [...values].filter(([day]) => day < today && day >= today - 60).map(([, v]) => v).sort((a, b) => a - b)
-  if (sorted.length < 7) return null
+  const sorted = [...values].filter(([day]) => day < today && day >= today - DAYS).map(([, v]) => v).sort((a, b) => a - b)
+  if (sorted.length < ENOUGH) return null
   const at = (share) => sorted[Math.trunc((sorted.length - 1) * share)]
   return { low: at(0.15), high: at(0.85), min: sorted[0], max: sorted.at(-1) }
 }
@@ -190,10 +219,85 @@ export function zoneTimes(readings, end, highest) {
 }
 
 /** Splits readings where values are missing. */
-export function runs(readings) {
+export function runs(readings, shortest = 20 * MINUTE) {
   if (!readings.length) return []
-  const gap = Math.max(20 * MINUTE, 3 * usualDistance(readings))
+  const gap = Math.max(shortest, 3 * usualDistance(readings))
   const result = [[readings[0]]]
   readings.slice(1).forEach((r, i) => { if (r[0] - readings[i][0] > gap) result.push([r]); else result.at(-1).push(r) })
   return result
+}
+
+// ---- workouts ----------------------------------------------------------------
+
+/** What these sports count pace by, in meters: [per, distance always in meters]. All others have a speed. */
+const PACE = { 1: [500, true], 9: [500, true], 7: [100, true], 12: [100, true], 13: [100, true], 3: [1000], 4: [1000], 6: [1000], 10: [1000], 56: [1000] }
+
+export const number = (value, digits = 0) => value.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits })
+
+/** sport: its number. */
+export const speedTitle = (sport) => PACE[sport] ? "pace" : "speed"
+
+/** From meters per second: "2:05 /500 m", or "24.3 km/h" where nobody counts in pace. */
+export function speedText(sport, value) {
+  const [per] = PACE[sport] ?? []
+  if (!per) return `${number(value * 3.6, 1)} km/h`
+  // Slower than an hour per kilometer.
+  if (value < 1 / 3.6) return "standing"
+  const seconds = Math.round(per / value)
+  return `${Math.trunc(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} /${per === 1000 ? "km" : `${per} m`}`
+}
+
+export const distanceText = (sport, meters) => PACE[sport]?.[1] || meters < 1000 ? `${number(meters)} m` : `${number(meters / 1000, 2)} km`
+
+/**
+ * Adds up stretches of one source. Some apps write a total and its parts: what lies inside a
+ * stretch that is already counted does not count again. rows: { start, end, value }.
+ */
+export function addUp(rows) {
+  let until = -Infinity, sum = null
+  for (const row of rows.toSorted((a, b) => a.start - b.start || b.end - a.end)) if (row.start >= until) { until = row.end; sum += row.value }
+  return sum
+}
+
+/**
+ * An activity as its first recording measured it. What that did not measure comes from the first
+ * of the others that did. Only what was measured: nothing here stands for a missing value.
+ * recordings: { source, start, end, samples: type to rows }. divided: the average speed is distance
+ * divided by time, and by how much if not by the time of the activity, otherwise 0.
+ */
+export function combined(recordings, sport) {
+  const [lead] = recordings, facts = [], curves = {}, borrowed = []
+  let note = null
+  for (const [detail, types] of Object.entries(DETAILS)) {
+    const from = recordings.find((r) => types.some((type) => r.samples[type]?.length))
+    if (!from) continue
+    if (from.source !== lead.source) borrowed.push([from.source, detail])
+    const rows = (type) => from.samples[type] ?? []
+    const average = (type) => rows(type).length ? rows(type).reduce((sum, r) => sum + r.value, 0) / rows(type).length : null
+    const put = (name, value, text) => { if (value !== null) facts.push([name, text(value)]) }
+    const length = from.end - from.start
+    if (detail === "distance") {
+      const distance = addUp(rows("distance")), divided = distance !== null && length > 0
+      put("Distance", distance, (v) => distanceText(sport, v))
+      put(`Average ${speedTitle(sport)}`, divided ? distance / (length / 1000) : average("speed"), (v) => speedText(sport, v))
+      // The time that speed is over, if another recording measured the distance and took longer or shorter.
+      if (divided) note = length === lead.end - lead.start ? 0 : length
+    }
+    if (detail === "power") put("Average power", average("power"), (v) => `${number(v)} W`)
+    if (detail === "cadence") {
+      put("Average cadence", average("cycling_cadence"), (v) => `${number(v)} rpm`)
+      put("Average cadence", average("step_cadence"), (v) => `${number(v)} steps/min`)
+    }
+    if (detail === "elevation") put("Elevation gained", addUp(rows("elevation_gained")), (v) => `${number(v)} m`)
+    if (detail === "calories") {
+      put("Active calories", addUp(rows("active_calories")), (v) => `${number(v)} kcal`)
+      put("Total calories", addUp(rows("total_calories")), (v) => `${number(v)} kcal`)
+    }
+    // Within the time of the first one, because all curves have the same axis.
+    for (const type of ["speed", "power"]) if (types.includes(type)) {
+      const readings = rows(type).filter((r) => r.start >= lead.start && r.start <= lead.end).map((r) => [r.start, r.value])
+      if (readings.length > 1) curves[type] = readings
+    }
+  }
+  return { sport, facts, curves, borrowed, divided: note }
 }

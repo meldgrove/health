@@ -30,9 +30,8 @@ A **sheet** holds all values of one type from one source that start on one day (
 It replaces the earlier sheet of that day; an empty one means that the values were
 deleted. So nothing has to arrive in order or only once.
 
-The server gets what the screens of the app can show. The dashboard does not show
-all of it yet: breathing, blood oxygen, skin temperature, VO₂ max, blood pressure,
-mindfulness, workout details and the journal are only stored. What its source has deleted but
+The server gets what the screens of the app can show. The dashboard shows it too, except
+the journal, which is only stored, and the three scores, which the app works out itself. What its source has deleted but
 the app keeps is sent; what is deleted in the app also goes from the server. If
 another person is chosen in openScale, their values replace the ones before, and those
 put aside stay on the phone only. The type of an activity a person chose is sent as

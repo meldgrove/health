@@ -108,6 +108,37 @@ class VectorsTest {
                     add(JsonObject(it + mapOf("average" to num(trend.average), "change" to num(trend.change), "points" to JsonArray(trend.points.map { num(it.value) }))))
                 }
             })
+            put("againstUsual", file["againstUsual"]!!.jsonObject.let { given ->
+                val all = given["values"]!!.jsonArray.map { it.jsonArray }.map { (day, value, source) -> DayValue(LocalDate.ofEpochDay(day.jsonPrimitive.long), source.jsonPrimitive.content, value.jsonPrimitive.content.toDouble()) }
+                JsonObject(given + ("expected" to dayValues(againstUsual(all))))
+            })
+            put("timePerDay", file["timePerDay"]!!.jsonObject.let { given ->
+                val all = given["sessions"]!!.jsonArray.map { it.jsonObject }.map { it.text("source") to Session(SessionType.MINDFULNESS, it.number("start"), it.number("end"), it.number("offset").toInt()) }
+                JsonObject(given + ("expected" to dayValues(timePerDay(all))))
+            })
+            put("pressure", file["pressure"]!!.jsonObject.let { given ->
+                val all = given["readings"]!!.jsonArray.map { it.jsonObject }.map { BloodPressure(it.text("source"), it.number("time"), it.number("offset").toInt(), it.number("upper").toDouble(), it.number("lower").toDouble()) }
+                JsonObject(given + ("expected" to JsonArray(BloodPressure.pick(all).map { JsonPrimitive(it.time) })))
+            })
+            put("sports", JsonObject(Sport.entries.associate { "${it.id}" to JsonArray(listOf(it.speedTitle, it.speed(3.21), it.speed(0.2), it.distance(950.4), it.distance(12345.6)).map(::JsonPrimitive)) }))
+            put("details", JsonArray(file["details"]!!.jsonArray.map { it.jsonObject }.map { given ->
+                val sport = given["sport"]?.jsonPrimitive?.int?.let { id -> Sport.entries.first { it.id == id } }
+                val all = given["recordings"]!!.jsonArray.map { it.jsonObject }.map { own ->
+                    val samples = own["samples"]!!.jsonObject.map { (type, rows) ->
+                        val metric = Metric.entries.first { Sheet.typeOf(it) == type }
+                        metric to rows.jsonArray.map { it.jsonArray }.map { (start, end, value) -> Sample(metric, start.jsonPrimitive.long, end.jsonPrimitive.long, 0, value.jsonPrimitive.content.toDouble()) }
+                    }.toMap()
+                    Workout(own.text("source"), Session(SessionType.ACTIVITY, own.number("start"), own.number("end"), 0), samples, sport)
+                }
+                val found = Combined(all.first(), all.drop(1))
+                fun curve(metric: Metric) = JsonArray(found.readings(metric).takeIf { it.size > 1 }.orEmpty().map { num(it.value) })
+                JsonObject(given + ("expected" to obj(
+                    "facts" to JsonArray(found.facts.map { JsonArray(listOf(JsonPrimitive(it.name), JsonPrimitive(it.value))) }),
+                    "speed" to curve(Metric.SPEED), "power" to curve(Metric.POWER),
+                    "borrowed" to JsonObject(found.borrowed.mapValues { (_, details) -> JsonArray(details.map { JsonPrimitive(it.title) }) }),
+                    "divided" to if (found.speedFromDistance) JsonPrimitive(found.speedTime ?: 0) else JsonNull,
+                )))
+            }))
             put("zones", buildJsonArray {
                 for (it in file["zones"]!!.jsonArray.map { it.jsonObject }) {
                     val readings = it["readings"]!!.jsonArray.map { r -> r.jsonArray.let { (time, bpm) -> Sample(Metric.HEART_RATE, time.jsonPrimitive.long, time.jsonPrimitive.long, 0, bpm.jsonPrimitive.content.toDouble()) } }
@@ -116,6 +147,8 @@ class VectorsTest {
             })
         })
     }
+
+    private fun dayValues(all: List<DayValue>) = JsonArray(all.sortedWith(compareBy({ it.day }, { it.source })).map { JsonArray(listOf(JsonPrimitive(it.day.toEpochDay()), num(it.value), JsonPrimitive(it.source))) })
 
     private fun obj(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pairs))
 
