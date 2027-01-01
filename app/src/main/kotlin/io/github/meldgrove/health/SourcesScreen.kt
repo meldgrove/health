@@ -71,7 +71,7 @@ class SourceStates(val healthConnect: Status, val openScale: Status, val zepp: S
     companion object {
         private const val WAITING = "Nothing has arrived yet"
 
-        fun of(app: HealthApp) = SourceStates(healthConnect(app), openScale(app), imported(app, ZEPP, app.zepp))
+        fun of(app: HealthApp) = SourceStates(healthConnect(app), openScale(app), if (app.zepp.waiting != null) Status("Waits for its password", warn = true) else imported(app, ZEPP, app.zepp))
 
         private fun healthConnect(app: HealthApp): Status {
             val connect = app.healthConnect
@@ -209,7 +209,7 @@ private fun Arrived(app: HealthApp, sourceName: (String) -> String, access: Bool
             }
         }
     }
-    Button(if (app.reading) "Reading …" else "Read again", enabled = !app.reading, onClick = app::read)
+    if (access) Button(if (app.reading) "Reading …" else "Read again", enabled = !app.reading, onClick = app::read)
 }
 
 private const val NOTHING = "Nothing yet"
