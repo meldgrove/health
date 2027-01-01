@@ -87,7 +87,7 @@ const commands = {
       for (let column = -4; column < code.getModuleCount() + 4; column++) line += " ▄▀█"[(dark(row, column) ? 2 : 0) + (dark(row + 1, column) ? 1 : 0)]
       console.log(`\x1b[30;107m${line}\x1b[0m`)
     }
-    console.log(`\n${link}\n\nWhoever has this can read your health data. Scan the code with the phone's camera,\nor copy the link and paste it in Health > Settings > Sources and encrypted copy.`)
+    console.log(`\n${link}\n\nWhoever has this can read your health data. Scan the code with the phone's camera,\nor copy the link and paste it in Health > Settings > Encrypted copy.`)
   },
 
   async restore(file) {
@@ -100,7 +100,7 @@ const commands = {
     store.close()
     if (!texts.length) throw new Problem("Nothing is stored here yet.")
     writeSecret(file, sealAll(config.key, texts))
-    console.log(`Written to ${file}. Connect the new phone with the link first, then bring the file there and choose it in\nHealth > Settings > Sources and encrypted copy > Restore from a file. Only a phone with the link can read it.`)
+    console.log(`Written to ${file}. Connect the new phone with the link first, then bring the file there and choose it in\nHealth > Settings > Encrypted copy > Restore from a file. Only a phone with the link can read it.`)
   },
 
   async fetch() {

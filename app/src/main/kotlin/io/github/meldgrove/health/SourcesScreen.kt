@@ -1,8 +1,8 @@
 package io.github.meldgrove.health
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,25 +14,24 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Metric
+import io.github.meldgrove.health.core.OPEN_SCALE
 import io.github.meldgrove.health.core.Order
 import io.github.meldgrove.health.core.Sheet
 import io.github.meldgrove.health.core.TYPED
-import io.github.meldgrove.health.core.OPEN_SCALE
+import io.github.meldgrove.health.core.ZEPP
+import io.github.meldgrove.health.core.isImport
 import io.github.meldgrove.health.core.records
+import io.github.meldgrove.health.core.shortText
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -41,36 +40,98 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 private val MOMENT = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH)
 private val OLD_MOMENT = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)
 
-private fun moment(time: Long): String =
-    Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).let { (if (it.year == LocalDate.now().year) MOMENT else OLD_MOMENT).format(it) }
+/** "today, 13:20", "3 Jan, 13:20" or "3 Jan 2025" */
+internal fun moment(time: Long): String = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).let {
+    val today = LocalDate.now()
+    if (it.toLocalDate() == today) "today, ${TIME.format(it)}" else (if (it.year == today.year) MOMENT else OLD_MOMENT).format(it)
+}
 
-private class Line(val title: String, val delivered: List<Delivered>, val state: String?)
+internal fun month(time: Long): String = MONTH.format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()))
 
-/** Not a data class: the same link opened again is a new question, and the page scrolls to it. */
-class Offer(val mailbox: Mailbox)
+/** "Jun 2026 to Dec 2026" */
+internal fun months(span: Pair<Long, Long>): String = listOf(span.first, span.second).map(::month).distinct().joinToString(" to ")
 
-/** Where the data comes from, what is allowed, and what went wrong. */
-@Composable
-fun SourcesScreen(
-    app: HealthApp, sourceName: (String) -> String, onAllowHealthConnect: () -> Unit, onAllowOpenScale: () -> Unit, onAllowNetwork: () -> Unit, onAllowBackground: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onPickZepp: () -> Unit, onPickRestore: () -> Unit,
-    offered: Offer?, pasteProblem: String?, onPaste: () -> Unit, onAnswer: (Boolean) -> Unit, onBack: () -> Unit,
-) = Screen(offered) {
-    val change by app.changes.collectAsState()
-    PageTitle("Sources", "Where your values come from", onBack)
-    if (offered != null) Card {
-        Label("Send your health data to ${offered.mailbox.host}?", 18, weight = FontWeight.SemiBold)
-        Label("Everything stored in this app and everything new goes there, encrypted. Whoever made the link can read it.", 16, Modifier.padding(top = 6.dp))
-        Label("Only agree if you made the link yourself on your own server.", 16, Modifier.padding(top = 6.dp), FontWeight.SemiBold)
-        Button("Send my data there", Modifier.padding(top = 12.dp)) { onAnswer(true) }
-        QuietButton("Cancel", Modifier.padding(top = 8.dp)) { onAnswer(false) }
+/** How a source is doing, in a few words. [warn]: it needs the person. [there]: it has delivered something. */
+class Status(val text: String, val warn: Boolean = false, val there: Boolean = false)
+
+/** All that is listed on the page Sources. Read from the database, so not on the main thread. */
+class SourceStates(val healthConnect: Status, val openScale: Status, val zepp: Status) {
+    /** For the page that leads there: what needs the person first. */
+    val all: Status = listOf("Health Connect" to healthConnect, "openScale" to openScale, "Zepp" to zepp).let { all ->
+        val there = all.count { it.second.there }
+        all.find { it.second.warn }?.let { (name, status) -> Status("$name: ${status.text.replaceFirstChar(Char::lowercase)}", warn = true) } ?: Status(if (there == 0) "Nothing connected yet" else if (there == 1) "1 source, all fine" else "$there sources, all fine")
     }
 
-    Heading("Health Connect")
+    companion object {
+        fun of(app: HealthApp) = SourceStates(healthConnect(app), openScale(app), imported(app, ZEPP))
+
+        private fun healthConnect(app: HealthApp): Status {
+            val connect = app.healthConnect
+            val types = HealthConnect.Type.entries
+            val missing = types.count { !connect.allowed(it.permission) }
+            val newest = app.store.span { !it.startsWith(OPEN_SCALE) && it != TYPED && !isImport(it) }?.second
+            fun warn(text: String) = Status(text, warn = true, there = newest != null)
+            return when {
+                !connect.available -> Status("Not on this phone")
+                missing == types.size -> if (newest == null) Status("Not connected") else warn("No access any more")
+                types.any { connect.allowed(it.permission) && app.store.progress(it.name)?.error != null } -> warn("Some data could not be read")
+                missing > 0 -> warn(if (missing == 1) "1 type is not allowed" else "$missing types are not allowed")
+                !connect.allowed(HealthConnect.HISTORY) -> warn("Only the last 30 days are allowed")
+                newest == null -> Status("Nothing has arrived yet")
+                else -> Status("Newest ${moment(newest)}", there = true)
+            }
+        }
+
+        private fun openScale(app: HealthApp): Status {
+            val newest = app.store.span { it == OPEN_SCALE }?.second
+            return when {
+                !app.openScale.installed -> Status("Not installed", there = newest != null)
+                !app.openScale.allowed -> if (newest == null) Status("Not connected") else Status("No access any more", warn = true, there = true)
+                app.store.progress(OPEN_SCALE)?.error != null -> Status("Could not be read", warn = true, there = newest != null)
+                newest == null -> Status("Nothing has arrived yet")
+                else -> Status("Newest ${moment(newest)}", there = true)
+            }
+        }
+
+        private fun imported(app: HealthApp, source: String): Status {
+            val span = app.store.span { it == source } ?: return Status("Bring your old data here")
+            return Status(months(span), there = true)
+        }
+    }
+}
+
+/** Null until the database has answered. */
+@Composable
+fun sourceStates(app: HealthApp): SourceStates? {
+    val change by app.changes.collectAsState()
+    return produceState<SourceStates?>(null, change) { value = withContext(Dispatchers.IO) { SourceStates.of(app) } }.value
+}
+
+/** Where the values come from, one line each. Everything else is a page further. */
+@Composable
+fun SourcesScreen(app: HealthApp, onHealthConnect: () -> Unit, onOpenScale: () -> Unit, onZepp: () -> Unit, onFirst: () -> Unit, onBack: () -> Unit) = Screen {
+    val states = sourceStates(app)
+    fun way(title: String, status: Status?, open: () -> Unit) = WayTo(title, status?.text ?: " ", status?.warn == true, open)
+    PageTitle("Sources", "", onBack)
+    Section("Connection")
+    Ways(listOf(way("Health Connect", states?.healthConnect, onHealthConnect), way("openScale", states?.openScale, onOpenScale)))
+    Section("Import")
+    Ways(listOf(way("Zepp", if (app.zepp.running) Status("Importing …") else states?.zepp, onZepp)))
+    if (choices(app).isNotEmpty()) Way("Which source counts", "Where several measure the same", onFirst)
+}
+
+@Composable
+private fun Section(text: String) = Label(text, 14, Modifier.padding(start = 4.dp, top = 8.dp).semantics { heading() }, FontWeight.SemiBold, palette.soft)
+
+@Composable
+fun HealthConnectScreen(app: HealthApp, sourceName: (String) -> String, onAllow: () -> Unit, onBack: () -> Unit) = Screen {
+    app.changes.collectAsState().value
+    PageTitle("Health Connect", "", onBack)
     val types = HealthConnect.Type.entries
     val missing = types.filter { !app.healthConnect.allowed(it.permission) }
     val history = app.healthConnect.allowed(HealthConnect.HISTORY)
@@ -84,23 +145,29 @@ fun SourcesScreen(
         }
         if (app.healthConnect.available && (missing.isNotEmpty() || !history)) {
             Soft("Android then asks for access to past data on a second page. Turn it on there too.", Modifier.padding(top = 4.dp))
-            Button("Allow access", Modifier.padding(top = 12.dp), onClick = onAllowHealthConnect)
+            Button("Allow access", Modifier.padding(top = 12.dp), onClick = onAllow)
         }
     }
+    if (missing.size < types.size) Arrived(app, sourceName) { it != TYPED && !it.startsWith(OPEN_SCALE) && !isImport(it) }
+}
 
-    Heading("openScale")
+@Composable
+fun OpenScaleScreen(app: HealthApp, sourceName: (String) -> String, onAllow: () -> Unit, onBack: () -> Unit) = Screen {
+    app.changes.collectAsState().value
+    PageTitle("openScale", "", onBack)
+    val people = app.openScale.people
     Card {
         when {
             !app.openScale.installed -> Label("Not installed. openScale reads many Bluetooth scales, and this app takes weight, body fat and muscle from it.", 16)
             !app.openScale.allowed -> {
                 Label("Allow this app to read weight, body fat and muscle from openScale.", 16)
-                Button("Allow access to openScale", Modifier.padding(top = 12.dp), onClick = onAllowOpenScale)
+                Button("Allow access to openScale", Modifier.padding(top = 12.dp), onClick = onAllow)
             }
-            app.openScale.people.isEmpty() -> Label("Allowed, but openScale has no person yet.", 16)
-            app.openScale.people.size == 1 -> Label("Reads the measurements of ${app.openScale.people.single().name}.", 16)
+            people.isEmpty() -> Label("Allowed, but openScale has no person yet.", 16)
+            people.size == 1 -> Label("Reads the measurements of ${people.single().name}.", 16)
             else -> {
                 Label("Whose measurements?", 16)
-                for ((id, name) in app.openScale.people) Row(
+                for ((id, name) in people) Row(
                     Modifier.fillMaxWidth().selectable(id == app.openScale.person, enabled = !app.reading, role = Role.RadioButton) { app.openScale.person = id; app.read() }.padding(vertical = 13.dp),
                     Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
                 ) {
@@ -110,14 +177,20 @@ fun SourcesScreen(
             }
         }
     }
+    if (app.openScale.allowed) Arrived(app, sourceName) { it == OPEN_SCALE }
+}
 
-    Heading("Zepp")
-    ZeppCard(app, change, onPickZepp)
+private class Line(val title: String, val delivered: List<Delivered>, val state: String?)
 
-    Heading("What has arrived")
-    val lines by produceState(emptyList<Line>(), change) { value = withContext(Dispatchers.IO) { lines(app) } }
-    if (lines.isEmpty()) Card { Label(NOTHING, 16, color = palette.soft) } else Card {
-        lines.forEachIndexed { i, line ->
+/** What some sources have delivered of each type, and what went wrong. */
+@Composable
+private fun Arrived(app: HealthApp, sourceName: (String) -> String, from: (String) -> Boolean) {
+    val change by app.changes.collectAsState()
+    val lines by produceState<List<Line>?>(null, change) { value = withContext(Dispatchers.IO) { lines(app, from) } }
+    Section("What has arrived")
+    Card {
+        if (lines?.isEmpty() == true) Label(NOTHING, 16, color = palette.soft)
+        lines.orEmpty().forEachIndexed { i, line ->
             if (i > 0) Hairline()
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp)) {
                 Label(line.title, 15, Modifier.weight(1f))
@@ -132,90 +205,59 @@ fun SourcesScreen(
         }
     }
     Button(if (app.reading) "Reading …" else "Read again", enabled = !app.reading, onClick = app::read)
-
-    val order = app.snapshot?.order
-    val choices by produceState(emptyList<Choice>(), order) { value = if (order == null) emptyList() else withContext(Dispatchers.IO) { choices(app.store, order) } }
-    if (choices.isNotEmpty()) FirstSource(choices, app, sourceName)
-
-    Heading("Encrypted copy")
-    val sync = remember(change) { app.sync.state }
-    val unsent by produceState(false, change) { value = withContext(Dispatchers.IO) { app.unsent() } }
-    Card {
-        if (sync == null) {
-            Label("Off. The data exists only on this phone.", 16)
-            Soft("With a server of your own, the app can keep a copy there. Scan the code your server shows with the camera, or copy its link and paste it here.", Modifier.padding(top = 4.dp))
-            QuietButton("Paste link", Modifier.padding(top = 12.dp), onPaste)
-            if (pasteProblem != null) Label(pasteProblem, 14, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = palette.warn)
-        } else {
-            Label("On, through ${sync.host}", 16)
-            sync.error?.let { Label(it, 14, Modifier.padding(top = 4.dp), color = palette.warn) }
-            Soft(
-                when {
-                    sync.sentAt == null -> "Not everything is sent yet."
-                    sync.error != null -> "Everything up to ${moment(sync.sentAt)} was sent."
-                    unsent -> "Not everything is sent yet, last checked ${moment(sync.sentAt)}."
-                    else -> "Everything sent, last checked ${moment(sync.sentAt)}."
-                },
-                Modifier.padding(top = 4.dp),
-            )
-            Soft(if (sync.fetchedAt == null) "Your server has not fetched anything yet." else "Your server last looked ${moment(sync.fetchedAt)}.")
-            if (!app.sync.networkAllowed) Button("Allow network", Modifier.padding(top = 12.dp), onClick = onAllowNetwork)
-            if (!app.healthConnect.allowed(HealthConnect.BACKGROUND)) {
-                Soft("The app reads Health Connect only while it is open. Allow the background to send new data every hour.", Modifier.padding(top = 8.dp))
-                Button("Allow in the background", Modifier.padding(top = 12.dp), onClick = onAllowBackground)
-            } else if (!app.sync.unrestricted) {
-                Soft("To save battery, Android may not let the app send while it is closed. Under \"App battery usage\", tap \"Allow background usage\" and choose \"Unrestricted\".", Modifier.padding(top = 8.dp))
-                Button("Open app settings", Modifier.padding(top = 12.dp), onClick = onOpenSettings)
-            }
-            QuietButton("Turn off", Modifier.padding(top = 12.dp), app::turnSyncOff)
-        }
-    }
-    if (sync != null) RestoreCard(app.restore, onPickRestore)
-}
-
-@Composable
-private fun RestoreCard(restore: RestoreImport, onPick: () -> Unit) = Card {
-    Label("New phone?", 16, weight = FontWeight.SemiBold)
-    Label("Your server can give your history back. Run \"node health.mjs restore FILE\" there, bring the file to this phone and choose it here. It is encrypted.", 16, Modifier.padding(top = 4.dp))
-    val message = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }
-    restore.result?.let { Label(it, 14, message) }
-    restore.problem?.let { Label(it, 14, message, color = palette.warn) }
-    QuietButton(if (restore.running) "Restoring …" else "Restore from a file", Modifier.padding(top = 12.dp)) { if (!restore.running) onPick() }
 }
 
 private const val NOTHING = "Nothing yet"
 
+/** What may be read but has not arrived shares one line at the end. */
+private fun lines(app: HealthApp, from: (String) -> Boolean): List<Line> {
+    if (from(OPEN_SCALE)) {
+        val error = app.store.progress(OPEN_SCALE)?.error
+        return listOf(Metric.WEIGHT, Metric.BODY_FAT, Metric.MUSCLE).map { Line(it.title, app.store.delivered(it).filter { from(it.source) }, null) }.filter { it.delivered.isNotEmpty() } +
+            listOfNotNull(error?.let { Line("Problem", emptyList(), it) })
+    }
+    val lines = HealthConnect.Type.entries.map { type ->
+        val delivered = type.metric?.let(app.store::delivered) ?: type.session?.let(app.store::delivered).orEmpty()
+        type to Line(type.title, delivered.filter { from(it.source) }, app.store.progress(type.name)?.error)
+    }
+    val (some, none) = lines.partition { (_, line) -> line.delivered.isNotEmpty() || line.state != null }
+    val waiting = none.map { it.first }.filter { app.healthConnect.allowed(it.permission) }
+    return some.map { it.second } + listOfNotNull(waiting.takeIf { it.isNotEmpty() }?.let { Line(NOTHING, emptyList(), names(it).replaceFirstChar(Char::uppercase)) })
+}
+
+/** "sleep, HRV, breathing rate" */
+private fun names(types: List<HealthConnect.Type>) =
+    types.joinToString { type -> type.title.let { if (it[1].isUpperCase()) it else it.replaceFirstChar(Char::lowercase) } }
+
 /** A type that several sources measure, and these in the order in which they count. */
 private data class Choice(val type: String, val title: String, val sources: List<String>)
 
-/** Also with sources that have nothing new: they may count on past days. Without what was typed, which always comes first. */
-private fun choices(store: Store, order: Order): List<Choice> = HealthConnect.Type.entries.mapNotNull { type ->
-    val (name, delivered) = when {
-        type.metric in Order.METRICS -> Sheet.typeOf(type.metric!!) to store.delivered(type.metric)
-        type.session in Order.SESSIONS -> Sheet.typeOf(type.session!!) to store.delivered(type.session)
-        else -> return@mapNotNull null
-    }
-    Choice(name, type.title, (delivered.map { it.source } - TYPED).sortedWith(order.of(name))).takeIf { it.sources.size > 1 }
+@Composable
+private fun choices(app: HealthApp): List<Choice> {
+    val order = app.snapshot?.order
+    return produceState(emptyList<Choice>(), order) { value = if (order == null) emptyList() else withContext(Dispatchers.IO) { choices(app.store, order) } }.value
 }
 
-/** For each of them, which one counts first. */
-@Composable
-private fun FirstSource(choices: List<Choice>, app: HealthApp, sourceName: (String) -> String) {
-    var asking by rememberSaveable { mutableStateOf<String?>(null) }
-    Heading("Which source counts")
-    Card {
-        Soft("Several sources measure these. For each day, the first one that has a value counts. What you typed in here always comes first. Tap a line to change the order.", Modifier.padding(bottom = 6.dp))
-        choices.forEachIndexed { i, (type, title, all) ->
-            if (i > 0) Hairline()
-            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { asking = type }.heightIn(min = 48.dp).padding(vertical = 10.dp), Arrangement.spacedBy(12.dp)) {
-                Label(title, 15, Modifier.weight(1f))
-                Column(Modifier.weight(1.7f)) {
-                    Label(atStart(sourceName(all.first())), 15)
-                    for (it in all.drop(1)) Soft("then ${sourceName(it)}", size = 13)
-                }
-            }
-        }
+/** Also with sources that have nothing new: they may count on past days. Without what was typed, which always comes first. */
+private fun choices(store: Store, order: Order): List<Choice> = HealthConnect.Type.entries.mapNotNull { type ->
+    val (name, sources) = when {
+        type.metric in Order.METRICS -> Sheet.typeOf(type.metric!!) to store.sources(type.metric)
+        type.session in Order.SESSIONS -> Sheet.typeOf(type.session!!) to store.sources(type.session)
+        else -> return@mapNotNull null
     }
+    Choice(name, type.title, (sources - TYPED).sortedWith(order.of(name))).takeIf { it.sources.size > 1 }
+}
+
+/** For each type that several sources measure, which one counts first. */
+@Composable
+fun FirstSourceScreen(app: HealthApp, sourceName: (String) -> String, appName: (String) -> String, onBack: () -> Unit) = Screen {
+    var asking by rememberSaveable { mutableStateOf<String?>(null) }
+    val choices = choices(app)
+    PageTitle("Which source counts", "", onBack)
+    Note("For each day, the first source that has a value counts. What you typed in here always comes first.")
+    if (choices.isNotEmpty()) Ways(choices.map { (type, title, all) ->
+        WayTo(title, shortText(all.first(), appName) + ", then " + if (all.size == 2) shortText(all[1], appName) else "${all.size - 1} others") { asking = type }
+    })
     if (choices.any { it.type == Sheet.typeOf(Metric.HEART_RATE) }) Note("During an activity, a chest strap comes first for the heart rate.")
     choices.find { it.type == asking }?.let { (type, title, all) ->
         Question("$title: which source first?", { asking = null }) {
@@ -238,25 +280,3 @@ private fun FirstSource(choices: List<Choice>, app: HealthApp, sourceName: (Stri
 
 /** "A chest strap", but an app keeps its name, such as openScale. */
 private fun atStart(source: String) = if (source.startsWith("a ")) "A" + source.drop(1) else source
-
-/** What may be read but has not arrived shares one line at the end. */
-private fun lines(app: HealthApp): List<Line> {
-    val lines = HealthConnect.Type.entries.map { type ->
-        val delivered = type.metric?.let(app.store::delivered) ?: type.session?.let(app.store::delivered).orEmpty()
-        type to Line(type.title, delivered.filter { it.source != TYPED }, app.store.progress(type.name)?.error)
-    }
-    val muscle = Line("Muscle", app.store.delivered(Metric.MUSCLE), app.store.progress(OPEN_SCALE)?.error)
-    val (some, none) = lines.partition { (_, line) -> line.delivered.isNotEmpty() || line.state != null }
-    val waiting = none.map { it.first }.filter { app.healthConnect.allowed(it.permission) }
-    return some.map { it.second } + listOfNotNull(
-        muscle.takeIf { it.delivered.isNotEmpty() || it.state != null },
-        waiting.takeIf { it.isNotEmpty() }?.let { Line(NOTHING, emptyList(), names(it).replaceFirstChar(Char::uppercase)) },
-    )
-}
-
-/** "sleep, HRV, breathing rate" */
-private fun names(types: List<HealthConnect.Type>) =
-    types.joinToString { type -> type.title.let { if (it[1].isUpperCase()) it else it.replaceFirstChar(Char::lowercase) } }
-
-@Composable
-private fun Heading(text: String) = Label(text, 18, Modifier.padding(start = 4.dp, top = 8.dp).semantics { heading() }, FontWeight.SemiBold)

@@ -15,9 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,8 +40,6 @@ import io.github.meldgrove.health.core.ZeppProblem
 import io.github.meldgrove.health.core.listed
 import java.time.ZoneId
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** Takes over what a person measured before, from files of their Zepp account. */
 class ZeppImport(app: HealthApp) : FileImport(app) {
@@ -104,23 +100,12 @@ class ZeppImport(app: HealthApp) : FileImport(app) {
 }
 
 @Composable
-fun ZeppCard(app: HealthApp, change: Int, onPick: () -> Unit) {
+fun ZeppScreen(app: HealthApp, onPick: () -> Unit, onBack: () -> Unit) {
     val zepp = app.zepp
-    val there by produceState(false, change) { value = withContext(Dispatchers.IO) { app.store.has(ZEPP) } }
-    var removing by rememberSaveable { mutableStateOf(false) }
-    Card {
-        Label("Did you use the Zepp app before? This app can take over sleep, heart rate, steps and weight from your export, a ZIP file with a password.", 16)
-        Soft("Where another source has values for the same day, those count.", Modifier.padding(top = 4.dp))
-        val message = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }
-        zepp.result?.let { Label(it, 14, message) }
-        if (zepp.waiting == null) zepp.problem?.let { Label(it, 14, message, color = palette.warn) }
-        Button(if (zepp.running) "Importing …" else "Choose a file", Modifier.padding(top = 12.dp), !zepp.running, onPick)
-        if (there && !zepp.running) QuietButton("Remove the import", Modifier.padding(top = 8.dp)) { removing = true }
-    }
-    if (removing) Question("Remove the import?", { removing = false }) {
-        Label("Everything that came from Zepp files goes, here and in the encrypted copy. You can import the files again.", 16)
-        Button("Remove") { removing = false; zepp.remove() }
-    }
+    ImportScreen(
+        app, zepp, ZEPP, "Zepp", "Did you use the Zepp app before? This app can take over sleep, heart rate, steps and weight from your export, a ZIP file with a password.",
+        if (zepp.waiting == null) zepp.problem else null, onPick, zepp::remove, onBack,
+    )
     // Gone while it runs, because nothing can be cancelled then.
     if (zepp.waiting != null && !zepp.running) Question("Password of the export", zepp::cancel) {
         var password by remember { mutableStateOf("") }

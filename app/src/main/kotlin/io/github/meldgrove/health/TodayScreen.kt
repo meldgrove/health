@@ -35,9 +35,12 @@ fun clock(time: Long, offset: Int? = null): String = CLOCK.format(
     Instant.ofEpochMilli(time).atZone(offset?.let(ZoneOffset::ofTotalSeconds) ?: ZoneId.systemDefault()),
 )
 
+/** Something the person should know, with a [button] that leads to a [page]. */
+class Notice(val text: String, val button: String, val page: String)
+
 /** First the scores and vitals, then what the person has chosen. [now] can be a day after the values, until they are read again. */
 @Composable
-fun TodayScreen(data: Snapshot, app: HealthApp, now: LocalDateTime, notice: String?, onSettings: () -> Unit, onSources: () -> Unit, onType: () -> Unit, onJournal: () -> Unit, onQuestions: () -> Unit, onOpen: (Measure) -> Unit) {
+fun TodayScreen(data: Snapshot, app: HealthApp, now: LocalDateTime, notice: Notice?, onSettings: () -> Unit, onNotice: (String) -> Unit, onType: () -> Unit, onJournal: () -> Unit, onQuestions: () -> Unit, onOpen: (Measure) -> Unit) {
     val scroll = rememberScrollState()
     val page = remember { arrayOf(Rect.Zero) }
     val hides = app.journal.hides(now, app.answers, app.journalDone)
@@ -51,8 +54,8 @@ fun TodayScreen(data: Snapshot, app: HealthApp, now: LocalDateTime, notice: Stri
                 SettingsButton(onSettings)
             }
             if (notice != null) Card {
-                Label(notice, 16)
-                Button(if (data.empty) "Choose sources" else "Open sources", Modifier.padding(top = 12.dp), onClick = onSources)
+                Label(notice.text, 16)
+                Button(notice.button, Modifier.padding(top = 12.dp)) { onNotice(notice.page) }
             }
             // A key, so that what was tapped on one day and not saved does not come along to the next.
             if (hides) return@Screen key(today) { CheckIn(app, today) }

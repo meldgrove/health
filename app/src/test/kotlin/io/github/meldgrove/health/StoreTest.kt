@@ -852,4 +852,22 @@ class StoreTest {
         assertEquals(mapOf(Metric.ALCOHOL to mapOf(days[1] to 0.0, days[2] to .5), Metric.FEELING to mapOf(days[2] to 7.0), Metric.UNUSUAL_NIGHT to mapOf(days[2] to 1.0)), store.answers())
         assertEquals("goes into the copy", listOf("alcohol", "feeling", "unusual_night"), store.waiting(10_000).map { it.sheet.type }.filter { it != "weight" && it != "stress" }.distinct().sorted())
     }
+
+    @Test
+    fun `from when to when a source has values`() {
+        val zepp = { source: String -> source == ZEPP }
+        assertNull(store.span(zepp))
+        val run = Session(SessionType.ACTIVITY, 3 * HOUR, 5 * HOUR, 0, "Run")
+        store.put(listOf(
+            beats("a", 60..70, ZEPP),
+            Record(ZEPP, "b", listOf(Sample(Metric.DISTANCE, 3 * HOUR, 5 * HOUR, 0, 9.0)), listOf(run)),
+            Record(ZEPP, "c", listOf(one(Metric.WEIGHT, 2 * HOUR, 70.0))),
+            beats("d", 0..999),
+        ))
+        assertEquals(HOUR to 5 * HOUR, store.span(zepp))
+        assertEquals(0L to 999 * MINUTE, store.span { it != ZEPP })
+        assertEquals(listOf("Heart rate" to HOUR, "Weight" to 2 * HOUR, "Activities" to 3 * HOUR), store.since(ZEPP))
+        assertEquals(setOf(GADGETBRIDGE, ZEPP), store.sources(Metric.HEART_RATE).toSet())
+        assertEquals(listOf(ZEPP), store.sources(SessionType.ACTIVITY))
+    }
 }

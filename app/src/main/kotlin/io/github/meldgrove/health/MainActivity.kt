@@ -63,6 +63,12 @@ private enum class Tab(val title: String, val sign: Sign) { TODAY("Today", Sign.
 
 private const val SETTINGS = "SETTINGS"
 private const val SOURCES = "SOURCES"
+private const val HEALTH_CONNECT = "HEALTH_CONNECT"
+private const val OPENSCALE = "OPENSCALE"
+private const val FROM_ZEPP = "FROM_ZEPP"
+private const val FIRST_SOURCE = "FIRST_SOURCE"
+private const val COPY = "COPY"
+private val BEFORE_VALUES = setOf(SETTINGS, SOURCES, HEALTH_CONNECT, OPENSCALE, FROM_ZEPP, FIRST_SOURCE, COPY)
 private const val PROFILE = "PROFILE"
 private const val ASKED = "ASKED"
 
@@ -163,36 +169,41 @@ class MainActivity : ComponentActivity() {
             if (app.offered != null) {
                 // The question must not wait behind the sheet.
                 adding = false
-                if (page != SOURCES) open(SOURCES)
+                if (page != COPY) open(COPY)
             }
         }
         BackHandler(path.isNotEmpty() || tab != Tab.TODAY) { if (path.isNotEmpty()) leave() else tab = Tab.TODAY }
         Box(Modifier.weight(1f)) {
             val data = app.snapshot
-            if (page == SOURCES) SourcesScreen(
-                app, ::sourceName,
-                onAllowHealthConnect = { ask(HealthConnect.Type.entries.map { it.permission } + HealthConnect.HISTORY) },
-                onAllowOpenScale = { ask(listOf(OpenScale.PERMISSION)) },
-                onAllowNetwork = { ask(listOf(Manifest.permission.INTERNET)) },
-                onAllowBackground = { ask(listOf(HealthConnect.BACKGROUND)) },
-                onOpenSettings = ::openSettings,
-                // Some apps hand over a ZIP without saying that it is one.
-                onPickZepp = { picker.launch(arrayOf("*/*")) },
-                onPickRestore = { restorePicker.launch(arrayOf("*/*")) },
-                offered = app.offered, pasteProblem = pasteProblem, onPaste = ::paste,
-                onAnswer = { yes ->
-                    app.offered?.takeIf { yes }?.let {
-                        app.turnSyncOn(it.mailbox)
-                        if (!app.sync.networkAllowed) ask(listOf(Manifest.permission.INTERNET))
-                    }
-                    app.offered = null
-                    pasteProblem = null
-                },
-                onBack = ::leave,
-            ) else if (data != null) states.SaveableStateProvider("$tab$path") {
+            // These work before the values are there.
+            if (page in BEFORE_VALUES || data != null) states.SaveableStateProvider("$tab$path") {
                 val measure = Measure.entries.find { it.name == page }
                 when {
-                    page == SETTINGS -> SettingsScreen(app, { open(SOURCES) }, { open(PROFILE) }, { open(QUESTIONS) }, { open(ASKED) }, ::leave)
+                    page == SOURCES -> SourcesScreen(app, { open(HEALTH_CONNECT) }, { open(OPENSCALE) }, { open(FROM_ZEPP) }, { open(FIRST_SOURCE) }, ::leave)
+                    page == HEALTH_CONNECT -> HealthConnectScreen(app, ::sourceName, { ask(HealthConnect.Type.entries.map { it.permission } + HealthConnect.HISTORY) }, ::leave)
+                    page == OPENSCALE -> OpenScaleScreen(app, ::sourceName, { ask(listOf(OpenScale.PERMISSION)) }, ::leave)
+                    // Some apps hand over a ZIP without saying that it is one.
+                    page == FROM_ZEPP -> ZeppScreen(app, { picker.launch(arrayOf("*/*")) }, ::leave)
+                    page == FIRST_SOURCE -> FirstSourceScreen(app, ::sourceName, ::appName, ::leave)
+                    page == COPY -> CopyScreen(
+                        app,
+                        onAllowNetwork = { ask(listOf(Manifest.permission.INTERNET)) },
+                        onAllowBackground = { ask(listOf(HealthConnect.BACKGROUND)) },
+                        onOpenSettings = ::openSettings,
+                        onPickRestore = { restorePicker.launch(arrayOf("*/*")) },
+                        offered = app.offered, pasteProblem = pasteProblem, onPaste = ::paste,
+                        onAnswer = { yes ->
+                            app.offered?.takeIf { yes }?.let {
+                                app.turnSyncOn(it.mailbox)
+                                if (!app.sync.networkAllowed) ask(listOf(Manifest.permission.INTERNET))
+                            }
+                            app.offered = null
+                            pasteProblem = null
+                        },
+                        onBack = ::leave,
+                    )
+                    page == SETTINGS -> SettingsScreen(app, { open(PROFILE) }, { open(SOURCES) }, { open(COPY) }, { open(QUESTIONS) }, { open(ASKED) }, ::leave)
+                    data == null -> {}
                     page == PROFILE -> ProfileScreen(app, data, ::open, ::leave)
                     page.startsWith(JOURNAL) -> JournalScreen(app, data.today, LocalDate.ofEpochDay(page.substringAfter(':').toLong()), { open(QUESTIONS) }, ::leave)
                     page == QUESTIONS -> QuestionsScreen(app, ::leave) { choose(Tab.TODAY) }
@@ -210,7 +221,7 @@ class MainActivity : ComponentActivity() {
                     measure == Measure.SLEEP -> SleepScreen(data, app, ::sourceName, ::open, ::open, { choose(Tab.INSIGHTS) }, ::leave)
                     measure?.group == Group.SCORES -> ScoreScreen(measure, data, app, period, { period = it }, { leave(); open(it) }, ::open, { open(PROFILE) }, { open(QUESTIONS) }, ::leave)
                     measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, ::appName, { period = it }, { leave(); open(it) }, ::type, ::leave)
-                    tab == Tab.TODAY -> TodayScreen(data, app, maxOf(now, LocalDateTime.now()), notice(data), settings, { open(SOURCES) }, { type(data.today) }, { write(Journal.morning(LocalDateTime.now())) }, { open(QUESTIONS) }, ::open)
+                    tab == Tab.TODAY -> TodayScreen(data, app, maxOf(now, LocalDateTime.now()), notice(data), settings, ::open, { type(data.today) }, { write(Journal.morning(LocalDateTime.now())) }, { open(QUESTIONS) }, ::open)
                     tab == Tab.JOURNAL -> JournalTab(app, Journal.morning(maxOf(now, LocalDateTime.now())), ::write, { open(QUESTIONS) }, settings)
                     tab == Tab.INSIGHTS -> InsightsScreen(data, app.insights, app.journal.on == true, ::open, { open("$CHANGE:${it.measure.name}") }, { open(SIDE_BY_SIDE) }, app.kept.all.size, { open(ASK) }, { open(QUESTIONS) }, settings)
                     else -> DataScreen(data, settings, ::open)
@@ -233,15 +244,16 @@ class MainActivity : ComponentActivity() {
 
     /** Why there is nothing to see. Null when all is well. */
     @Composable
-    private fun notice(data: Snapshot): String? {
+    private fun notice(data: Snapshot): Notice? {
         app.changes.collectAsState().value
         val allowed = HealthConnect.Type.entries.count { app.healthConnect.allowed(it.permission) }
+        fun sources(text: String, button: String = "Choose sources") = Notice(text, button, SOURCES)
         return when {
-            data.empty && app.reading && allowed > 0 -> "Reading your data for the first time. This can take a few minutes."
-            data.empty && allowed == 0 -> "Health shows sleep, heart rate, steps, weight and activities from your other apps in one place. Choose what it may read, or type in your own measurements with +."
-            data.empty -> "No data yet. The apps that measure have to write to Health Connect first. Your own measurements you can type in with +."
-            HealthConnect.Type.entries.any { app.healthConnect.allowed(it.permission) && app.store.progress(it.name)?.error != null } -> "Some data could not be read."
-            else -> app.sync.state?.error
+            data.empty && app.reading && allowed > 0 -> sources("Reading your data for the first time. This can take a few minutes.")
+            data.empty && allowed == 0 -> sources("Health shows sleep, heart rate, steps, weight and activities from your other apps in one place. Choose what it may read, or type in your own measurements with +.")
+            data.empty -> sources("No data yet. The apps that measure have to write to Health Connect first. Your own measurements you can type in with +.")
+            HealthConnect.Type.entries.any { app.healthConnect.allowed(it.permission) && app.store.progress(it.name)?.error != null } -> sources("Some data could not be read.", "Open sources")
+            else -> app.sync.state?.error?.let { Notice(it, "Open encrypted copy", COPY) }
         }
     }
 
