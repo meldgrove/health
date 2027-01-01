@@ -135,7 +135,10 @@
   kinds of nights overlap least. Values that differ on the same days are one finding.
 - **The table of all comparisons also names what is not clear** and what still needs nights. An
   empty result is one too. No single night is explained.
-- **The tiles are kept on the phone** and are not part of the encrypted copy.
+- **Asking a question only looks up a comparison.** All are made anyway, so asking often does not
+  find more by chance.
+- **Marked days stand on the morning after,** where the values of that night are.
+- **The tiles and the kept questions stay on the phone** and are not part of the encrypted copy.
 - **"Not allowed", "nothing yet" and "failed" stay apart,** and a missing value is
   never shown as 0. In the trend of what is measured every day, days without a value are grey,
   and a comparison names the lowest and the highest day: an empty place or the left end of a

@@ -79,6 +79,7 @@ private const val FINDING = "FINDING"
 /** Followed by the name of the value. */
 private const val CHANGE = "CHANGE"
 private const val SIDE_BY_SIDE = "SIDE_BY_SIDE"
+private const val ASK = "ASK_ABOUT"
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as HealthApp
@@ -204,13 +205,14 @@ class MainActivity : ComponentActivity() {
                         FindingScreen(data, factor, app.insights?.findings?.find { it.factor == factor }, Outcome.valueOf(outcome), ::leave)
                     }
                     page.startsWith(CHANGE) -> Measure.valueOf(page.substringAfter(':')).let { of -> ChangeScreen(app.insights?.changes?.find { it.measure == of }, of, ::open, ::leave) }
-                    page == SIDE_BY_SIDE -> SideBySideScreen(data, ::leave)
+                    page == SIDE_BY_SIDE -> SideBySideScreen(data, app.insights?.marks.orEmpty(), ::leave)
+                    page == ASK -> AskScreen(app.insights?.findings.orEmpty(), app.kept, app::keep, ::open, { open(QUESTIONS) }, ::leave)
                     measure == Measure.SLEEP -> SleepScreen(data, app, ::sourceName, ::open, ::open, { choose(Tab.INSIGHTS) }, ::leave)
                     measure?.group == Group.SCORES -> ScoreScreen(measure, data, app, period, { period = it }, { leave(); open(it) }, ::open, { open(SCORES) }, { open(QUESTIONS) }, ::leave)
                     measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, ::appName, { period = it }, { leave(); open(it) }, ::type, ::leave)
                     tab == Tab.TODAY -> TodayScreen(data, app, maxOf(now, LocalDateTime.now()), notice(data), settings, { open(SOURCES) }, { type(data.today) }, { write(Journal.morning(LocalDateTime.now())) }, { open(QUESTIONS) }, ::open)
                     tab == Tab.JOURNAL -> JournalTab(app, Journal.morning(maxOf(now, LocalDateTime.now())), ::write, { open(QUESTIONS) }, settings)
-                    tab == Tab.INSIGHTS -> InsightsScreen(data, app.insights, app.journal.on == true, ::open, { open("$CHANGE:${it.measure.name}") }, { open(SIDE_BY_SIDE) }, { open(QUESTIONS) }, settings)
+                    tab == Tab.INSIGHTS -> InsightsScreen(data, app.insights, app.journal.on == true, ::open, { open("$CHANGE:${it.measure.name}") }, { open(SIDE_BY_SIDE) }, app.kept.all.size, { open(ASK) }, { open(QUESTIONS) }, settings)
                     else -> DataScreen(data, settings, ::open)
                 }
             }

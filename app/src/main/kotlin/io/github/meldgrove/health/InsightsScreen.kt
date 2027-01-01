@@ -60,7 +60,7 @@ private const val SHOWN = 5
 /** What goes along with what, the largest differences first. It never says why. */
 @Composable
 fun InsightsScreen(
-    data: Snapshot, insights: Insights?, journal: Boolean, onFinding: (Finding, Outcome) -> Unit, onChange: (Change) -> Unit, onSideBySide: () -> Unit, onJournal: () -> Unit, onSettings: () -> Unit,
+    data: Snapshot, insights: Insights?, journal: Boolean, onFinding: (Finding, Outcome) -> Unit, onChange: (Change) -> Unit, onSideBySide: () -> Unit, kept: Int, onAsk: () -> Unit, onJournal: () -> Unit, onSettings: () -> Unit,
 ) = Screen {
     Title("Insights", "What goes along with what") { SettingsButton(onSettings) }
     if (insights == null) return@Screen Note("Comparing your nights …")
@@ -73,6 +73,7 @@ fun InsightsScreen(
     if (clear.isEmpty() && insights.changes.isEmpty()) FirstWeeks(data, insights, journal, onFinding, onJournal)
     Comparisons(insights.findings, onFinding)
     Way("Side by side", "Several values on the same days", onSideBySide)
+    if (insights.findings.isNotEmpty()) Way("Ask a question", if (kept == 0) "Is a value different after something?" else "$kept kept", onAsk)
 }
 
 /** What somebody did or what happened is the title. Below it is each value that clearly differs. */
@@ -253,7 +254,7 @@ private fun Legend() = FlowRow(Modifier.padding(top = 12.dp), Arrangement.spaced
 /** Until something is clear: what is usual for the person, and what can be compared next. */
 @Composable
 private fun FirstWeeks(data: Snapshot, insights: Insights, journal: Boolean, onFinding: (Finding, Outcome) -> Unit, onJournal: () -> Unit) {
-    val night = remember(data) { UsualNight.of(data.values, data.today) }
+    val night = remember(data) { UsualNight.of(data.days, data.today) }
     if (night == null) DashedCard {
         Label("Your first findings need some weeks", 17, weight = FontWeight.SemiBold)
         Soft("What is usual for you shows after ${Usual.ENOUGH} nights. The first comparison needs ${Finding.ENOUGH} nights of each kind, such as with and without alcohol.", Modifier.padding(top = 4.dp))

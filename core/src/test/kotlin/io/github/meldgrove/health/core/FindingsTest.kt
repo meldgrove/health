@@ -207,6 +207,77 @@ class FindingsTest {
     }
 
     @Test
+    fun `marks the mornings after something`() {
+        val answers = mapOf(
+            answers(Question.ALCOHOL) { if (it == 2 || it == 5) 2.0 else if (it < 20) 0.0 else null }, answers(Question.STRESS) { 0.0 },
+            Metric.UNUSUAL_NIGHT to mapOf(mornings[5] to Disturbance.NOISE.value, today.minusDays(Finding.DAYS) to Disturbance.NOISE.value),
+        )
+        val marks = Marks.of(emptyMap(), answers, today).associateBy { it.name }
+        assertEquals("not what never happened", listOf("ALCOHOL", "WEEKEND", "UNUSUAL_NIGHT"), marks.keys.toList())
+        assertEquals("an unusual one too", setOf(mornings[2], mornings[5]), marks.getValue("ALCOHOL").days)
+        assertEquals(setOf(mornings[5]), marks.getValue("UNUSUAL_NIGHT").days)
+    }
+
+    @Test
+    fun `marks the side that the finding compares`() {
+        // Without the unusual nights 2 drinks split them most evenly, with them it would be 1.
+        val drinks = answers(Question.ALCOHOL) { if (it < 60) 0.0 else if (it < 100) 1.0 else if (it < 170) 2.0 else 0.5 }
+        val answers = mapOf(drinks, Metric.UNUSUAL_NIGHT to mornings.take(60).associateWith { Disturbance.NOISE.value })
+        val compared = Finding.of(mapOf(Measure.HRV to nights { 50.0 }), answers, today).of(Question.ALCOHOL, Outcome.HRV)
+        val marks = Marks.of(emptyMap(), answers, today).single { it.name == "ALCOHOL" }
+        assertEquals("2 or more" to "2 or more", compared.moreName to marks.detail)
+        assertEquals(compared.nights.filter { it.more }.map { it.day }.toSet(), marks.days)
+    }
+
+    @Test
+    fun `a new device is no high effort`() {
+        val effort = nights({ if (it < 90) "new" else "old" }) { if (it < 90) 60.0 else 30.0 }
+        val found = Finding.of(mapOf(Measure.EFFORT to effort, Measure.HRV to nights { if (it < 90) 40.0 + it % 5 else 60.0 + it % 5 }), emptyMap(), today)
+        assertEquals("each measured the same every day", emptyList<Finding.Compared>(), found.single { it.factor == Circumstance.HIGH_EFFORT }.compared)
+    }
+
+    @Test
+    fun `a day of effort from another device is not missing`() {
+        val effort = nights({ if (it < 60) "new" else "old" }) { 30.0 + it % 9 }.filterKeys { it > today.minusDays(90) }
+        val compared = Finding.of(mapOf(Measure.EFFORT to effort, Measure.HRV to nights { 50.0 }), emptyMap(), today).single { it.factor == Circumstance.HIGH_EFFORT }[Outcome.HRV]!!
+        assertEquals("of 89 days, as today's effort is about tomorrow", 89, compared.nights.size + compared.otherDevice)
+        assertTrue(compared.otherDevice > 0)
+    }
+
+    @Test
+    fun `marks what only happened on an unusual night`() {
+        val answers = mapOf(answers(Question.SAUNA) { if (it == 3) 1.0 else 0.0 }, Metric.UNUSUAL_NIGHT to mapOf(mornings[3] to Disturbance.NOISE.value))
+        assertEquals(setOf(mornings[3]), Marks.of(emptyMap(), answers, today).single { it.name == "SAUNA" }.days)
+    }
+
+    @Test
+    fun `a night is on the side that somebody reads`() {
+        // Half of them a few seconds under 7 hours, all shown as 7 h 0 min.
+        val sleep = nights { 420.0 * MINUTE - if (it % 2 == 0) 20_000 else 0 }
+        assertEquals(emptyList<Finding.Compared>(), Finding.of(mapOf(Measure.SLEEP to sleep, Measure.HRV to nights { 50.0 }), emptyMap(), today).single { it.factor == Circumstance.SHORT_NIGHT }.compared)
+    }
+
+    @Test
+    fun `nights with too few around them are counted as such`() {
+        val hrv = nights { 50.0 }.filterKeys { it > today.minusDays(6) }
+        val compared = Finding.of(mapOf(Measure.HRV to hrv), emptyMap(), today).single { it.factor == Circumstance.WEEKEND }[Outcome.HRV]!!
+        assertEquals(0 to 6, compared.nights.size to compared.alone)
+    }
+
+    @Test
+    fun `keeps questions, the newest first`() {
+        val kept = Kept().add(Question.ALCOHOL to Outcome.HRV).add(Circumstance.WEEKEND to Outcome.SLEEP).add(Question.ALCOHOL to Outcome.HRV)
+        assertEquals("WEEKEND:SLEEP,ALCOHOL:HRV", kept.encode())
+        assertEquals(kept, Kept.decode(kept.encode()))
+        assertEquals(Kept(listOf(Question.ALCOHOL to Outcome.HRV)), kept.remove(Circumstance.WEEKEND to Outcome.SLEEP))
+        assertEquals("what a newer version stored is left out", kept, Kept.decode("WEEKEND:SLEEP,MOON:HRV,NAP:HAPPINESS,NAP,ALCOHOL:HRV"))
+        assertEquals(Kept(), Kept.decode(""))
+    }
+
+    @Test
+    fun `names of factors are stored, so each is there once`() = assertEquals(Factor.all.size, Factor.all.map { it.name }.toSet().size)
+
+    @Test
     fun `the sides have names`() {
         fun names(scale: Scale) = scale.answers.drop(1).map { scale.sides(it.value).first }
         assertEquals(listOf("Yes"), names(Scale.YES_NO))

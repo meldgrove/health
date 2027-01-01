@@ -12,9 +12,11 @@ class TodayTest {
     fun `the usual night is the middle of the last ones`() {
         val day = LocalDate.of(2026, 12, 31)
         fun values(nights: Int) = mapOf(Measure.SLEEP to 470.0, Measure.FELL_ASLEEP to -30.0, Measure.WOKE_UP to 445.0)
-            .mapValues { (_, middle) -> (0L until nights).associate { day.minusDays(it) to (middle + if (it == 0L) 200 else it.toInt() % 3 - 1) * MINUTE } }
+            .mapValues { (_, middle) -> (0L until nights).associate { day.minusDays(it) to DayValue(day.minusDays(it), "band", (middle + if (it == 0L) 200 else it.toInt() % 3 - 1) * MINUTE) } }
         assertEquals(null, UsualNight.of(values(6), day))
         assertEquals(UsualNight(470.0 * MINUTE, -30.0 * MINUTE, 445.0 * MINUTE, 7), UsualNight.of(values(7), day))
+        val two = values(8).mapValues { (_, all) -> all.mapValues { (at, it) -> if (at > day.minusDays(4)) it.copy(source = "new") else it } }
+        assertEquals("two devices with 4 nights each", null, UsualNight.of(two, day))
     }
 
     private val today = LocalDate.of(2026, 3, 1)
