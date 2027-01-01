@@ -140,7 +140,7 @@ private fun ValueToday(measure: Measure, data: Snapshot, app: HealthApp, onType:
     }
     FlowRow(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
         PinButton(measure, app.tiles, app::arrange)
-        if (Site.of(measure) != null) Box(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onType)) { Chip("Add a value", false) }
+        if (Site.of(measure)?.suits(app.profile.sex) == true) Box(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onType)) { Chip("Add a value", false) }
     }
 }
 

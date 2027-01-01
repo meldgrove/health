@@ -123,9 +123,11 @@ export class Store {
         this.setMeta(last, number)
         if (isTime(highestHeartRate)) this.setMeta("highest", highestHeartRate)
         if (profile) {
-          // A new phone may not know everything yet. Only the one that has everything can take something back.
-          const told = own === null ? profile : Object.fromEntries(Object.entries(profile).filter(([, value]) => value !== null))
-          this.setMeta("profile", JSON.stringify({ ...(own === null ? {} : this.profile()), ...told }))
+          // Only what changed on this phone: another one may know more, or something newer.
+          const before = JSON.parse(this.meta(`profile ${phone}`) ?? "{}")
+          const told = Object.fromEntries(Object.entries(profile).filter(([name, value]) => value !== (before[name] ?? null)))
+          this.setMeta("profile", JSON.stringify({ ...this.profile(), ...told }))
+          this.setMeta(`profile ${phone}`, JSON.stringify(profile))
         }
         // Older versions of the app send none.
         if (order) this.setMeta("order", JSON.stringify(order))
@@ -170,8 +172,9 @@ export class Store {
         size += text.length
       }
     }
-    this.setMeta("restored", phone)
     const highestHeartRate = this.meta("highest"), profile = this.meta("profile")
+    if (!texts.length && profile) texts.push([])
+    this.setMeta("restored", phone)
     return texts.map((sheets, i) => `{"version":1,"part":${i + 1},"parts":${texts.length},"phone":${phone},"highestHeartRate":${highestHeartRate},"profile":${profile},"sheets":[${sheets.join(",")}]}`)
   }
 

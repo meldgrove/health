@@ -56,8 +56,8 @@ A **package** holds many sheets as JSON:
   numbers: see [the way back](#the-way-back).
 - `highestHeartRate` is null until the person sets it. The server then keeps the one it has.
 - `profile` is what the person told about themselves, height in cm and sleep in milliseconds. It is null until
-  they tell something, and what they left out is null in it. A new phone only adds to what the server has, until it
-  has [read the file](#the-way-back). The page shows only what is worked out from it.
+  they tell something, and what they left out is null in it. The server only takes over what changed since the last
+  package of the same phone, so two phones take nothing away from each other. The page shows only what is worked out from it.
 - Encrypted: the format (one byte, 2), 12 bytes nonce, the encrypted text, 16 bytes
   tag; the additional data is `meldgrove-health package 2`. The text is its zipped length (4 bytes), the zipped
   JSON, and zeros up to a multiple of 4096 bytes, which hides the exact amount.

@@ -50,7 +50,12 @@ class RestoreImport(app: HealthApp) : FileImport(app) {
     fun open(uri: Uri) = run {
         val (count, file) = app.sync.restore(bytes(uri))
         file.highestHeartRate?.let(app::restoreHighestHeartRate)
-        file.profile?.let { app.tell(app.profile.filledFrom(it)) }
-        result = if (count == 0) "Everything in this file was already here." else "Restored: %,d values.".format(Locale.ENGLISH, count)
+        val before = app.profile
+        file.profile?.let { app.tell(before.filledFrom(it)) }
+        result = when {
+            count > 0 -> "Restored: %,d values.".format(Locale.ENGLISH, count)
+            app.profile != before -> "Restored: your profile."
+            else -> "Everything in this file was already here."
+        }
     }
 }

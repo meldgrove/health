@@ -92,8 +92,8 @@ class Shape(private val profile: Profile, private val values: Map<Measure, Map<L
 
     fun days(measure: Measure): Map<LocalDate, DayValue> {
         val height = profile.height ?: return emptyMap()
-        val parts = parts(measure).map { values[it].orEmpty().toSortedMap() }
-        return parts.flatMap { it.keys }.distinct().mapNotNull { day ->
+        val parts = parts(measure).map { values[it].orEmpty() }
+        return parts.flatMap { it.keys }.distinct().sorted().mapNotNull { day ->
             val (numbers, sources) = parts.map { all ->
                 (0..APART).firstNotNullOfOrNull { all[day.minusDays(it)] } ?: return@mapNotNull null
             }.let { found -> found.map { it.value } to found.map { it.source } }
