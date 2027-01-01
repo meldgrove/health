@@ -2052,6 +2052,84 @@
    ]
   ]
  },
+ "stepsPerDay": {
+  "rows": [
+   {
+    "source": "a",
+    "start": 1728021600000,
+    "end": 1728028800000,
+    "offset": 7200,
+    "value": 1000
+   },
+   {
+    "source": "a",
+    "start": 1728023400000,
+    "end": 1728025200000,
+    "offset": 7200,
+    "value": 300
+   },
+   {
+    "source": "a",
+    "start": 1728027000000,
+    "end": 1728030600000,
+    "offset": 7200,
+    "value": 400
+   },
+   {
+    "source": "b",
+    "start": 1728025200000,
+    "end": 1728027000000,
+    "offset": 7200,
+    "value": 50
+   },
+   {
+    "source": "a",
+    "start": 1728077400000,
+    "end": 1728081000000,
+    "offset": 7200,
+    "value": 90
+   },
+   {
+    "source": "b",
+    "start": 1728108000000,
+    "end": 1728288000000,
+    "offset": 0,
+    "value": 5000
+   }
+  ],
+  "expected": [
+   [
+    20000,
+    1245,
+    "a"
+   ],
+   [
+    20000,
+    50,
+    "b"
+   ],
+   [
+    20001,
+    45,
+    "a"
+   ],
+   [
+    20001,
+    1800,
+    "b"
+   ],
+   [
+    20002,
+    2400,
+    "b"
+   ],
+   [
+    20003,
+    800,
+    "b"
+   ]
+  ]
+ },
  "pressure": {
   "readings": [
    {
@@ -2371,7 +2449,7 @@
   "1": [
    "pace",
    "2:36 /500 m",
-   "standing",
+   "0.7 km/h",
    "950 m",
    "12,346 m"
   ],
@@ -2385,14 +2463,14 @@
   "3": [
    "pace",
    "5:12 /km",
-   "standing",
+   "0.7 km/h",
    "950 m",
    "12.35 km"
   ],
   "4": [
    "pace",
    "5:12 /km",
-   "standing",
+   "0.7 km/h",
    "950 m",
    "12.35 km"
   ],
@@ -2406,14 +2484,14 @@
   "6": [
    "pace",
    "5:12 /km",
-   "standing",
+   "0.7 km/h",
    "950 m",
    "12.35 km"
   ],
   "7": [
    "pace",
    "0:31 /100 m",
-   "standing",
+   "0.7 km/h",
    "950 m",
    "12,346 m"
   ],
@@ -2427,14 +2505,14 @@
   "9": [
    "pace",
    "2:36 /500 m",
-   "standing",
+   "0.7 km/h",
    "950 m",
    "12,346 m"
   ],
   "10": [
    "pace",
    "5:12 /km",
-   "standing",
+   "0.7 km/h",
    "950 m",
    "12.35 km"
   ],
@@ -2448,14 +2526,14 @@
   "12": [
    "pace",
    "0:31 /100 m",
-   "standing",
+   "0.7 km/h",
    "950 m",
    "12,346 m"
   ],
   "13": [
    "pace",
    "0:31 /100 m",
-   "standing",
+   "0.7 km/h",
    "950 m",
    "12,346 m"
   ],
@@ -2756,7 +2834,7 @@
   "56": [
    "pace",
    "5:12 /km",
-   "standing",
+   "0.7 km/h",
    "950 m",
    "12.35 km"
   ],
@@ -2968,7 +3046,8 @@
       "calories"
      ]
     },
-    "divided": 0
+    "divided": 0,
+    "distanceTime": null
    }
   },
   {
@@ -3055,7 +3134,8 @@
       "elevation"
      ]
     },
-    "divided": 2640000
+    "divided": 2640000,
+    "distanceTime": null
    }
   },
   {
@@ -3127,7 +3207,8 @@
     ],
     "power": [],
     "borrowed": {},
-    "divided": null
+    "divided": null,
+    "distanceTime": null
    }
   },
   {
@@ -3144,7 +3225,102 @@
     "speed": [],
     "power": [],
     "borrowed": {},
-    "divided": null
+    "divided": null,
+    "distanceTime": null
+   }
+  },
+  {
+   "recordings": [
+    {
+     "source": "app/Watch",
+     "start": 0,
+     "end": 2700000,
+     "samples": {
+      "sport": [
+       [
+        0,
+        2700000,
+        4
+       ]
+      ],
+      "distance": [
+       [
+        600000,
+        960000,
+        1200
+       ],
+       [
+        720000,
+        960000,
+        800
+       ],
+       [
+        960000,
+        1320000,
+        1200
+       ]
+      ]
+     }
+    }
+   ],
+   "expected": {
+    "facts": [
+     [
+      "Distance",
+      "2.40 km"
+     ],
+     [
+      "Average pace",
+      "5:00 /km"
+     ]
+    ],
+    "speed": [],
+    "power": [],
+    "borrowed": {},
+    "divided": 0,
+    "distanceTime": 720000
+   }
+  },
+  {
+   "recordings": [
+    {
+     "source": "app/Watch",
+     "start": 0,
+     "end": 1200000,
+     "samples": {
+      "sport": [
+       [
+        0,
+        1200000,
+        3
+       ]
+      ],
+      "distance": [
+       [
+        0,
+        1200000,
+        200
+       ]
+      ]
+     }
+    }
+   ],
+   "expected": {
+    "facts": [
+     [
+      "Distance",
+      "200 m"
+     ],
+     [
+      "Average pace",
+      "0.6 km/h"
+     ]
+    ],
+    "speed": [],
+    "power": [],
+    "borrowed": {},
+    "divided": 0,
+    "distanceTime": null
    }
   }
  ],

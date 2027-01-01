@@ -120,6 +120,8 @@
 - **Steps and effort are compared with the same time of day,** or every morning would look
   like a day with too few. The time is that of the last reading, not of the clock,
   because a watch may not have passed on its steps yet.
+  Days on which nothing was measured before that time are left out. The dashboard only
+  shows what is usual for a whole day.
 - **A value counts as missing** when it was there on more than 7 of the last 14
   days. Somebody who steps on the scale once a week is not told about it daily.
 - **A sleep stage counts only if the source has ever reported it.** Otherwise a
@@ -186,7 +188,8 @@
   them share counts once.
 - **Workout details come only from apps that recorded the workout,** and every
   device behind a value is named. Another app may have counted other steps or meters. A total and its parts are not
-  added up. Average power counts breaks that the device reports as 0; average cadence leaves them out,
+  added up, and time that two records share counts once. If the distance was measured for less than two thirds of
+  the workout, the pace is over that time only, and the app says so. Average power counts breaks that the device reports as 0; average cadence leaves them out,
   as sports devices do.
 - **The kinds of activity are those of Health Connect,** all 60, because nothing else can
   arrive. Apple Health knows more, such as pickleball. If the source gives an activity a

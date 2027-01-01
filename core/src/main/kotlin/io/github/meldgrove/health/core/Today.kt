@@ -60,17 +60,24 @@ class DayCheck(private val values: Map<Measure, Map<LocalDate, Double>>, val day
 /**
  * How the steps of each day added up. [until] is the minute of today up to
  * which the source has delivered: later, its count would look too low.
+ * [from]: the minute at which the source began to measure on a day, if it is known.
  */
-class StepTimes(days: Map<LocalDate, List<Sample>>, private val today: LocalDate, val until: Int) {
+class StepTimes(days: Map<LocalDate, List<Sample>>, private val today: LocalDate, val until: Int, private val from: Map<LocalDate, Int> = emptyMap()) {
     private val sums = days.mapValues { (_, samples) -> sums(samples) }
 
     /** The steps of a [day] up to a [minute] of it. Null for a day without steps. */
     fun at(day: LocalDate, minute: Int): Double? = sums[day]?.let { it[minute.coerceAtMost(it.lastIndex)].roundToLong().toDouble() }
 
-    /** What is usual up to a [minute] of the day. */
-    fun usual(minute: Int): Usual? = Usual.of(sums.keys.associateWith { at(it, minute)!! }, today)
+    /** What is usual up to a [minute] of the day. Days on which nothing was measured before it are left out: that is not 0 steps. */
+    fun usual(minute: Int): Usual? = Usual.of(sums.keys.filter { (from[it] ?: 0) <= minute }.associateWith { at(it, minute)!! }, today)
 
     companion object {
+        /** [all]: every record with its source. Each day counts with the source of its value in [days]. */
+        fun of(all: List<Pair<String, Sample>>, days: Map<LocalDate, DayValue>, today: LocalDate, until: Int, from: Map<LocalDate, Int>): StepTimes {
+            val parts = all.groupBy({ it.first }, { it.second }).flatMap { (source, own) -> counted(own).flatMap { it.perDay() }.filter { days[dayOf(it.start, it.offset)]?.source == source } }
+            return StepTimes(parts.groupBy { dayOf(it.start, it.offset) }, today, until, from)
+        }
+
         /** The steps up to each minute of the day. A record can cover hours, so its steps are spread over its time. */
         private fun sums(samples: List<Sample>): DoubleArray {
             val sums = DoubleArray(24 * 60 + 1)

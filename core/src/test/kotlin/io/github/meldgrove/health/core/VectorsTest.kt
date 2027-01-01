@@ -121,6 +121,11 @@ class VectorsTest {
                 val all = given["sessions"]!!.jsonArray.map { it.jsonObject }.map { it.text("source") to Session(SessionType.MINDFULNESS, it.number("start"), it.number("end"), it.number("offset").toInt()) }
                 JsonObject(given + ("expected" to dayValues(timePerDay(all))))
             })
+            put("stepsPerDay", file["stepsPerDay"]!!.jsonObject.let { given ->
+                val sums = StepSums()
+                for (it in given["rows"]!!.jsonArray.map { it.jsonObject }) sums.add(it.text("source"), Sample(Metric.STEPS, it.number("start"), it.number("end"), it.number("offset").toInt(), it.number("value").toDouble()))
+                JsonObject(given + ("expected" to dayValues(sums.days)))
+            })
             put("pressure", file["pressure"]!!.jsonObject.let { given ->
                 val all = given["readings"]!!.jsonArray.map { it.jsonObject }.map { BloodPressure(it.text("source"), it.number("time"), it.number("offset").toInt(), it.number("upper").toDouble(), it.number("lower").toDouble()) }
                 JsonObject(given + ("expected" to JsonArray(BloodPressure.pick(all).map { JsonPrimitive(it.time) })))
@@ -149,6 +154,7 @@ class VectorsTest {
                     "speed" to curve(Metric.SPEED), "power" to curve(Metric.POWER),
                     "borrowed" to JsonObject(found.borrowed.mapValues { (_, details) -> JsonArray(details.map { JsonPrimitive(it.title) }) }),
                     "divided" to if (found.speedFromDistance) JsonPrimitive(found.speedTime ?: 0) else JsonNull,
+                    "distanceTime" to JsonPrimitive(found.distanceTime),
                 )))
             }))
             put("zones", buildJsonArray {

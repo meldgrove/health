@@ -115,6 +115,23 @@ class TodayTest {
     }
 
     @Test
+    fun `a morning that was not measured is not one without steps`() {
+        val samples = (1L..8).associate { today.minusDays(it) to listOf(steps(9, 500.0), steps(18, 500.0)) }
+        assertEquals(500.0, StepTimes(samples, today, 0).usual(12 * 60)!!.low, 0.0)
+        val late = StepTimes(samples, today, 0, mapOf(today.minusDays(1) to 13 * 60, today.minusDays(2) to 0, today.minusDays(3) to 14 * 60))
+        assertNull("six days are too few", late.usual(12 * 60))
+        assertEquals(1000.0, late.usual(20 * 60)!!.low, 0.0)
+    }
+
+    @Test
+    fun `a record counts on both sides of midnight, and shared time once`() {
+        val before = steps(23, 100.0, 120).let { it.copy(start = it.start + (today.toEpochDay() - 1) * 24 * HOUR, end = it.end + (today.toEpochDay() - 1) * 24 * HOUR) }
+        val days = listOf(today.minusDays(1), today).associateWith { DayValue(it, "a", 0.0) }
+        val times = StepTimes.of(listOf("a" to before, "a" to before.copy(start = before.start + HOUR / 2, value = 75.0), "b" to before), days, today, 60, emptyMap())
+        assertEquals(listOf(50.0, 50.0), listOf(times.at(today.minusDays(1), 24 * 60), times.at(today, 60)))
+    }
+
+    @Test
     fun `steps of a long record are spread over its time`() {
         val times = StepTimes(mapOf(today to listOf(steps(9, 600.0), steps(23, 60.0, 120))), today, 0)
         assertEquals(listOf(0.0, 50.0, 300.0, 600.0), listOf(9 * 60, 9 * 60 + 5, 9 * 60 + 30, 12 * 60).map { times.at(today, it)!! }.map { Math.round(it).toDouble() })

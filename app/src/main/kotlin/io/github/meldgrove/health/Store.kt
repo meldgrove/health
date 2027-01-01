@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import io.github.meldgrove.health.core.StepSums
 import io.github.meldgrove.health.core.heartRateByTime
 import io.github.meldgrove.health.core.heartRateOfDay
 import io.github.meldgrove.health.core.Answers
@@ -389,8 +390,8 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
 
     /** One value per day and source: steps added up, HRV averaged, otherwise the last value of the day. Not for the heart rate: see [averageHeartRates]. */
     fun days(metric: Metric, since: Long): List<DayValue> {
+        if (metric == Metric.STEPS) return StepSums().apply { eachStep(since, ::add) }.days
         val value = when (metric) {
-            Metric.STEPS -> "sum(value)"
             in AT_NIGHT -> "avg(value)"
             else -> "value"
         }
@@ -466,9 +467,17 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     fun workouts(since: Long): List<List<Pair<String, Session>>> = workouts(sessions(SessionType.ACTIVITY, since)) { source, it -> measured(source, it).first().details.size }
 
     /** Every record of steps since a time, with its source. */
-    fun steps(since: Long): List<Pair<String, Sample>> = readableDatabase.rows(
-        "SELECT name, start, end, offset_s, value FROM sample $FROM_SOURCE WHERE type = ? AND start >= ?", Metric.STEPS.id, since,
-    ) { getString(0) to Sample(Metric.STEPS, getLong(1), getLong(2), getInt(3), getDouble(4)) }
+    fun steps(since: Long): List<Pair<String, Sample>> = buildList { eachStep(since) { source, it -> add(source to it) } }
+
+    private fun eachStep(since: Long, use: (String, Sample) -> Unit) = readableDatabase.each(
+        "SELECT name, start, end, offset_s, value FROM sample $FROM_SOURCE WHERE type = ? AND start >= ? ORDER BY start", Metric.STEPS.id, since,
+    ) { use(getString(0), Sample(Metric.STEPS, getLong(1), getLong(2), getInt(3), getDouble(4))) }
+
+    /** The minute of each day at which a source began to measure the heart rate. A device does so even while nobody walks. */
+    fun begins(since: Long): Map<Pair<LocalDate, String>, Int> = readableDatabase.rows(
+        "SELECT (start / 1000 + offset_s) / 86400 AS day, name, min((start / 1000 + offset_s) % 86400) / 60 FROM sample $FROM_SOURCE WHERE type = ? AND start >= ? GROUP BY day, source",
+        Metric.HEART_RATE.id, since,
+    ) { (LocalDate.ofEpochDay(getLong(0)) to getString(1)) to getInt(2) }.toMap()
 
     /** Up to when a source has delivered steps or heart rate since a time. A device measures its heart rate even while nobody walks. */
     fun until(source: String, since: Long): Long? = readableDatabase.rows(

@@ -90,8 +90,8 @@ enum class Sport(val id: Int, val title: String, private val pacePer: Int? = nul
     /** From meters per second: "2:05 /500 m", or "24.3 km/h" where nobody counts in pace. */
     fun speed(value: Double): String {
         if (pacePer == null) return number(value * 3.6, 1) + " km/h"
-        // Slower than an hour per kilometer.
-        if (value < 1 / 3.6) return "standing"
+        // Slower than an hour per kilometer no pace is easy to read.
+        if (value < 1 / 3.6) return if (value * 3.6 < .05) "standing" else number(value * 3.6, 1) + " km/h"
         val seconds = (pacePer / value).roundToInt()
         return "%d:%02d /%s".format(Locale.ENGLISH, seconds / 60, seconds % 60, if (pacePer == 1000) "km" else "$pacePer m")
     }
@@ -145,6 +145,9 @@ class Workout(val source: String, val session: Session, private val samples: Map
 
     private val distance = total(readings(Metric.DISTANCE))
 
+    /** For so long the distance was measured, if that is less than two thirds of the time. */
+    val distanceTime: Long? = counted(readings(Metric.DISTANCE)).sumOf { it.end - it.start }.takeIf { it > 0 && it * 3 < (session.end - session.start) * 2 }
+
     /** Whether the average speed is distance divided by time, and not from speed readings. */
     val speedFromDistance = distance != null && session.end > session.start
 
@@ -152,7 +155,7 @@ class Workout(val source: String, val session: Session, private val samples: Map
     val facts: List<Fact> = buildList {
         fun put(detail: Detail, name: String, value: Double?, text: (Double) -> String) { if (value != null) add(Fact(detail, name, text(value))) }
         put(Detail.DISTANCE, "Distance", distance, sport::distance)
-        val speed = if (speedFromDistance) distance!! / ((session.end - session.start) / 1000.0) else average(Metric.SPEED)
+        val speed = if (speedFromDistance) distance!! / ((distanceTime ?: (session.end - session.start)) / 1000.0) else average(Metric.SPEED)
         put(Detail.DISTANCE, "Average ${sport.speedTitle}", speed, sport::speed)
         put(Detail.POWER, "Average power", average(Metric.POWER)) { number(it) + " W" }
         put(Detail.CADENCE, "Average cadence", average(Metric.CYCLING_CADENCE)) { number(it) + " rpm" }
@@ -176,6 +179,9 @@ class Combined(val lead: Workout, others: List<Workout> = emptyList()) {
     val facts: List<Workout.Fact> = Detail.entries.flatMap { detail -> from[detail]?.facts.orEmpty().filter { it.detail == detail } }
     val speedFromDistance get() = from[Detail.DISTANCE]?.speedFromDistance == true
 
+    /** See [Workout.distanceTime]. */
+    val distanceTime: Long? get() = from[Detail.DISTANCE]?.distanceTime
+
     /** The time that speed is over, if another recording measured the distance and took longer or shorter. */
     val speedTime: Long? = from[Detail.DISTANCE]?.session?.let { it.end - it.start }?.takeIf { it != session.end - session.start }
 
@@ -187,11 +193,23 @@ class Combined(val lead: Workout, others: List<Workout> = emptyList()) {
 }
 
 /**
- * Adds up stretches of one source. Some apps write a total and its parts: what
- * lies inside a stretch that is already counted does not count again.
+ * What each stretch of one source adds. Some apps write a total and its parts: what lies inside a stretch
+ * that is already counted does not count again, and of one that lasts longer only the rest does.
  */
-fun total(stretches: List<Sample>): Double? {
-    var until = Long.MIN_VALUE
-    val counted = stretches.sortedWith(compareBy({ it.start }, { -it.end })).filter { (it.start >= until).also { counts -> if (counts) until = it.end } }
-    return if (counted.isEmpty()) null else counted.sumOf { it.value }
+class Uncounted {
+    private var until = Long.MIN_VALUE
+
+    /** What is new in the next one. They have to come in the order in which they begin, the longest first. */
+    fun of(next: Sample): Sample? {
+        val from = maxOf(next.start, until)
+        if (next.start < until && next.end <= until) return null
+        until = next.end
+        return if (from == next.start) next else next.copy(start = from, value = next.value * (next.end - from) / (next.end - next.start))
+    }
 }
+
+/** The [stretches] of one source, without what would count twice. */
+fun counted(stretches: List<Sample>): List<Sample> = Uncounted().let { new -> stretches.sortedWith(compareBy({ it.start }, { -it.end })).mapNotNull(new::of) }
+
+/** Adds up stretches of one source. Null without any. */
+fun total(stretches: List<Sample>): Double? = counted(stretches).let { all -> if (all.isEmpty()) null else all.sumOf { it.value } }
