@@ -116,7 +116,7 @@
 - **Journal and nights: rather miss something than show what is not there.** 30 questions and six
   values make 180 comparisons, and one in twenty would look like something by chance. So a
   difference shows only with 10 nights on each side, if it is clear for all comparisons together
-  (rank sum test, Holm, 5 percent), and if the older and the newer half of these nights
+  (rank sum test, counted exactly up to 30 nights on a side; Holm, 5 percent), and if the older and the newer half of these nights
   agree. It looks at 180 days.
   Where a side begins is chosen by the answers alone, never by the nights. Only nights of one
   source count. What was looked at and not found is named too, and no single night is explained.

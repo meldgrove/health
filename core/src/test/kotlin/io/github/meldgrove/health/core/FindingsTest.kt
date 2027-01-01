@@ -94,16 +94,13 @@ class FindingsTest {
 
     @Test
     fun `many equal ratings do not make chance look small`() {
-        // 8 of 10 nights against 42 of 90 are rated 8, the others 7. Chance makes that in 9 of 100 cases.
-        val sauna = mornings.take(100).chunked(10) { it.first() }.toSet()
-        val eight = (sauna.toList() - setOf(sauna.first(), sauna.last()) + (mornings.take(100) - sauna).filterIndexed { i, _ -> i % 15 < 7 }).toSet()
-        val answers = mapOf(
-            answers(Question.SAUNA) { if (it >= 100) null else if (mornings[it] in sauna) 1.0 else 0.0 },
-            Metric.READINESS to mornings.take(100).associateWith { if (it in eight) 8.0 else 7.0 },
-        )
-        val ready = Finding.of(emptyMap(), answers, today).of(Question.SAUNA, Outcome.READINESS)
-        assertEquals(listOf(10 to 8, 90 to 42), listOf(ready.more, ready.less).map { side -> side.values.size to side.values.count { it == 8.0 } })
-        assertEquals(false, ready.clear)
+        /** So many of both sides are rated 8, the others 7. The results are from the hypergeometric distribution. */
+        fun likely(more: Int, of: Int, less: Int, ofLess: Int) =
+            Finding.likely(List(of) { true to if (it < more) 8.0 else 7.0 } + List(ofLess) { false to if (it < less) 8.0 else 7.0 })
+        assertEquals(.0916, likely(8, 10, 42, 90), .006)
+        assertEquals(.00298, likely(5, 10, 8, 90), .00001)
+        assertEquals("the other way round", .00298, likely(8, 90, 5, 10), .00001)
+        assertEquals("too many nights to count, and rather too careful", .00434, likely(25, 40, 35, 100), .0015)
     }
 
     @Test

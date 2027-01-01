@@ -2,6 +2,7 @@ package io.github.meldgrove.health.core
 
 import java.time.LocalDate
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sqrt
 
@@ -35,22 +36,24 @@ data class Finding(val question: Question, val compared: List<Compared>) {
         /** How likely chance may make even one of all differences look clear. */
         private const val CHANCE = .05
 
+        /** Up to so many nights on the smaller side chance is counted, not estimated. */
+        private const val COUNTED = 30
+
         /** [likely]: how often chance alone makes such a difference. Null with too few nights. */
         private class Test(val question: Question, val outcome: Outcome, val more: Connection.Side, val less: Connection.Side, val likely: Double?, val same: Boolean)
 
         /** Every question that was answered in the last [DAYS] days up to [today]. Unusual nights count on no side. */
         fun of(values: Map<Measure, Map<LocalDate, DayValue>>, answers: Answers, today: LocalDate): List<Finding> {
             val mornings = (0 until DAYS).map(today::minusDays) - answers.unusual
-            val asked = mornings.filter { day -> Question.entries.any { answers[it.metric]?.containsKey(day.minusDays(1)) == true } }
-            val outcomes = Outcome.entries.associateWith { outcome ->
-                outcome.rating?.let { answers[it.metric].orEmpty() } ?: fromOneSource(values[outcome.measure].orEmpty(), asked)
-            }
             val tests = Question.entries.mapNotNull { question ->
                 val about = answers[question.metric].orEmpty()
-                val answered = asked.filter { it.minusDays(1) in about }.sorted().associateWith { about.getValue(it.minusDays(1)) }
+                val answered = mornings.filter { it.minusDays(1) in about }.sorted().associateWith { about.getValue(it.minusDays(1)) }
                 if (answered.isEmpty()) return@mapNotNull null
                 val cut = cut(question.scale, answered.values) ?: return@mapNotNull question to emptyList()
-                question to outcomes.map { (outcome, of) -> test(question, outcome, cut, answered.filterKeys { it in of }.map { (day, answer) -> (answer >= cut) to of.getValue(day) }) }
+                question to Outcome.entries.map { outcome ->
+                    val of = outcome.rating?.let { answers[it.metric].orEmpty() } ?: fromOneSource(values[outcome.measure].orEmpty(), answered.keys)
+                    test(question, outcome, cut, answered.filterKeys { it in of }.map { (day, answer) -> (answer >= cut) to of.getValue(day) })
+                }
             }
             // Holm: of many differences some look large by chance, so the more there are, the larger one has to be.
             val tested = tests.flatMap { it.second }.filter { it.likely != null }.sortedBy { it.likely }
@@ -61,7 +64,7 @@ data class Finding(val question: Question, val compared: List<Compared>) {
         }
 
         /** Two devices do not measure the same, so a new one would look like a difference. */
-        private fun fromOneSource(values: Map<LocalDate, DayValue>, days: List<LocalDate>): Map<LocalDate, Double> {
+        private fun fromOneSource(values: Map<LocalDate, DayValue>, days: Set<LocalDate>): Map<LocalDate, Double> {
             val all = days.mapNotNull(values::get)
             val source = all.groupingBy { it.source }.eachCount().maxByOrNull { it.value }?.key
             return all.filter { it.source == source }.associate { it.day to it.value }
@@ -98,14 +101,31 @@ data class Finding(val question: Question, val compared: List<Compared>) {
          * How often the sides would differ at least this much if the nights were dealt out to them at
          * random (Wilcoxon's rank sum). It goes by the order, so one very bad night counts no more than a bad one.
          */
-        private fun likely(nights: List<Pair<Boolean, Double>>): Double {
+        internal fun likely(nights: List<Pair<Boolean, Double>>): Double {
+            val places = ranks(nights.map { it.second })
             val all = nights.size.toDouble()
             val more = nights.count { it.first }
             val ties = nights.groupingBy { it.second }.eachCount().values.sumOf { it.toDouble() * it * it - it }
             val width = sqrt(more * (all - more) / 12 * (all + 1 - ties / (all * (all - 1))))
-            // Half of the smallest step there is: with many equal ratings the steps are large, and without this chance would look too small.
-            val step = ranks(nights.map { it.second }).distinct().sorted().zipWithNext { a, b -> b - a }.minOrNull() ?: return 1.0
-            return (2 * below(-(abs(lead(nights)) - step / 2) / width)).coerceAtMost(1.0)
+            // Half of the smallest step there is: with many equal values the steps are large.
+            val step = places.distinct().sorted().zipWithNext { a, b -> b - a }.minOrNull() ?: return 1.0
+            val about = (2 * below(-(abs(lead(nights)) - step / 2) / width)).coerceAtMost(1.0)
+            val few = more * 2 <= nights.size
+            val smaller = places.filterIndexed { i, _ -> nights[i].first == few }
+            return if (about > CHANCE || smaller.size > COUNTED) about else counted(places, smaller)
+        }
+
+        /** The same without the normal distribution, which makes chance look up to five times too small on a small side: counts every way to deal the places out. */
+        private fun counted(places: List<Double>, side: List<Double>): Double {
+            // Equal values share a place that can end in a half, so all are doubled.
+            val doubled = places.map { (2 * it).roundToInt() }
+            val largest = doubled.sortedDescending().take(side.size).sum()
+            val ways = Array(side.size + 1) { DoubleArray(largest + 1) }
+            ways[0][0] = 1.0
+            for (place in doubled) for (size in side.size downTo 1) for (sum in largest downTo place) ways[size][sum] += ways[size - 1][sum - place]
+            val middle = side.size * (places.size - 1)
+            val off = abs((2 * side.sum()).roundToInt() - middle)
+            return ways.last().let { all -> all.indices.filter { abs(it - middle) >= off }.sumOf(all::get) / all.sum() }
         }
     }
 }

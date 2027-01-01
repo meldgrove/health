@@ -160,9 +160,9 @@ class HealthApp : Application() {
             changes.collectLatest {
                 // Before the first screen, which waits with the values until the journal is answered.
                 answers = withContext(Dispatchers.IO) { store.answers() }
-                // Two years of heart rate take a moment, and Today does not need them.
+                // Two years of heart rate and the findings take a moment, and Today does not need them.
                 if (snapshot == null) snapshot = withContext(Dispatchers.IO) { load(RECENT, answers) }
-                snapshot = withContext(Dispatchers.IO) { load(ALL, answers) }
+                snapshot = withContext(Dispatchers.IO) { load(ALL, answers).also { it.findings } }
             }
         }
     }
