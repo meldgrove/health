@@ -9,7 +9,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.BloodPressure
-import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Period
@@ -32,7 +31,8 @@ private fun Snapshot.by(measure: Measure): String {
     return if (now - until <= 60) " by now" else " by %02d:%02d".format(until / 60 % 24, until % 60)
 }
 
-private val Snapshot.midnight get() = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+/** When the clock shows this [hour] today. Not hours since midnight: a day can have 23 or 25. 24 is the next midnight. */
+private fun Snapshot.at(hour: Int) = today.plusDays(hour / 24L).atTime(hour % 24, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
 /** "Shorter than usual", "Fewer than usual by now". Null without a value or a usual range. */
 fun Snapshot.word(measure: Measure): String? = check.state(measure)?.let { measure.word(it) + by(measure) }
@@ -66,7 +66,7 @@ const val USUAL_DAY_SLOT = 20
 @Composable
 fun PulseChart(data: Snapshot, height: Dp, touch: Touch?, usual: List<Usual?>? = null) {
     val runs = remember(data) { runs(data.heartRate) }
-    val until = data.midnight + 24 * HOUR
+    val until = data.at(24)
     val length = until - data.chartFrom
     val night = data.nights[data.today]
     val newest = data.heartRate.lastOrNull()
@@ -77,7 +77,7 @@ fun PulseChart(data: Snapshot, height: Dp, touch: Touch?, usual: List<Usual?>? =
         listOf(50.0, 100.0, 150.0).forEach { grid(scale.y(it), number(it)) }
         if (usual != null) band(
             generateSequence(data.chartFrom) { it + USUAL_DAY_SLOT * MINUTE }.takeWhile { it <= until }.map { time ->
-                usual[(Math.floorMod((time - data.midnight) / MINUTE, 24 * 60L) / USUAL_DAY_SLOT).toInt()]?.let { Triple(x(time), scale.y(it.high), scale.y(it.low)) }
+                usual[minuteOfDay(time) / USUAL_DAY_SLOT]?.let { Triple(x(time), scale.y(it.high), scale.y(it.low)) }
             }.toList(),
             colors.heart,
         )
@@ -91,13 +91,13 @@ fun PulseChart(data: Snapshot, height: Dp, touch: Touch?, usual: List<Usual?>? =
             else for (it in night.stages) drawRect(colors.of(it.kind), Offset(x(it.start), strip), Size(x(it.end) - x(it.start), tall))
         }
         for (it in data.activities) if (it.session.end > data.chartFrom) bar(x(it.session.start), strip, maxOf(4.dp.toPx(), x(it.session.end) - x(it.session.start)), tall, colors.heart, 2.dp)
-        for (hour in 0..18 step 6) write("%02d:00".format(hour), x(data.midnight + hour * HOUR), strip + tall + 3.dp.toPx())
+        for (hour in 0..18 step 6) write("%02d:00".format(hour), x(data.at(hour)), strip + tall + 3.dp.toPx())
     }
 }
 
 /** The heart rate under the finger, and what happened then. */
 fun Snapshot.reading(touch: Offset): String {
-    val time = chartFrom + (touch.x * (midnight + 24 * HOUR - chartFrom)).toLong()
+    val time = chartFrom + (touch.x * (at(24) - chartFrom)).toLong()
     if (time > System.currentTimeMillis()) return "${clock(time)} · later today"
     val during = activities.find { time >= it.session.start && time < it.session.end }?.name
         ?: nights[today]?.stages?.find { time >= it.start && time < it.end }?.kind?.title

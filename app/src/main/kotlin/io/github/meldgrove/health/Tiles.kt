@@ -207,7 +207,7 @@ private fun Content(data: Snapshot, tile: Tile, zones: Zones) {
         measure == Measure.ACTIVITIES -> {
             val newest = data.activities.firstOrNull() ?: return Missing("None so far")
             Label(newest.name, 24, weight = FontWeight.SemiBold)
-            if (newest.heartRate.isNotEmpty()) ZoneBar(zones.times(newest.heartRate, newest.session.end))
+            if (newest.heartRate.isNotEmpty()) ZoneBar(zones.times(newest.heartRate, newest.session.end), newest.session)
             Soft("${day(newest.session, data.today)}, ${time(newest.session.end - newest.session.start)}", size = 13)
         }
         measure == Measure.BLOOD_PRESSURE -> {

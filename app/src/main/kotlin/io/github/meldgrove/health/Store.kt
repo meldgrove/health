@@ -4,6 +4,8 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import io.github.meldgrove.health.core.heartRateByTime
+import io.github.meldgrove.health.core.heartRateOfDay
 import io.github.meldgrove.health.core.Answers
 import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.Combined
@@ -12,6 +14,7 @@ import io.github.meldgrove.health.core.FileProblem
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.Journal
+import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.OPEN_SCALE
@@ -363,11 +366,11 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     /** Measured at night: what comes after 18:00 belongs to the next day. */
     private fun shift(metric: Metric) = if (metric in AT_NIGHT) 6 * HOUR / 1000 else 0
 
-    /** One value per day and source: steps added up, HRV averaged, otherwise the last value of the day. */
+    /** One value per day and source: steps added up, HRV averaged, otherwise the last value of the day. Not for the heart rate: see [averageHeartRates]. */
     fun days(metric: Metric, since: Long): List<DayValue> {
         val value = when (metric) {
             Metric.STEPS -> "sum(value)"
-            Metric.HEART_RATE, in AT_NIGHT -> "avg(value)"
+            in AT_NIGHT -> "avg(value)"
             else -> "value"
         }
         val shift = shift(metric)
@@ -443,11 +446,8 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     ) { if (isNull(0)) null else getLong(0) }.single()
 
     /** The average heart rate in each stretch of so many [minutes] of a day. */
-    fun heartRateByTime(since: Long, minutes: Int): List<SlotValue> = readableDatabase.rows(
-        "SELECT (start / 1000 + offset_s) / 86400 AS day, name, (start / 1000 + offset_s) % 86400 / ${minutes * 60} AS slot, avg(value) " +
-            "FROM sample $FROM_SOURCE WHERE type = ? AND start >= ? GROUP BY day, source, slot",
-        Metric.HEART_RATE.id, since,
-    ) { SlotValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getInt(2), getDouble(3)) }
+    fun heartRateByTime(since: Long, minutes: Int): List<SlotValue> =
+        buildList { eachHeartRateDay(since) { day, source, readings -> addAll(heartRateByTime(day, source, readings, minutes)) } }
 
     /** Heart rate in a stretch of time, from the best source. */
     fun heartRate(from: Long, to: Long, by: Comparator<String>): List<Sample> = heartRates(from, to).let { all -> all[all.keys.minWithOrNull(by)] }.orEmpty()
@@ -458,6 +458,26 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         Metric.HEART_RATE.id, from, to,
     ) { getString(0) to Sample(Metric.HEART_RATE, getLong(1), getLong(2), getInt(3), getDouble(4)) }
         .groupBy({ it.first }, { it.second })
+
+    /** The average heart rate per day and source; see [heartRateOfDay]. */
+    fun averageHeartRates(since: Long, today: LocalDate): List<DayValue> =
+        buildList { eachHeartRateDay(since) { day, source, readings -> heartRateOfDay(day, readings, today)?.let { add(DayValue(day, source, it)) } } }
+
+    /** The readings of each day and source, one day after the other: years of them do not fit into memory. */
+    private fun eachHeartRateDay(since: Long, use: (LocalDate, String, List<Sample>) -> Unit) {
+        val names = readableDatabase.rows("SELECT id, name FROM source WHERE $SHOWN") { getLong(0) to getString(1) }.toMap()
+        val open = mutableMapOf<Long, MutableList<Sample>>()
+        fun close(source: Long) = open.remove(source)?.let { own -> use(dayOf(own.first().start, own.first().offset), names.getValue(source), own) }
+        readableDatabase.each("SELECT source, start, end, offset_s, value FROM sample WHERE type = ? AND start >= ? ORDER BY start", Metric.HEART_RATE.id, since) {
+            val source = getLong(0)
+            if (source in names) {
+                val reading = Sample(Metric.HEART_RATE, getLong(1), getLong(2), getInt(3), getDouble(4))
+                if (open[source]?.first()?.let { dayOf(it.start, it.offset) != dayOf(reading.start, reading.offset) } == true) close(source)
+                open.getOrPut(source, ::mutableListOf) += reading
+            }
+        }
+        open.keys.toList().forEach(::close)
+    }
 
     /** Every reading since a time, per day and source. */
     fun heartRateDays(since: Long): Map<LocalDate, Map<String, List<Sample>>> {
@@ -604,12 +624,14 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             rows("SELECT last_insert_rowid()") { getLong(0) }.single()
         }
 
-    private fun <T> SQLiteDatabase.rows(sql: String, vararg values: Any, row: Cursor.() -> T): List<T> =
+    private fun <T> SQLiteDatabase.rows(sql: String, vararg values: Any, row: Cursor.() -> T): List<T> = buildList { each(sql, *values) { add(row()) } }
+
+    private fun SQLiteDatabase.each(sql: String, vararg values: Any, row: Cursor.() -> Unit) =
         rawQueryWithFactory({ _, driver, table, query ->
             // rawQuery binds everything as text, which does not match numbers in expressions.
             values.forEachIndexed { i, it -> if (it is Number) query.bindLong(i + 1, it.toLong()) else query.bindString(i + 1, it.toString()) }
             android.database.sqlite.SQLiteCursor(driver, table, query)
-        }, sql, null, "").use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.row()) } }
+        }, sql, null, "").use { cursor -> while (cursor.moveToNext()) cursor.row() }
 
     /** Everything that is stored meanwhile counts as a whole or not at all. */
     fun together(work: () -> Unit) = inTransaction { work() }

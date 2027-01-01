@@ -150,6 +150,27 @@ class ScoresTest {
     }
 
     @Test
+    fun `the last reading of today counts only up to its own minute`() {
+        fun effort(every: Int) = (0..720 step every).map { at(today, 0.0).let { start -> Sample(Metric.HEART_RATE, start + it * MINUTE, start + it * MINUTE, 0, if (it == 720) 150.0 else 70.0) } }
+            .let { times(mapOf(today to mapOf("band" to it))) }.days.getValue(today).value
+        assertEquals(effort(1), effort(30), 0.0)
+    }
+
+    @Test
+    fun `what a strap measures counts once, also when it ends before the next reading of the band`() {
+        fun beats(minutes: IntProgression, bpm: (Int) -> Double) = minutes.map { at(today, 0.0).let { start -> Sample(Metric.HEART_RATE, start + it * MINUTE, start + it * MINUTE, 0, bpm(it)) } }
+        val day = mapOf("band" to beats(0..720 step 30) { if (it == 720) 150.0 else 70.0 }, "app/Polar H10/strap" to beats(720..729) { 150.0 })
+        assertEquals(Effort.score(10 * effort.points(150.0)), times(mapOf(today to day)).days.getValue(today).value, 0.0)
+    }
+
+    @Test
+    fun `the last reading of a day lasts until midnight at most`() {
+        val day = today.minusDays(1)
+        val readings = (0..31).map { at(day, 0.0).let { start -> Sample(Metric.HEART_RATE, start + (509 + it * 30) * MINUTE, start + (509 + it * 30) * MINUTE, 0, 70.0) } }
+        assertEquals("931 minutes are less than two thirds", emptySet<LocalDate>(), times(mapOf(day to mapOf("band" to readings))).days.keys)
+    }
+
+    @Test
     fun `effort is compared with the same time of day`() {
         val morning = times(before + (today to mapOf("band" to day(today, 30, 10))))
         assertEquals(1.0, morning.days.getValue(today).value, 0.0)
@@ -178,6 +199,14 @@ class ScoresTest {
         assertEquals(Effort.score(30 * effort.points(170.0)), both.days.getValue(today).value, 0.0)
         assertEquals("band", both.days.getValue(today).source)
         assertEquals("a day has no more minutes than it has", 24 * 60, both.measured)
+    }
+
+    @Test
+    fun `what a reading of the band lasts into the next day does not count at the start of its own`() {
+        val day = today.minusDays(1)
+        fun beats(minutes: IntProgression, bpm: (Int) -> Double) = minutes.map { at(day, 0.0) + it * MINUTE to bpm(it) }.map { (time, value) -> Sample(Metric.HEART_RATE, time, time, 0, value) }
+        val both = mapOf("band" to beats(15..1425 step 30) { if (it == 1425) 150.0 else 70.0 }, "app/Polar H10/strap" to beats(1430..1439) { 60.0 })
+        assertEquals("only 23:45 to 23:50", Effort.score(5 * effort.points(150.0)), times(mapOf(day to both)).days.getValue(day).value, 0.0)
     }
 
     @Test
@@ -210,6 +239,19 @@ class ScoresTest {
         val day = today.minusDays(1)
         assertEquals("two thirds of 23 hours are 920 minutes", listOf(false, true), listOf(919, 920).map { changed(day, 1, it) })
         assertEquals("two thirds of 25 hours are 1000 minutes", listOf(false, true), listOf(999, 1000).map { changed(day, -1, it) })
+    }
+
+    @Test
+    fun `one hour measured every second does not hide the rest of the day`() {
+        for (every in listOf(1, 5, 10, 30)) {
+            val calm = day(today, 60).filter { it.start / MINUTE % every == 0L }
+            val dense = calm.filter { it.start >= at(today, 1.0) } + (0 until 3600).map { (at(today, 0.0) + it * 1000L).let { time -> Sample(Metric.HEART_RATE, time, time, 0, 70.0) } }
+            // Of the last reading, and the last one before the slower part, nobody knows how long it held.
+            for ((readings, least) in listOf(calm to 24 * 60 - every + 1, dense.sortedBy { it.start } to 24 * 60 - 2 * every + 1)) times(mapOf(today to mapOf("band" to readings))).let {
+                assertTrue("every $every minutes", it.measured in least..24 * 60)
+                assertEquals(Effort.score(60 * effort.points(150.0)), it.days.getValue(today).value, 0.0)
+            }
+        }
     }
 
     @Test

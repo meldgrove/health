@@ -148,29 +148,42 @@ class EffortTimes(readings: Map<LocalDate, Map<String, List<Sample>>>, effort: E
             val end = it.start + (length * MINUTE).toLong()
             if (worn.isNotEmpty() && it.start <= worn.last()[1]) worn.last()[1] = maxOf(worn.last()[1], end) else worn += longArrayOf(it.start, end)
         }
-        // Of a reading that lasts into the time of the strap only the rest counts, or that time would count twice.
-        val rest = sources.getValue(main).withLengths().map { (it, length) ->
-            val end = it.start + (length * MINUTE).toLong()
-            it to length - worn.sumOf { (from, to) -> (minOf(end, to) - maxOf(it.start, from)).coerceAtLeast(0) }.toDouble() / MINUTE
+        // Of a reading that lasts into the time of the strap only what is before and after it counts, or that time would count twice.
+        val rest = sources.getValue(main).withLengths().flatMap { (it, length) ->
+            val end = minOf(it.start + (length * MINUTE).toLong(), it.midnight)
+            val during = worn.filter { (from, to) -> from < end && to > it.start }
+            val starts = listOf(it.start) + during.map { (_, to) -> to }
+            val ends = during.map { (from, _) -> from } + end
+            starts.zip(ends).filter { (from, to) -> to > from }.map { (from, to) -> it.copy(start = from) to (to - from).toDouble() / MINUTE }
         }
-        val counted = (strap.withLengths() + rest.filter { (_, length) -> length > 0 }).sortedBy { (it, _) -> it.start }
+        val counted = (strap.withLengths() + rest).sortedBy { (it, _) -> it.start }
         val points = DoubleArray(DAY + 1)
         val measured = DoubleArray(DAY + 1)
         // So many minutes have passed since midnight: an hour more or less than the clock says after it was changed.
-        val passed = IntArray(DAY + 1) { it }
+        val passed = IntArray(DAY + 1) { if (it == 0) 0 else -1 }
         val first = counted.first().first.offset
+        val until = (strap + sources.getValue(main)).maxOf(::minuteOf) + 1
         for ((it, length) in counted) {
-            val minute = Math.floorMod(it.start / MINUTE + it.offset / 60, DAY.toLong()).toInt() + 1
-            measured[minute] += length
-            points[minute] += length * effort.points(it.value)
+            var minute = minuteOf(it) + 1
             passed[minute] = minute + (first - it.offset) / 60
+            // Each of its minutes gets its part. Nothing is known yet of those after the last reading of today.
+            var left = length
+            var room = 1 - (it.start % MINUTE).toDouble() / MINUTE
+            while (left > 0 && minute <= if (day == today) until else DAY) {
+                val part = minOf(left, room)
+                measured[minute] += part
+                points[minute] += part * effort.points(it.value)
+                left -= part
+                room = 1.0
+                minute++
+            }
         }
         for (i in 1..DAY) {
             points[i] += points[i - 1]
             measured[i] += measured[i - 1]
-            if (measured[i] == measured[i - 1]) passed[i] = passed[i - 1] + 1
+            if (passed[i] < 0) passed[i] = passed[i - 1] + 1
         }
-        day to Day(main, points, measured, passed, counted.maxOf { (it, _) -> Math.floorMod(it.start / MINUTE + it.offset / 60, DAY.toLong()).toInt() } + 1)
+        day to Day(main, points, measured, passed, until)
     }.toMap()
 
     /** The minute up to which today was measured. */
@@ -193,12 +206,10 @@ class EffortTimes(readings: Map<LocalDate, Map<String, List<Sample>>>, effort: E
     private companion object {
         const val DAY = 24 * 60
 
-        /** So many minutes each reading counts: until the next one, unless there is a gap. */
-        fun List<Sample>.withLengths(): List<Pair<Sample, Double>> {
-            val usual = usualDistance(this) ?: MINUTE
-            val longest = (2 * usual).coerceIn(2 * MINUTE, 10 * MINUTE)
-            return mapIndexed { i, it -> it to ((getOrNull(i + 1)?.start?.minus(it.start) ?: usual).coerceAtMost(longest).toDouble() / MINUTE) }
-        }
+        /** So many minutes each reading counts. */
+        fun List<Sample>.withLengths(): List<Pair<Sample, Double>> = lengths(this).mapIndexed { i, it -> this[i] to it.toDouble() / MINUTE }
+
+        fun minuteOf(it: Sample) = Math.floorMod(it.start / MINUTE + it.offset / 60, DAY.toLong()).toInt()
     }
 }
 

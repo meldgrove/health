@@ -163,6 +163,10 @@
 - **Breathing rate, blood oxygen and skin temperature count only during the
   night.** Some devices measure all day, and movement and warm rooms change the
   values.
+- **The average heart rate of a day is over time.** Devices measure every second during a workout, but only every one to ten minutes otherwise.
+  Averaged per reading, an hour of sport would outweigh the day. Days measured for less than two
+  thirds are left out.
+- **Averages of a workout are over time too,** not over its readings.
 - **Skin temperature is a difference:** the night's average minus the median of
   the 60 nights before, from 7 nights on. The temperature itself depends on the
   device and how it is worn. Sources that send only differences without the
@@ -178,7 +182,7 @@
   them share counts once.
 - **Workout details come only from apps that recorded the workout,** and every
   device behind a value is named. Another app may have counted other steps or meters. A total and its parts are not
-  added up. Average power counts breaks as 0; average cadence leaves them out,
+  added up. Average power counts breaks that the device reports as 0; average cadence leaves them out,
   as sports devices do.
 - **The kinds of activity are those of Health Connect,** all 60, because nothing else can
   arrive. Apple Health knows more, such as pickleball. If the source gives an activity a

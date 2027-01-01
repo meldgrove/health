@@ -192,22 +192,19 @@ data class Trend(val points: List<Point>, val average: Double?, val change: Doub
 data class Zones(val highest: Int) {
     fun of(bpm: Double): Int = SHARES.count { bpm >= highest * it }
 
-    /**
-     * Time per zone. A reading counts until the next one, but at most twice the
-     * usual distance between two readings: after that there is a gap.
-     */
+    /** Time per zone, without gaps; see [lengths]. */
     fun times(readings: List<Sample>, end: Long): List<Long> {
         val times = LongArray(5)
-        val longest = (2 * (usualDistance(readings) ?: 0)).coerceIn(2 * MINUTE, 10 * MINUTE)
-        readings.forEachIndexed { i, it ->
-            val next = readings.getOrNull(i + 1)?.start ?: end
-            times[of(it.value)] += (next - it.start).coerceIn(0, longest)
-        }
+        lengths(readings, end).forEachIndexed { i, it -> times[of(readings[i].value)] += it }
         return times.toList()
     }
 
     companion object {
         const val DEFAULT = 190
+
+        /** What is missing from a [length] in the [times] of its zones. 0 if it is less than a tenth. */
+        fun missing(times: List<Long>, length: Long): Long = (length - times.sum()).let { if (it * 10 >= length) maxOf(it, 0) else 0 }
+
         private val SHARES = listOf(.6, .7, .8, .9)
     }
 }

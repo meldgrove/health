@@ -76,7 +76,10 @@ test("counts like the app", () => {
     const { facts, curves, borrowed, divided } = Numbers.combined(given, sport ?? given[0].samples.sport?.[0].value ?? 0)
     assert.deepEqual({ facts, divided, borrowed: Object.fromEntries([...Map.groupBy(borrowed, (b) => b[0])].map(([source, own]) => [source, own.map((b) => b[1])])), ...Object.fromEntries(["speed", "power"].map((type) => [type, (curves[type] ?? []).map((r) => r[1])])) }, expected)
   }
-  for (const { readings, end, highest, expected } of zones) assert.deepEqual(Numbers.zoneTimes(readings, end, highest), expected)
+  for (const { readings, end, highest, expected, missing, average, runs } of zones) {
+    assert.deepEqual(Numbers.zoneTimes(readings, end, highest), expected)
+    assert.deepEqual([Numbers.missingTime(expected, end), readings.length ? rounded(Numbers.average(readings, end)) : Numbers.average(readings, end), Numbers.runs(readings, 2 * Numbers.MINUTE).map((run) => run.length)], [missing, average, runs])
+  }
 })
 
 test("a sheet replaces the one before, also when it is empty", () => {

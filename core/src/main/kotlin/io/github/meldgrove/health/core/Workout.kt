@@ -162,7 +162,7 @@ class Workout(val source: String, val session: Session, private val samples: Map
         put(Detail.CALORIES, "Total calories", total(readings(Metric.TOTAL_CALORIES))) { number(it) + " kcal" }
     }
 
-    private fun average(metric: Metric): Double? = readings(metric).ifEmpty { null }?.map { it.value }?.average()
+    private fun average(metric: Metric): Double? = average(readings(metric), session.end, REST)
 }
 
 /** An activity as its [lead] measured it. What that did not measure comes from the first of the others that did. */
