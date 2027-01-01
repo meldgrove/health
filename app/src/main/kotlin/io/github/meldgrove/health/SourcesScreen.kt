@@ -64,11 +64,14 @@ class SourceStates(val healthConnect: Status, val openScale: Status, val zepp: S
     /** For the page that leads there: what needs the person first. */
     val all: Status = listOf("Health Connect" to healthConnect, "openScale" to openScale, "Zepp" to zepp).let { all ->
         val there = all.count { it.second.there }
-        all.find { it.second.warn }?.let { (name, status) -> Status("$name: ${status.text.replaceFirstChar(Char::lowercase)}", warn = true) } ?: Status(if (there == 0) "Nothing connected yet" else if (there == 1) "1 source, all fine" else "$there sources, all fine")
+        all.find { it.second.warn }?.let { (name, status) -> Status("$name: ${status.text.replaceFirstChar(Char::lowercase)}", warn = true) } ?:
+            Status(if (there == 0) all.find { it.second.text == WAITING }?.second?.text ?: "Nothing connected yet" else if (there == 1) "1 source, all fine" else "$there sources, all fine")
     }
 
     companion object {
-        fun of(app: HealthApp) = SourceStates(healthConnect(app), openScale(app), imported(app, ZEPP))
+        private const val WAITING = "Nothing has arrived yet"
+
+        fun of(app: HealthApp) = SourceStates(healthConnect(app), openScale(app), imported(app, ZEPP, app.zepp))
 
         private fun healthConnect(app: HealthApp): Status {
             val connect = app.healthConnect
@@ -82,7 +85,7 @@ class SourceStates(val healthConnect: Status, val openScale: Status, val zepp: S
                 types.any { connect.allowed(it.permission) && app.store.progress(it.name)?.error != null } -> warn("Some data could not be read")
                 missing > 0 -> warn(if (missing == 1) "1 type is not allowed" else "$missing types are not allowed")
                 !connect.allowed(HealthConnect.HISTORY) -> warn("Only the last 30 days are allowed")
-                newest == null -> Status("Nothing has arrived yet")
+                newest == null -> Status(WAITING)
                 else -> Status("Newest ${moment(newest)}", there = true)
             }
         }
@@ -93,12 +96,13 @@ class SourceStates(val healthConnect: Status, val openScale: Status, val zepp: S
                 !app.openScale.installed -> Status("Not installed", there = newest != null)
                 !app.openScale.allowed -> if (newest == null) Status("Not connected") else Status("No access any more", warn = true, there = true)
                 app.store.progress(OPEN_SCALE)?.error != null -> Status("Could not be read", warn = true, there = newest != null)
-                newest == null -> Status("Nothing has arrived yet")
+                newest == null -> Status(WAITING)
                 else -> Status("Newest ${moment(newest)}", there = true)
             }
         }
 
-        private fun imported(app: HealthApp, source: String): Status {
+        private fun imported(app: HealthApp, source: String, import: FileImport): Status {
+            import.problem?.let { return Status(it, warn = true, there = app.store.has(source)) }
             val span = app.store.span { it == source } ?: return Status("Bring your old data here")
             return Status(months(span), there = true)
         }
@@ -148,7 +152,7 @@ fun HealthConnectScreen(app: HealthApp, sourceName: (String) -> String, onAllow:
             Button("Allow access", Modifier.padding(top = 12.dp), onClick = onAllow)
         }
     }
-    if (missing.size < types.size) Arrived(app, sourceName) { it != TYPED && !it.startsWith(OPEN_SCALE) && !isImport(it) }
+    Arrived(app, sourceName, missing.size < types.size) { it != TYPED && !it.startsWith(OPEN_SCALE) && !isImport(it) }
 }
 
 @Composable
@@ -177,16 +181,17 @@ fun OpenScaleScreen(app: HealthApp, sourceName: (String) -> String, onAllow: () 
             }
         }
     }
-    if (app.openScale.allowed) Arrived(app, sourceName) { it == OPEN_SCALE }
+    Arrived(app, sourceName, app.openScale.allowed) { it == OPEN_SCALE }
 }
 
 private class Line(val title: String, val delivered: List<Delivered>, val state: String?)
 
-/** What some sources have delivered of each type, and what went wrong. */
+/** What some sources have delivered of each type, and what went wrong. Without access any more, what there is stays. */
 @Composable
-private fun Arrived(app: HealthApp, sourceName: (String) -> String, from: (String) -> Boolean) {
+private fun Arrived(app: HealthApp, sourceName: (String) -> String, access: Boolean, from: (String) -> Boolean) {
     val change by app.changes.collectAsState()
     val lines by produceState<List<Line>?>(null, change) { value = withContext(Dispatchers.IO) { lines(app, from) } }
+    if (!access && lines.isNullOrEmpty()) return
     Section("What has arrived")
     Card {
         if (lines?.isEmpty() == true) Label(NOTHING, 16, color = palette.soft)

@@ -603,7 +603,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     fun span(from: (String) -> Boolean): Pair<Long, Long>? = begins(from).let { all ->
         val ids = ids(from)
         val ends = Metric.entries.mapNotNull { newest("sample", it.id, ids) } + SessionType.entries.mapNotNull { newest("session", it.id, ids) }
-        if (all.isEmpty()) null else all.minOf { it.second } to ends.max()
+        ends.maxOrNull()?.let { end -> all.minOfOrNull { it.second }?.to(end) }
     }
 
     /** Since when a source has values of each type, the oldest first. Without the details of activities. */
