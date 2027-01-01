@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.meldgrove.health.core.average
 import io.github.meldgrove.health.core.Combined
 import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Metric
@@ -105,7 +106,7 @@ private fun Detail(
     if (workout.others.isNotEmpty()) Recordings(workout, activity, appName, onShow)
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Fact(time(session.end - session.start), "Time", Modifier.weight(1f))
-        Fact(if (readings.isEmpty()) "none" else number(readings.map { it.value }.average()) + " bpm", "Average heart rate", Modifier.weight(1f))
+        Fact(average(readings)?.let { number(it) + " bpm" } ?: "none", "Average heart rate", Modifier.weight(1f))
     }
     for (pair in measured?.facts.orEmpty().chunked(2)) Row(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
         for (it in pair) Fact(it.value, it.name, Modifier.weight(1f))
@@ -185,7 +186,7 @@ private fun Pulse(activity: Activity, zones: Zones, touch: Touch) {
     val lines = (40..220 step if (high - low > 60) 30 else 20).filter { it > low && it < high }
     Curve("Heart rate", activity.session, readings, palette.heart, touch, lines = lines) { number(it) + " bpm" }
     val times = zones.times(readings, activity.session.end)
-    ZoneBar(times)
+    ZoneBar(times, activity.session)
     FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(14.dp), Arrangement.spacedBy(4.dp)) {
         times.forEachIndexed { i, it ->
             if (it > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -193,6 +194,8 @@ private fun Pulse(activity: Activity, zones: Zones, touch: Touch) {
                 Soft("Zone ${i + 1}: ${time(it)}", size = 13)
             }
         }
+        val missing = Zones.missing(times, activity.session.end - activity.session.start)
+        if (missing > 0) Soft("Not measured: ${time(missing)}", size = 13)
     }
 }
 
@@ -240,18 +243,21 @@ private fun Item(activity: Activity, zones: Zones, today: LocalDate, onOpen: () 
     Head(activity.name, date(activity.session, today))
     Row(Modifier.fillMaxWidth()) {
         Soft(time(activity.session.end - activity.session.start), Modifier.weight(1f), 16)
-        if (activity.heartRate.isEmpty()) Soft("No heart rate", size = 16, align = TextAlign.End)
-        else Label(number(activity.heartRate.map { it.value }.average()) + " bpm", 16)
+        val average = remember(activity) { average(activity.heartRate) }
+        if (average == null) Soft("No heart rate", size = 16, align = TextAlign.End) else Label(number(average) + " bpm", 16)
     }
-    if (activity.heartRate.isNotEmpty()) ZoneBar(zones.times(activity.heartRate, activity.session.end))
+    if (activity.heartRate.isNotEmpty()) ZoneBar(zones.times(activity.heartRate, activity.session.end), activity.session)
 }
 
 @Composable
-fun ZoneBar(times: List<Long>) = Row(
+fun ZoneBar(times: List<Long>, session: Session) = Row(
     Modifier.fillMaxWidth().padding(top = 10.dp).height(8.dp).clearAndSetSemantics {
-        contentDescription = times.withIndex().filter { it.value > 0 }.joinToString { "zone ${it.index + 1}: ${time(it.value)}" }
+        val missing = Zones.missing(times, session.end - session.start)
+        contentDescription = (times.withIndex().filter { it.value > 0 }.map { "zone ${it.index + 1}: ${time(it.value)}" } + listOfNotNull("not measured: ${time(missing)}".takeIf { missing > 0 })).joinToString()
     },
     Arrangement.spacedBy(2.dp),
 ) {
     times.forEachIndexed { i, it -> if (it > 0) Box(Modifier.weight(it.toFloat()).height(8.dp).clip(RoundedCornerShape(3.dp)).background(palette.zones[i])) }
+    val missing = Zones.missing(times, session.end - session.start)
+    if (missing > 0) Box(Modifier.weight(missing.toFloat()).height(8.dp).clip(RoundedCornerShape(3.dp)).background(palette.hair))
 }

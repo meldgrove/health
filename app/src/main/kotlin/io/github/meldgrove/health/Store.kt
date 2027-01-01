@@ -12,6 +12,7 @@ import io.github.meldgrove.health.core.FileProblem
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.Journal
+import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.OPEN_SCALE
@@ -363,11 +364,11 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     /** Measured at night: what comes after 18:00 belongs to the next day. */
     private fun shift(metric: Metric) = if (metric in AT_NIGHT) 6 * HOUR / 1000 else 0
 
-    /** One value per day and source: steps added up, HRV averaged, otherwise the last value of the day. */
+    /** One value per day and source: steps added up, HRV averaged, otherwise the last value of the day. Not for the heart rate: see [heartRateByTime]. */
     fun days(metric: Metric, since: Long): List<DayValue> {
         val value = when (metric) {
             Metric.STEPS -> "sum(value)"
-            Metric.HEART_RATE, in AT_NIGHT -> "avg(value)"
+            in AT_NIGHT -> "avg(value)"
             else -> "value"
         }
         val shift = shift(metric)
@@ -442,10 +443,14 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         since, source,
     ) { if (isNull(0)) null else getLong(0) }.single()
 
-    /** The average heart rate in each stretch of so many [minutes] of a day. */
+    /**
+     * The average heart rate in each stretch of so many [minutes] of a day. Each minute counts once:
+     * during a workout some devices write a reading every second, which would outweigh the rest of the day.
+     */
     fun heartRateByTime(since: Long, minutes: Int): List<SlotValue> = readableDatabase.rows(
-        "SELECT (start / 1000 + offset_s) / 86400 AS day, name, (start / 1000 + offset_s) % 86400 / ${minutes * 60} AS slot, avg(value) " +
-            "FROM sample $FROM_SOURCE WHERE type = ? AND start >= ? GROUP BY day, source, slot",
+        "SELECT (minute * 60 + offset_s) / 86400 AS day, name, (minute * 60 + offset_s) % 86400 / ${minutes * 60} AS slot, avg(value) FROM " +
+            "(SELECT start / $MINUTE AS minute, source, offset_s, avg(value) AS value FROM sample WHERE type = ? AND start >= ? GROUP BY minute, source, offset_s) " +
+            "$FROM_SOURCE GROUP BY day, source, slot",
         Metric.HEART_RATE.id, since,
     ) { SlotValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getInt(2), getDouble(3)) }
 

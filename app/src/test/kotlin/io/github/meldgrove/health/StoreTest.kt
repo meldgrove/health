@@ -77,6 +77,12 @@ class StoreTest {
     }
 
     @Test
+    fun `each minute counts once in a part of a day`() {
+        store.put(listOf(Record(GADGETBRIDGE, "a", (0 until 15).map { one(Metric.HEART_RATE, it * MINUTE, 60.0) } + (15 * 60 until 20 * 60).map { one(Metric.HEART_RATE, it * 1000L, 120.0) })))
+        assertEquals(listOf(SlotValue(LocalDate.of(1970, 1, 1), GADGETBRIDGE, 0, 75.0)), store.heartRateByTime(0, 20))
+    }
+
+    @Test
     fun `steps count up to where their source has delivered`() {
         store.put(listOf(steps("s", HOUR, 2 * HOUR, 100.0), beats("b", 200..210, "a"), beats("c", 300..310, "other")))
         assertEquals(210 * MINUTE, store.until("a", 0))

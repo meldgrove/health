@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import io.github.meldgrove.health.core.heartRateOfDays
 import io.github.meldgrove.health.core.Answers
 import io.github.meldgrove.health.core.Asked
 import io.github.meldgrove.health.core.BloodPressure
@@ -377,7 +378,7 @@ class HealthApp : Application() {
             if (measure == Measure.ACTIVITIES) timeActive(workouts.map { it.first() }) else asleep[measure] ?: pickSource(
                 when (measure) {
                     Measure.MINDFULNESS -> timePerDay(store.sessions(SessionType.MINDFULNESS, since))
-                    Measure.HEART_RATE -> store.days(Metric.HEART_RATE, daysAgo(heartRateDays))
+                    Measure.HEART_RATE -> heartRateOfDays(store.heartRateByTime(daysAgo(heartRateDays), 30), today)
                     Measure.BREATHING, Measure.OXYGEN -> store.asleep(measure.metric!!, nights.values)
                     Measure.SKIN -> againstUsual(store.asleep(Metric.SKIN_TEMPERATURE, nights.values))
                     // Two numbers are no value of a day: see [Snapshot.bloodPressure].

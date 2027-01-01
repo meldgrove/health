@@ -90,6 +90,15 @@ class StepTimes(days: Map<LocalDate, List<Sample>>, private val today: LocalDate
 /** The average of one source in one part of a day. */
 data class SlotValue(val day: LocalDate, val source: String, val slot: Int, val value: Double)
 
+/**
+ * The average heart rate of each day from its half hours, which count once each: many devices measure
+ * more often during a workout. A day that was measured for less than two thirds is left out, or one with
+ * only a workout would look like a hard day. Today stays, because it is not over.
+ */
+fun heartRateOfDays(halfHours: List<SlotValue>, today: LocalDate): List<DayValue> = halfHours.groupBy { it.day to it.source }
+    .filter { (key, own) -> key.first == today || own.size * 3 >= 48 * 2 }
+    .map { (key, own) -> DayValue(key.first, key.second, own.map { it.value }.average()) }
+
 /** What is usual at each time of the day, with one source per day. */
 fun usualByTime(values: List<SlotValue>, slots: Int, today: LocalDate, by: Comparator<String> = compareBy(::rank)): List<Usual?> {
     val picked = values.groupBy { it.day }.values.flatMap { sameDay -> sameDay.fromBest(by) { it.source } }.groupBy { it.slot }

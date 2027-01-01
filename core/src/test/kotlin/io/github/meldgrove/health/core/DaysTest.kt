@@ -114,7 +114,7 @@ class DaysTest {
         val zones = Zones(200)
         assertEquals(listOf(0, 0, 1, 4), listOf(90.0, 119.0, 120.0, 180.0).map(zones::of))
         val readings = listOf(0 to 100.0, 1 to 150.0, 20 to 185.0).map { (m, v) -> Sample(Metric.HEART_RATE, m * MINUTE, m * MINUTE, 0, v) }
-        assertEquals(listOf(MINUTE, 0, 2 * MINUTE, 0, MINUTE), zones.times(readings, 21 * MINUTE))
+        assertEquals(listOf(MINUTE, 0, MINUTE, 0, MINUTE), zones.times(readings, 21 * MINUTE))
     }
 
     @Test

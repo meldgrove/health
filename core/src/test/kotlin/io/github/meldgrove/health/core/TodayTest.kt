@@ -191,4 +191,12 @@ class TodayTest {
         assertEquals(null, DayCheck(values, today).state(Measure.MINDFULNESS))
         assertEquals(listOf("HRV (RMSSD)", "VO₂ max", "blood oxygen"), listOf(Measure.HRV, Measure.VO2_MAX, Measure.OXYGEN).map { it.inText })
     }
+
+    @Test
+    fun `the average heart rate needs two thirds of a day, but not today`() {
+        val today = LocalDate.of(2026, 3, 1)
+        fun day(ago: Long, slots: IntRange, value: Double = 60.0) = slots.map { SlotValue(today.minusDays(ago), "band", it, if (it == 20) 156.0 else value) }
+        val days = heartRateOfDays(day(3, 0..31) + day(2, 0..30) + day(1, 20..20) + day(0, 0..0), today)
+        assertEquals(mapOf(today.minusDays(3) to 63.0, today to 60.0), days.associate { it.day to it.value })
+    }
 }

@@ -213,6 +213,18 @@ class ScoresTest {
     }
 
     @Test
+    fun `one hour measured every second does not hide the rest of the day`() {
+        for (every in listOf(1, 5, 10, 30)) {
+            val calm = day(today, 60).filter { it.start / MINUTE % every == 0L }
+            val dense = calm.filter { it.start >= at(today, 1.0) } + (0 until 3600).map { (at(today, 0.0) + it * 1000L).let { time -> Sample(Metric.HEART_RATE, time, time, 0, 70.0) } }
+            for (readings in listOf(calm, dense.sortedBy { it.start })) times(mapOf(today to mapOf("band" to readings))).let {
+                assertEquals("every $every minutes", 24 * 60, it.measured)
+                assertEquals(Effort.score(60 * effort.points(150.0)), it.days.getValue(today).value, 0.0)
+            }
+        }
+    }
+
+    @Test
     fun `a gap does not count`() {
         val gap = day(today, 30).filter { it.start < at(today, 12.1) || it.start >= at(today, 12.4) }
         assertTrue(times(mapOf(today to mapOf("band" to gap))).measured in 24 * 60 - 18..24 * 60 - 16)

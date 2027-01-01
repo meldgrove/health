@@ -193,12 +193,8 @@ class EffortTimes(readings: Map<LocalDate, Map<String, List<Sample>>>, effort: E
     private companion object {
         const val DAY = 24 * 60
 
-        /** So many minutes each reading counts: until the next one, unless there is a gap. */
-        fun List<Sample>.withLengths(): List<Pair<Sample, Double>> {
-            val usual = usualDistance(this) ?: MINUTE
-            val longest = (2 * usual).coerceIn(2 * MINUTE, 10 * MINUTE)
-            return mapIndexed { i, it -> it to ((getOrNull(i + 1)?.start?.minus(it.start) ?: usual).coerceAtMost(longest).toDouble() / MINUTE) }
-        }
+        /** So many minutes each reading counts. */
+        fun List<Sample>.withLengths(): List<Pair<Sample, Double>> = lengths(this).mapIndexed { i, it -> this[i] to it.toDouble() / MINUTE }
     }
 }
 

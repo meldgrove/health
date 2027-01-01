@@ -149,7 +149,11 @@ class VectorsTest {
             put("zones", buildJsonArray {
                 for (it in file["zones"]!!.jsonArray.map { it.jsonObject }) {
                     val readings = it["readings"]!!.jsonArray.map { r -> r.jsonArray.let { (time, bpm) -> Sample(Metric.HEART_RATE, time.jsonPrimitive.long, time.jsonPrimitive.long, 0, bpm.jsonPrimitive.content.toDouble()) } }
-                    add(JsonObject(it + ("expected" to JsonArray(Zones(it.number("highest").toInt()).times(readings, it.number("end")).map(::JsonPrimitive)))))
+                    val times = Zones(it.number("highest").toInt()).times(readings, it.number("end"))
+                    add(JsonObject(it + mapOf(
+                        "expected" to JsonArray(times.map(::JsonPrimitive)), "missing" to JsonPrimitive(Zones.missing(times, it.number("end"))),
+                        "average" to num(average(readings)), "runs" to JsonArray(runs(readings, 2 * MINUTE).map { run -> JsonPrimitive(run.size) }),
+                    )))
                 }
             })
         })

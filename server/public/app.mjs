@@ -1,5 +1,5 @@
 import { chart, el, scale } from "./charts.mjs"
-import { DAY, HOUR, MINUTE, PERIODS, TYPED, ZEPP, bestSource, dayOf, gaps, number, runs, speedText, speedTitle, total, trend, usual } from "./numbers.mjs"
+import { DAY, HOUR, MINUTE, PERIODS, TYPED, ZEPP, average, bestSource, dayOf, gaps, missingTime, number, runs, speedText, speedTitle, total, trend, usual } from "./numbers.mjs"
 
 const time = (millis) => {
   const minutes = Math.round(millis / MINUTE)
@@ -321,9 +321,10 @@ function sleep() {
 // ---- activities --------------------------------------------------------------
 
 const nameOf = (a) => a.chosen || a.title || "Activity"
-const zoneBar = (zones) => el("div", { class: "zones", role: "img", "aria-label": zones.map((z, i) => z && `zone ${i + 1}: ${time(z)}`).filter(Boolean).join(", ") },
-  zones.map((z, i) => z > 0 && el("i", { style: `flex:${z};background:var(--zone${i + 1})` })))
-const average = (a) => number(a.heart.reduce((sum, r) => sum + r[1], 0) / a.heart.length)
+const notMeasured = (a) => missingTime(a.zones, a.end - a.start)
+const zoneBar = (a) => el("div", { class: "zones", role: "img", "aria-label": [...a.zones.map((z, i) => z && `zone ${i + 1}: ${time(z)}`), notMeasured(a) && `not measured: ${time(notMeasured(a))}`].filter(Boolean).join(", ") },
+  a.zones.map((z, i) => z > 0 && el("i", { style: `flex:${z};background:var(--zone${i + 1})` })), notMeasured(a) > 0 && el("i", { style: `flex:${notMeasured(a)};background:var(--hair)` }))
+const pulse = (a) => `${number(average(a.heart))} bpm`
 const when = (a) => { const d = dayOf(a.start, a.offset); return `${d === today() ? "Today" : day(d, "week")}, ${clock(a.start, a.offset)}` }
 
 const recordings = (a) => [a, ...a.others]
@@ -368,11 +369,11 @@ function detail(workout, show) {
   return card(head(nameOf(a), when(a)).node, all.length > 1 && el("p", { class: "soft" }, `Recorded by ${all.length} sources`),
     all.length > 1 && el("div", { class: "switch", role: "group", "aria-label": "Recording" }, all.map((r) =>
       el("button", { "aria-pressed": String(r === a), onclick: () => show(r) }, nameAmong(r.source, sources, shortName)))),
-    el("div", { class: "facts" }, fact(time(a.end - a.start), "Time"), fact(heart.length ? `${average(a)} bpm` : "none", "Average heart rate"), a.facts.map(([name, text]) => fact(text, name))),
+    el("div", { class: "facts" }, fact(time(a.end - a.start), "Time"), fact(heart.length ? pulse(a) : "none", "Average heart rate"), a.facts.map(([name, text]) => fact(text, name))),
     a.divided !== null && el("p", { class: "soft note" }, `Average ${speed}: distance divided by ${a.divided ? `the ${time(a.divided)} of its recording` : "time"}, breaks included.`),
     heart.length ? [
       curve({ title: "Heart rate", a, readings: heart, stroke: "var(--heart)", text: (v) => `${number(v)} bpm`, lines: Array.from({ length: 10 }, (_, i) => 40 + i * step).filter((v) => v <= 220), height: 150 }),
-      zoneBar(a.zones), el("div", { class: "keys soft" }, a.zones.map((z, i) => z > 0 && el("span", {}, dot(`--zone${i + 1}`, true), `Zone ${i + 1}: ${time(z)}`)))
+      zoneBar(a), el("div", { class: "keys soft" }, a.zones.map((z, i) => z > 0 && el("span", {}, dot(`--zone${i + 1}`, true), `Zone ${i + 1}: ${time(z)}`)), notMeasured(a) > 0 && el("span", {}, `Not measured: ${time(notMeasured(a))}`))
     ].flat() : el("p", { class: "soft" }, "No heart rate for this activity."),
     curves.speed && curve({ title: capital(speed), a, readings: curves.speed, stroke: "var(--steps)", text: (v) => speedText(a.sport, v), top: "fastest", shortest: REST }),
     curves.power && curve({ title: "Power", a, readings: curves.power, stroke: "var(--steps)", text: (v) => `${number(v)} W`, shortest: REST }),
@@ -394,8 +395,8 @@ function activities() {
     el("div", { class: "two" }, detail(all[shownActivity], (r) => show(r, ".switch ")), card(all.slice(start, start + LIST).map((a, i) =>
       el("button", { class: "item", "aria-pressed": String(start + i === shownActivity), onclick: () => show(a, ".item") },
         head(nameOf(a), when(a)).node,
-        el("div", { class: "head" }, el("span", { class: "soft" }, time(a.end - a.start)), el("span", {}, a.heart.length ? `${average(a)} bpm` : "No heart rate")),
-        a.zones && zoneBar(a.zones))))))
+        el("div", { class: "head" }, el("span", { class: "soft" }, time(a.end - a.start)), el("span", {}, a.heart.length ? pulse(a) : "No heart rate")),
+        a.zones && zoneBar(a))))))
 }
 
 // ---- all values ----------------------------------------------------------------
