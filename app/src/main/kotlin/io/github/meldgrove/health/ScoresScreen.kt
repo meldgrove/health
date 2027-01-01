@@ -135,7 +135,7 @@ private fun Snapshot.scoreWord(measure: Measure): String {
         State.BELOW -> "Low $end"
         State.USUAL -> "As usual"
         State.ABOVE -> "High $end"
-        null -> if (measure == Measure.EFFORT && effort?.enough == false) "${time(effort.measured * MINUTE)} measured" else "So far"
+        null -> if (measure == Measure.EFFORT && !effort.enough) "${time(effort.measured * MINUTE)} measured" else "So far"
     }
 }
 
@@ -191,7 +191,7 @@ fun ScoreScreen(measure: Measure, data: Snapshot, app: HealthApp, period: Period
             when {
                 measure == Measure.RECOVERY && data.recoveryNights < Recovery.ENOUGH && value == null -> "Shows after ${Recovery.ENOUGH} nights with HRV and resting heart rate from the same device. So far: ${data.recoveryNights}"
                 measure == Measure.EFFORT && value == null -> if (data.pulse == null) "No heart rate today" else "It needs your resting heart rate"
-                measure == Measure.EFFORT && data.effort?.enough == false -> "Measured for too short a time today to compare it"
+                measure == Measure.EFFORT && !data.effort.enough -> "Measured for too short a time today to compare it"
                 value == null -> data.last(measure)
                 else -> data.usually(measure)
             },
@@ -294,13 +294,13 @@ private fun Felt(measure: Measure, data: Snapshot, app: HealthApp, onJournal: ()
         Heading("Does it fit your own rating?")
         Soft(
             when (agreement.fits) {
-                null -> "${agreement.mornings} of ${Agreement.ENOUGH} mornings on which you said $own. Before that, chance decides too much."
+                null -> if (agreement.mornings >= Agreement.ENOUGH) "Nobody can tell. On all ${agreement.mornings} mornings your rating or the score was the same." else "${agreement.mornings} of ${Agreement.ENOUGH} mornings on which you said $own. Before that, chance decides too much."
                 true -> "Yes. Over ${agreement.mornings} mornings your own rating was mostly higher when the score was higher."
                 false -> "No. Over ${agreement.mornings} mornings the score hardly went along with $own. Trust your own rating more than this number."
             },
             Modifier.padding(top = 4.dp),
         )
-        if (agreement.fits == null) Progress(agreement.mornings / Agreement.ENOUGH.toFloat(), palette.of(measure), Modifier.padding(top = 10.dp))
+        if (agreement.mornings < Agreement.ENOUGH) Progress(agreement.mornings / Agreement.ENOUGH.toFloat(), palette.of(measure), Modifier.padding(top = 10.dp))
         if (app.journal.on != true) Link("Turn on the journal", onJournal)
     }
 }

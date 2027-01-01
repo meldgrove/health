@@ -77,8 +77,7 @@ class Snapshot(
     val steps: StepTimes?,
     /** What each sleep score is made of. */
     val sleep: Map<LocalDate, SleepParts>,
-    /** Null without a resting heart rate. */
-    val effort: EffortTimes?,
+    val effort: EffortTimes,
     val activities: List<Activity>,
     val moreActivities: Boolean,
     /** Heart rate from [chartFrom] until now. */
@@ -90,12 +89,17 @@ class Snapshot(
     val shape: Shape,
 ) {
     val values: Map<Measure, Map<LocalDate, Double>> = days.mapValues { (_, all) -> all.mapValues { it.value.value } }
+
+    /** Which device measured each day, for what is compared. Time that somebody spent is the same on all of them. The recovery comes from two. */
+    val sources: Map<Measure, Map<LocalDate, String>> = days.filterKeys { !it.sessions }.mapValues { (measure, all) ->
+        all.mapValues { (day, it) -> if (measure == Measure.RECOVERY) "${it.source} ${days.getValue(Measure.RESTING)[day]?.source}" else it.source }
+    }
     val empty = nights.isEmpty() && activities.isEmpty() && heartRate.isEmpty() && arrived.isEmpty()
 
     /** Leaves out what is optional and never had a value. */
     fun shown(measures: List<Measure>) = measures.filter { !it.optional || it in arrived }
 
-    val check = DayCheck(values, today, steps, effort)
+    val check = DayCheck(values, today, steps, effort, sources)
 
     /** How many nights the recovery has to compare with. */
     val recoveryNights = Recovery.nights(days.getValue(Measure.HRV), days.getValue(Measure.RESTING), today)
@@ -103,7 +107,7 @@ class Snapshot(
     /** Those that any device has ever measured. */
     val vitals: List<VitalNow> = Vital.entries.filter { it.measure in arrived }.map { vital ->
         val value = check.value(vital.measure)
-        val range = Vital.range(values.getValue(vital.measure), today)
+        val range = Vital.range(values.getValue(vital.measure), today, sources[vital.measure])
         VitalNow(vital, value, range, value != null && range?.state(vital.measure, value) == vital.strain)
     }
 
@@ -179,8 +183,8 @@ class HealthApp : Application() {
                 // Before the first screen, which waits with the values until the journal is answered.
                 answers = withContext(Dispatchers.IO) { store.answers() }
                 // Two years of heart rate take a moment, and Today does not need them.
-                if (snapshot == null) snapshot = withContext(Dispatchers.IO) { load(RECENT, answers) }
-                val all = withContext(Dispatchers.IO) { load(ALL, answers) }
+                if (snapshot == null) snapshot = withContext(Dispatchers.IO) { load(RECENT, EFFORT, answers) }
+                val all = withContext(Dispatchers.IO) { load(ALL, Finding.DAYS + 1, answers) }
                 val found = withContext(Dispatchers.Default) { Insights(Finding.of(all.days, answers, all.today), Change.of(all.days, all.today), Marks.of(all.days, answers, all.today)) }
                 // Together, so that they never show next to other nights than their own.
                 snapshot = all
@@ -362,8 +366,8 @@ class HealthApp : Application() {
         keep {}
     }
 
-    /** [heartRateDays]: so many days get their average heart rate. */
-    private fun load(heartRateDays: Long, answers: Answers): Snapshot {
+    /** So many days get their average heart rate, and so many their effort. */
+    private fun load(heartRateDays: Long, effortDays: Long, answers: Answers): Snapshot {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now()
         fun daysAgo(days: Long) = today.minusDays(days).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -388,13 +392,13 @@ class HealthApp : Application() {
             )
         }
         val sleep = SleepParts.of(nights, sleepNeed)
-        val resting = median((0..Usual.DAYS).mapNotNull { measured.getValue(Measure.RESTING)[today.minusDays(it)]?.value })
-        val effort = resting?.takeIf { it < zones.highest }?.let { EffortTimes(store.heartRateDays(daysAgo(EFFORT)), Effort(it, zones.highest), today, order.of(Metric.HEART_RATE)) }
+        val resting = measured.getValue(Measure.RESTING).mapValues { it.value.value }
+        val effort = EffortTimes(today, order.of(Metric.HEART_RATE), { Effort.on(it, resting, zones.highest) }) { use -> store.eachHeartRateDay(daysAgo(effortDays), use) }
         val shape = Shape(profile, measured)
         val days = measured + Measure.entries.filter { it.fromTape }.associateWith(shape::days) + mapOf(
             Measure.RECOVERY to Recovery.of(measured.getValue(Measure.HRV), measured.getValue(Measure.RESTING)),
             Measure.SLEEP_SCORE to sleep.mapValues { (day, parts) -> DayValue(day, nights.getValue(day).source, parts.score) },
-            Measure.EFFORT to effort?.days.orEmpty(),
+            Measure.EFFORT to effort.days,
         )
         val bloodPressure = BloodPressure.pick(store.bloodPressure(since), order.of(Metric.SYSTOLIC))
         val arrived = Measure.entries.filterTo(mutableSetOf()) { days.getValue(it).isNotEmpty() || it.metric?.let(store::delivered)?.isNotEmpty() == true }
@@ -439,7 +443,7 @@ class HealthApp : Application() {
         const val ALL = 2 * 364L + 1
         const val RECENT = 30L
 
-        /** Three months: every single heart rate reading of these days is read. */
-        const val EFFORT = 91L
+        /** Four weeks on Today, and what was usual before each of their days. All others take a moment: every heart rate reading is read. */
+        const val EFFORT = 28 + Usual.DAYS
     }
 }

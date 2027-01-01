@@ -37,7 +37,7 @@ test("opens what the phone sealed, and nothing else", () => {
 })
 
 test("counts like the app", () => {
-  const { nights, usual, trends, zones, sources, orders, heartRateSources, workouts, meant, againstUsual, nightly, timePerDay, pressure, sports, details, shapes, stepsPerDay } = vectors("numbers.json")
+  const { nights, usual, trends, zones, sources, orders, heartRateSources, workouts, meant, againstUsual, nightly, timePerDay, pressure, sports, details, shapes, stepsPerDay, devices } = vectors("numbers.json")
   assert.deepEqual([...sources.given].sort(Numbers.inOrder()), sources.sorted)
   for (const { list, given, sorted } of orders) assert.deepEqual([...given].sort(Numbers.inOrder(list)), sorted)
   for (const { recorder, times, others, expected } of heartRateSources) {
@@ -62,6 +62,12 @@ test("counts like the app", () => {
     const t = Numbers.trend(own ? new Map(own) : values, Numbers.PERIODS[period], usual.today, running, enough)
     assert.deepEqual([t.average, t.change, t.points.map((p) => p.value)].flat().map((v) => v && Number(v.toFixed(6))), [average, change, ...points])
     assert.deepEqual(Numbers.gaps(t.points), gaps)
+  }
+  for (const { today, values: all, usual: range, change } of devices) {
+    const own = new Map(all.map(([day, value]) => [day, value])), by = new Map(all.map(([day, , source]) => [day, source]))
+    assert.deepEqual(Numbers.usual(own, today, by), range)
+    const found = Numbers.trend(own, Numbers.PERIODS.month, today, false, undefined, by).change
+    assert.equal(found && Number(found.toFixed(6)), change)
   }
   const rounded = (v) => Number(v.toFixed(6)), sorted = (all) => all.map(([day, value, source]) => [day, rounded(value), source]).sort((a, b) => a[0] - b[0] || (a[2] < b[2] ? -1 : 1))
   assert.deepEqual(sorted(Numbers.againstUsual(againstUsual.values)), againstUsual.expected)

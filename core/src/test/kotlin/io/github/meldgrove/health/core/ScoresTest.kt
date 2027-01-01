@@ -165,7 +165,7 @@ class ScoresTest {
     private fun day(day: LocalDate, hard: Int, until: Int = 24, from: Int = 0) =
         (from * 60 until until * 60).map { minute -> at(day, 0.0).let { Sample(Metric.HEART_RATE, it + minute * MINUTE, it + minute * MINUTE, 0, if (minute in 720 until 720 + hard) 150.0 else 70.0) } }
 
-    private fun times(days: Map<LocalDate, Map<String, List<Sample>>>) = EffortTimes(days, effort, today, compareBy(::rank))
+    private fun times(days: Map<LocalDate, Map<String, List<Sample>>>) = EffortTimes(today, compareBy(::rank), { effort }) { use -> days.forEach(use) }
     private val before = (1..20).associate { today.minusDays(it.toLong()).let { day -> day to mapOf("band" to day(day, 10 + it)) } }
 
     @Test
@@ -207,6 +207,21 @@ class ScoresTest {
         assertTrue(evening.enough)
         assertTrue(evening.days.getValue(today).value > evening.usual(evening.until)!!.high)
         assertEquals(Effort.score(60 * effort.points(150.0)), evening.days.getValue(today).value, 0.0)
+    }
+
+    @Test
+    fun `each day has the resting heart rate of its time, and only days of the same device are usual`() {
+        val readings = before + (today to mapOf("band" to day(today, 30)))
+        val fitter = today.minusDays(5)
+        // The middle of both is 50.
+        val resting = mapOf(today.minusDays(18) to 65.0, fitter to 35.0)
+        val times = EffortTimes(today, compareBy(::rank), { Effort.on(it, resting, 190) }) { use -> readings.forEach(use) }
+        assertEquals("without one a day has no effort", today.minusDays(18), times.days.keys.min())
+        assertNull("higher than the highest", Effort.on(today, resting, 40))
+        assertEquals(Effort.score(16 * Effort(65.0, 190).points(150.0)), times.days.getValue(today.minusDays(6)).value, 0.0)
+        assertEquals(Effort.score(15 * effort.points(150.0)), times.days.getValue(fitter).value, 0.0)
+        assertTrue(times.usual(24 * 60) != null)
+        assertNull(times(before + (today to mapOf("new band" to day(today, 30)))).usual(24 * 60))
     }
 
     @Test
@@ -302,7 +317,7 @@ class ScoresTest {
         assertNull(Agreement.of(scores, scores.filterKeys { it >= today.minusDays(89) }).fits)
         assertEquals(true, Agreement.of(scores, scores.mapValues { 1 + (it.value / 10).toInt().toDouble() }).fits)
         assertEquals("the other way round is no fit", false, Agreement.of(scores, scores.mapValues { -it.value }).fits)
-        assertEquals("always the same answer tells nothing", false, Agreement.of(scores, scores.mapValues { 7.0 }).fits)
+        assertNull("always the same answer tells nothing", Agreement.of(scores, scores.mapValues { 7.0 }).fits)
         assertEquals(0, Agreement.of(scores, emptyMap()).mornings)
     }
 }

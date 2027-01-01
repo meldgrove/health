@@ -243,7 +243,7 @@ private fun Content(data: Snapshot, tile: Tile, zones: Zones) {
 fun Missing(text: String = "No value today") = Label(text, 17, color = palette.soft)
 
 fun Snapshot.trend(measure: Measure, period: Period) =
-    Trend.of(values.getValue(measure), period, today, measure.running, measure.enough(period))
+    Trend.of(values.getValue(measure), period, today, measure.running, measure.enough(period), sources[measure])
 
 /** While editing: what the tile shows, and below it a handle, its size, and a button to remove it. */
 @Composable

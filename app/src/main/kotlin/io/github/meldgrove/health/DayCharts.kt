@@ -26,7 +26,7 @@ fun minuteOfDay(time: Long, zone: ZoneId = ZoneId.systemDefault()): Int = Instan
 
 /** "by now", or "by 14:00" if nothing newer has arrived for an hour. */
 private fun Snapshot.by(measure: Measure): String {
-    val until = when (measure) { Measure.STEPS -> steps?.until; Measure.EFFORT -> effort?.until; else -> null } ?: return ""
+    val until = when (measure) { Measure.STEPS -> steps?.until; Measure.EFFORT -> effort.until; else -> null } ?: return ""
     val now = minuteOfDay(System.currentTimeMillis())
     return if (now - until <= 60) " by now" else " by %02d:%02d".format(until / 60 % 24, until % 60)
 }
@@ -40,7 +40,7 @@ fun Snapshot.word(measure: Measure): String? = check.state(measure)?.let { measu
 fun Snapshot.differs(measure: Measure): Boolean = check.state(measure).let { it != null && it != State.USUAL }
 
 fun Snapshot.usually(measure: Measure): String =
-    if (!measure.comparable) "So far today" else check.usual(measure)?.let { "Usually ${measure.range(it)}" + by(measure) } ?: "What is usual shows after ${Usual.ENOUGH} days"
+    if (!measure.comparable) "So far today" else check.usual(measure)?.let { "Usually ${measure.range(it)}" + by(measure) } ?: "What is usual shows after ${Usual.ENOUGH} days with the same device"
 
 /** "42.2 % on 27 Dec". */
 fun Snapshot.last(measure: Measure): String = when (measure) {
@@ -55,7 +55,10 @@ val Snapshot.pressure get() = bloodPressure.firstOrNull()?.takeIf { it.day == to
 
 /** Upper and lower blood pressure, each as the average of a day. */
 fun Snapshot.pressure(period: Period): Pair<Trend, Trend> =
-    Trend.of(BloodPressure.average(bloodPressure) { it.upper }, period, today) to Trend.of(BloodPressure.average(bloodPressure) { it.lower }, period, today)
+    bloodPressure.associate { it.day to it.source }.let { sources ->
+        fun trend(part: (BloodPressure) -> Double) = Trend.of(BloodPressure.average(bloodPressure, part), period, today, sources = sources)
+        trend { it.upper } to trend { it.lower }
+    }
 
 /** Null unless there are both. */
 fun pressure(upper: Double?, lower: Double?): String? = if (upper == null || lower == null) null else BloodPressure.text(upper, lower)

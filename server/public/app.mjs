@@ -113,7 +113,7 @@ function tile(name) {
   const measure = MEASURES[name], newest = data.bloodPressure.find((r) => dayOf(r.time, r.offset) <= today())
   // Of blood pressure the newest reading, not the average of the day.
   const values = measure.pair && newest ? new Map([...data.values[name], [dayOf(newest.time, newest.offset), [newest.upper, newest.lower]]]) : data.values[name]
-  const now = values.get(today()), u = measure.pair || measure.sessions ? null : usual(values, today())
+  const now = values.get(today()), u = measure.pair || measure.sessions ? null : usual(values, today(), data.sources[name])
   // What was measured this evening can belong to tomorrow.
   const last = Math.max(...[...values.keys()].filter((d) => d <= today()))
   if (now === undefined && measure.lasting && values.has(last)) return el("section", { class: "card tile" },
@@ -126,7 +126,7 @@ function tile(name) {
       // A day that is not over can't be compared with whole ones.
       : u && measure.running ? `Usually ${range(measure, u)} a day`
       : u ? [meter(measure, now, u), range(measure, u)]
-      : measure.pair ? `at ${clock(newest.time, newest.offset)}` : measure.sessions ? "" : "Usual range after a week"))
+      : measure.pair ? `at ${clock(newest.time, newest.offset)}` : measure.sessions ? "" : "Usual range after a week with the same device"))
 }
 
 function heartToday() {
@@ -167,14 +167,14 @@ function heartToday() {
 // ---- trends ------------------------------------------------------------------
 
 function trendCard(name) {
-  const measure = MEASURES[name], p = PERIODS[period], of = (values) => trend(values, p, today(), measure.running, measure.tape ? 1 : undefined)
+  const measure = MEASURES[name], p = PERIODS[period], of = (values) => trend(values, p, today(), measure.running, measure.tape ? 1 : undefined, data.sources[name])
   // The first one stands for both halves of a pair: they always come together.
   const both = measure.pair && [0, 1].map((i) => of(new Map([...data.values[name]].map(([d, v]) => [d, v[i]])))), t = both ? both[0] : of(data.values[name])
   const each = (get) => both ? both.map(get) : get(t)
   const amount = t.change === null || both || measure.against ? null : measure.change(Math.abs(t.change))
   const change = amount === null ? "" : amount === measure.change(0) ? `same as ${p.before}` : `${t.change > 0 ? "+" : "−"}${amount} vs. ${p.before}`
   const title = head(measure.title, change)
-  if (t.average === null) return card(title.node, el("p", { class: "none" }, "No values in this period"))
+  if (t.average === null) return card(title.node, el("p", { class: "none" }, data.values[name].has(today()) ? "Only today so far" : "No values in this period"))
   const label = p.step > 1 ? "month" : "day", average = measure.text(each((one) => one.average))
   // A day without what nobody measures every day is no gap.
   const missing = measure.lasting || measure.pair || measure.sessions || measure.seldom ? [] : gaps(t.points)
@@ -234,7 +234,7 @@ function hours(night, wide) {
 }
 
 function nightCard(night) {
-  const u = usual(data.values.sleep, night.day), whole = between(night)
+  const u = usual(data.values.sleep, night.day, data.sources.sleep), whole = between(night)
   const at = (place) => night.start + place * (night.end - night.start)
   const parts = [value(time(night.asleep), { big: true }), u && el("p", { class: "soft" }, `Usually ${time(u.low)} to ${time(u.high)}`)]
   if (!night.stages.some((s) => LANES.includes(s.kind))) return card(...parts, el("p", {}, `${whole}, without sleep stages${total(night, "A") > 0 ? `. Awake for ${time(total(night, "A"))}` : ""}`))
@@ -255,7 +255,7 @@ function nightCard(night) {
       axis(hours(night, wide))
     }
   }), el("table", { class: "stages" }, el("tbody", {}, LANES.filter((kind) => reported(night, kind)).map((kind) => {
-    const u = usual(new Map([...data.nights].filter(([, n]) => reported(n, kind)).map(([d, n]) => [d, total(n, kind)])), night.day)
+    const u = usual(new Map([...data.nights].filter(([, n]) => reported(n, kind)).map(([d, n]) => [d, total(n, kind)])), night.day, data.sources.sleep)
     return el("tr", {}, el("td", {}, dot(STAGES[kind][1], true), STAGES[kind][0]), el("td", {}, time(total(night, kind))), el("td", {}, u ? range(MEASURES.sleep, u) : ""))
   }))))
 }
@@ -458,11 +458,14 @@ async function load() {
   version = now
   const values = Object.fromEntries(Object.entries(next.days).map(([name, all]) => [name, new Map(all.map(([d, v]) => [d, v]))]))
   values.sleep = new Map(next.nights.map((n) => [n.day, n.asleep]))
+  // Time that somebody spent is the same on all devices, so sessions have none.
+  const sources = Object.fromEntries(Object.entries(next.days).filter(([name]) => !MEASURES[name]?.sessions).map(([name, all]) => [name, new Map(all.map(([d, , s]) => [d, s]))]))
+  sources.sleep = new Map(next.nights.map((n) => [n.day, n.source]))
   const mean = (all) => all.reduce((a, b) => a + b, 0) / all.length
   values.blood_pressure = new Map([...Map.groupBy(next.bloodPressure, (r) => dayOf(r.time, r.offset))].map(([d, all]) => [d, [mean(all.map((r) => r.upper)), mean(all.map((r) => r.lower))]]))
-  data = { ...next, values, nights: new Map(next.nights.map((n) => [n.day, n])) }
+  data = { ...next, values, sources, nights: new Map(next.nights.map((n) => [n.day, n])) }
   const main = document.getElementById("main")
-  if (!next.nights.length && !next.activities.length && !next.bloodPressure.length && Object.values(next.days).every((all) => !all.length)) {
+  if (!next.status.arrivedAt && !next.nights.length && !next.activities.length && !next.bloodPressure.length && Object.values(next.days).every((all) => !all.length)) {
     return main.replaceChildren(card(el("p", {}, "No data yet. Connect the phone with the link from ", el("code", {}, "node health.mjs link"), ".")))
   }
   main.replaceChildren(heartToday(), el("div", { class: "grid", style: "margin-top:.9rem" }, shown().filter((name) => !MEASURES[name].scale).map(tile)),

@@ -247,9 +247,13 @@ data class Usual(val low: Double, val high: Double, val min: Double, val max: Do
         const val DAYS = 60L
         const val ENOUGH = 7
 
-        /** [today] itself does not count, or it would be compared with itself. [outside]: this share on each side is not usual. */
-        fun of(values: Map<LocalDate, Double>, today: LocalDate, outside: Double = .15, enough: Int = ENOUGH): Usual? {
-            val sorted = (1..DAYS).mapNotNull { values[today.minusDays(it)] }.sorted()
+        /**
+         * [today] itself does not count, or it would be compared with itself. [outside]: this share on each side is not usual.
+         * With [sources], only days count that the device of [today] measured, or of the newest day before it: two never measure the same.
+         */
+        fun of(values: Map<LocalDate, Double>, today: LocalDate, outside: Double = .15, enough: Int = ENOUGH, sources: Map<LocalDate, String>? = null): Usual? {
+            val source = sources?.let { (0..DAYS).firstNotNullOfOrNull { ago -> it[today.minusDays(ago)] } }
+            val sorted = (1..DAYS).map(today::minusDays).filter { sources?.get(it) == source }.mapNotNull(values::get).sorted()
             if (sorted.size < enough) return null
             fun at(share: Double) = sorted[((sorted.size - 1) * share).toInt()]
             return Usual(at(outside), at(1 - outside), sorted.first(), sorted.last())
@@ -257,14 +261,15 @@ data class Usual(val low: Double, val high: Double, val min: Double, val max: Do
     }
 }
 
-/** The middle of the last [Usual.DAYS] nights of one source: how long, and from when to when, as in [Measure.FELL_ASLEEP]. */
+/** The middle of the last [Usual.DAYS] nights of the newest source: how long, and from when to when, as in [Measure.FELL_ASLEEP]. */
 data class UsualNight(val asleep: Double, val from: Double, val to: Double, val nights: Int) {
     companion object {
         /** Null with fewer than [Usual.ENOUGH] nights. */
         fun of(values: Map<Measure, Map<LocalDate, DayValue>>, today: LocalDate): UsualNight? {
-            val asleep = fromOneSource(values[Measure.SLEEP].orEmpty(), (0 until Usual.DAYS).map(today::minusDays))
-            fun middle(measure: Measure) = median(asleep.keys.mapNotNull { values[measure].orEmpty()[it]?.value })
-            return if (asleep.size < Usual.ENOUGH) null else UsualNight(median(asleep.values.toList())!!, middle(Measure.FELL_ASLEEP) ?: return null, middle(Measure.WOKE_UP) ?: return null, asleep.size)
+            val nights = (0 until Usual.DAYS).mapNotNull { values[Measure.SLEEP].orEmpty()[today.minusDays(it)] }
+            val asleep = nights.filter { it.source == nights.first().source }
+            fun middle(measure: Measure) = median(asleep.mapNotNull { values[measure].orEmpty()[it.day]?.value })
+            return if (asleep.size < Usual.ENOUGH) null else UsualNight(median(asleep.map { it.value })!!, middle(Measure.FELL_ASLEEP) ?: return null, middle(Measure.WOKE_UP) ?: return null, asleep.size)
         }
     }
 }
@@ -288,20 +293,22 @@ data class Trend(val points: List<Point>, val average: Double?, val change: Doub
     companion object {
         /**
          * With [running], a sum that still grows, such as steps, today is shown but not averaged.
-         * Compared only when the period before has [enough] values to say something.
+         * Compared only when this period and the one before have [enough] values to say something, with [sources] from the newest one.
          */
-        fun of(values: Map<LocalDate, Double>, period: Period, today: LocalDate, running: Boolean = false, enough: Int = period.days / 4): Trend {
+        fun of(values: Map<LocalDate, Double>, period: Period, today: LocalDate, running: Boolean = false, enough: Int = period.days / 4, sources: Map<LocalDate, String>? = null): Trend {
             val whole = if (running) values - today else values
             val points = (period.days / period.step - 1 downTo 0).map { i ->
                 val to = today.minusDays(i.toLong() * period.step)
                 val from = to.minusDays(period.step - 1L)
-                Point(from, to, average(if (from == to) values else whole, from, to), Usual.of(values, to))
+                Point(from, to, average(if (from == to) values else whole, from, to), Usual.of(values, to, sources = sources))
             }
             val start = points.first().from
-            val now = average(whole, start, today)
-            val old = start.minusDays(period.days.toLong())
-            val before = values.keys.count { it >= old && it < start }.takeIf { it >= enough }?.let { average(values, old, start.minusDays(1)) }
-            return Trend(points, now, if (now != null && before != null) now - before else null)
+            val source = sources?.filterKeys { it <= today }?.maxByOrNull { it.key }?.value
+            val alike = whole.filterKeys { sources?.get(it) == source }
+            fun side(from: LocalDate, to: LocalDate) = if (alike.keys.count { it in from..to } < enough) null else average(alike, from, to)
+            val now = side(start, today)
+            val before = side(start.minusDays(period.days.toLong()), start.minusDays(1))
+            return Trend(points, average(whole, start, today), if (now != null && before != null) now - before else null)
         }
 
         private fun average(values: Map<LocalDate, Double>, from: LocalDate, to: LocalDate): Double? {

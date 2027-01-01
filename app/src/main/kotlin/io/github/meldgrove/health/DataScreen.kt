@@ -94,7 +94,7 @@ private fun Line(data: Snapshot, measure: Measure, period: Period?, onOpen: () -
         } else {
             value = trend.average?.let(measure::text)
             // The skin temperature is a difference already.
-            below = if (value == null || measure == Measure.SKIN) "" else trend.change?.let { measure.change(it) ?: "No change" } ?: if (measure == Measure.EFFORT && period == Period.YEAR) "Last 3 months" else ""
+            below = if (value == null || measure == Measure.SKIN) "" else trend.change?.let { measure.change(it) ?: "No change" } ?: if (measure == Measure.EFFORT && period == Period.YEAR) "Last 6 months" else ""
         }
     } else when {
         measure == Measure.HEART_RATE && data.pulse != null -> {
@@ -128,7 +128,7 @@ private fun Line(data: Snapshot, measure: Measure, period: Period?, onOpen: () -
             if (below.isNotEmpty()) Label(below, 13, weight = if (differs) FontWeight.SemiBold else FontWeight.Normal, color = if (differs) palette.of(measure, data.check.state(measure)) else palette.soft)
         }
         if (LocalDensity.current.fontScale <= 1.4f && measure != Measure.BLOOD_PRESSURE) {
-            val usual = if (measure == Measure.STEPS || measure == Measure.EFFORT) remember(data) { Usual.of(data.values.getValue(measure), data.today) } else data.check.usual(measure)
+            val usual = if (measure == Measure.STEPS || measure == Measure.EFFORT) remember(data) { Usual.of(data.values.getValue(measure), data.today, sources = data.sources[measure]) } else data.check.usual(measure)
             Spark(trend, usual, measure, Modifier.size(64.dp, 32.dp))
         }
         Box(Modifier.heightIn(min = 24.dp).weight(.85f), Alignment.CenterEnd) {

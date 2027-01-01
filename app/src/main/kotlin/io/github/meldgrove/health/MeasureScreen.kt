@@ -149,7 +149,7 @@ private fun PulseToday(data: Snapshot, app: HealthApp) = Card {
     val usual by produceState<List<Usual?>?>(null, data) {
         value = withContext(Dispatchers.IO) {
             val since = data.today.minusDays(Usual.DAYS).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            usualByTime(app.store.heartRateByTime(since, USUAL_DAY_SLOT), 24 * 60 / USUAL_DAY_SLOT, data.today, data.order.of(Metric.HEART_RATE))
+            usualByTime(app.store.heartRateByTime(since, USUAL_DAY_SLOT), 24 * 60 / USUAL_DAY_SLOT, data.today, data.order.of(Metric.HEART_RATE), data.sources.getValue(Measure.HEART_RATE)[data.today])
         }
     }
     val touch = rememberTouch(data)
@@ -167,7 +167,7 @@ fun TrendCard(data: Snapshot, measure: Measure, period: Period) = Card {
     val touch = rememberTouch(trend)
     val average = trend.average
     if (average == null) {
-        Label("No values in this period", 18, color = palette.soft)
+        Label(if (data.check.value(measure) == null) "No values in this period" else "Only today so far", 18, color = palette.soft)
         return@Card
     }
     Soft(when (measure) { Measure.HEART_RATE -> "Average of whole days"; Measure.MINDFULNESS -> "Average of days with a session"; else -> "Average" })

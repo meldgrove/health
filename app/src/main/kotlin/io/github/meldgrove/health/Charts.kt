@@ -162,9 +162,10 @@ typealias Touch = MutableState<Offset?>
 /**
  * A chart. With a [touch] it shows single values while a finger is on it;
  * dragging up or down still scrolls the page. Without, it is only a picture.
+ * [edge]: so much is left free beside the first and the last value.
  */
 @Composable
-fun Chart(description: String, height: Dp, touch: Touch?, axis: Dp = 20.dp, right: Dp = 0.dp, line: Boolean = true, draw: Plot.() -> Unit) {
+fun Chart(description: String, height: Dp, touch: Touch?, axis: Dp = 20.dp, right: Dp = 0.dp, edge: Dp = 0.dp, line: Boolean = true, draw: Plot.() -> Unit) {
     val colors = palette
     val measurer = rememberTextMeasurer()
     // The text below and beside the plot grows with the text size of the phone.
@@ -175,7 +176,7 @@ fun Chart(description: String, height: Dp, touch: Touch?, axis: Dp = 20.dp, righ
         Modifier.fillMaxWidth().height(height + below).semantics { contentDescription = description }.then(
             if (touch == null) Modifier else Modifier.pointerInput(touch, beside) {
                 val wide = size.width - beside.toPx()
-                fun show(at: Offset?) { touch.value = at?.let { Offset((it.x / wide).coerceIn(0f, 1f), (it.y / height.toPx()).coerceIn(0f, 1f)) } }
+                fun show(at: Offset?) { touch.value = at?.let { Offset(((it.x - edge.toPx()) / (wide - 2 * edge.toPx())).coerceIn(0f, 1f), (it.y / height.toPx()).coerceIn(0f, 1f)) } }
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     show(down.position)
@@ -188,7 +189,7 @@ fun Chart(description: String, height: Dp, touch: Touch?, axis: Dp = 20.dp, righ
     ) {
         val plot = Plot(this, measurer, colors, height.toPx(), size.width - beside.toPx())
         plot.draw()
-        if (line) touch?.value?.let { drawLine(colors.soft, Offset(it.x * plot.wide, 0f), Offset(it.x * plot.wide, plot.plot), 1.dp.toPx()) }
+        if (line) touch?.value?.let { at -> (edge.toPx() + at.x * (plot.wide - 2 * edge.toPx())).let { drawLine(colors.soft, Offset(it, 0f), Offset(it, plot.plot), 1.dp.toPx()) } }
     }
 }
 
@@ -226,10 +227,10 @@ fun TrendChart(
     val color = palette.of(measure)
     val weeks = points.first().from != points.first().to
     val title = "${measure.title}, ${points.first().from.format(DAY_MONTH)} to ${points.last().to.format(DAY_MONTH)}: " + (average?.let { "average $it" } ?: "no values")
-    Chart(title, height, touch, axis = if (dates) 20.dp else 0.dp, right = 40.dp) {
+    Chart(title, height, touch, axis = if (dates) 20.dp else 0.dp, right = 40.dp, edge = EDGE) {
         val trends = listOfNotNull(trend, second)
         val values = trends.flatMap { it.points }.flatMap { listOf(it.value, it.usual?.low, it.usual?.high) }.filterNotNull()
-        val edge = 5.dp.toPx()
+        val edge = EDGE.toPx()
         fun x(i: Int) = edge + (wide - 2 * edge) * i / points.lastIndex
         val half = (x(1) - x(0)) / 2
         if (measure.daily) for (it in trend.gaps) gap((x(it.first) - half).coerceAtLeast(0f), (x(it.last) + half).coerceAtMost(wide))
@@ -256,6 +257,9 @@ fun TrendChart(
         )
     }
 }
+
+/** So that the first and the last point of a trend are not cut. */
+private val EDGE = 5.dp
 
 private val MONTH_YEAR = DateTimeFormatter.ofPattern("MMM yy", Locale.ENGLISH)
 
@@ -333,7 +337,9 @@ fun Meter(measure: Measure, value: Double, usual: Usual, modifier: Modifier = Mo
 @Composable
 fun YearCard(values: Map<LocalDate, Double>, measure: Measure, today: LocalDate) {
     val first = today.minusDays(51 * 7L + today.dayOfWeek.value - 1)
-    val shown = remember(values, today) { values.filterKeys { it >= first && it <= today }.values.sorted() }
+    // What still grows would look like a low day.
+    val open = today.takeIf { measure.running }
+    val shown = remember(values, today) { values.filterKeys { it >= first && it <= today && it != open }.values.sorted() }
     if (shown.isEmpty()) return
     val color = palette.of(measure)
     // One odd day would make all others look the same.
@@ -341,7 +347,7 @@ fun YearCard(values: Map<LocalDate, Double>, measure: Measure, today: LocalDate)
     val high = shown[(shown.lastIndex * .96).toInt()]
     val touch = rememberTouch(values)
     val text = touch.value?.let { first.plusDays((it.x * 52).toInt().coerceAtMost(51) * 7L + (it.y * 7).toInt().coerceAtMost(6)) }?.takeIf { it <= today }
-        ?.let { "${it.format(DAY_MONTH)} · ${values[it]?.let(measure::text) ?: "no value"}" }
+        ?.let { "${it.format(DAY_MONTH)} · ${values[it]?.let(measure::text) ?: "no value"}${if (it == open && it in values) " so far" else ""}" }
     Card {
         Head(if (measure.group == Group.SLEEP) "Every night of the year" else "Every day of the year", text ?: "", Modifier.padding(bottom = 10.dp))
         BoxWithConstraints {
@@ -354,7 +360,7 @@ fun YearCard(values: Map<LocalDate, Double>, measure: Measure, today: LocalDate)
                 while (day <= today) {
                     val i = (day.toEpochDay() - first.toEpochDay()).toInt()
                     val at = Offset(i / 7 * side, i % 7 * side)
-                    val value = values[day]
+                    val value = values[day].takeIf { day != open }
                     if (value == null) drawRect(colors.hair, at + Offset(gap, gap), Size(side - 2 * gap, side - 2 * gap), style = Stroke(gap))
                     else drawRoundRect(
                         color.copy(alpha = .12f + .88f * (if (high > low) (value - low) / (high - low) else 1.0).coerceIn(0.0, 1.0).toFloat()),
@@ -373,7 +379,7 @@ fun YearCard(values: Map<LocalDate, Double>, measure: Measure, today: LocalDate)
             Box(Modifier.width(56.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Brush.horizontalGradient(listOf(color.copy(alpha = .12f), color))))
             Soft(measure.text(high), size = 13)
         }
-        Soft("An outline is a day without a value.", Modifier.padding(top = 2.dp), 13)
+        Soft(if (open == null) "An outline is a day without a value." else "An outline is a day without a value, or today: it is not over.", Modifier.padding(top = 2.dp), 13)
     }
 }
 
