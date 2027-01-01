@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -28,6 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.Connection
 import io.github.meldgrove.health.core.DayCheck
+import io.github.meldgrove.health.core.Finding
+import io.github.meldgrove.health.core.Outcome
 import io.github.meldgrove.health.core.Period
 import kotlin.random.Random
 
@@ -44,7 +47,43 @@ fun InsightsScreen(data: Snapshot, onSettings: () -> Unit) = Screen {
             Comparison(it)
         }
         Soft(ALONG + if (data.connections.any { it.enough && it.few }) " Few days on one side say little." else "", Modifier.padding(top = 16.dp), 13)
+        LeftOut(data.unusual(Connection.DAYS))
     }
+    if (data.findings.isNotEmpty()) FromJournal(data)
+}
+
+@Composable
+private fun LeftOut(nights: Int) {
+    if (nights > 0) Soft(if (nights == 1) "1 unusual night is left out." else "$nights unusual nights are left out.", Modifier.padding(top = 6.dp), 13)
+}
+
+/** The answers about a day next to the night after it. Says just as clearly where there is nothing to see. */
+@Composable
+private fun FromJournal(data: Snapshot) = Card {
+    Heading("From your journal")
+    Soft("The last ${Finding.DAYS} days: your answers about a day, next to the night after it.", Modifier.padding(top = 2.dp))
+    val (clear, rest) = data.findings.partition { it.clear.isNotEmpty() }
+    val (unclear, missing) = rest.partition { it.unclear.isNotEmpty() }
+    for (finding in clear) {
+        Label(finding.question.title, 16, Modifier.padding(top = 18.dp).semantics { heading() }, FontWeight.SemiBold)
+        for (it in finding.clear) {
+            Label(it.outcome.title, 14, Modifier.padding(top = 10.dp), FontWeight.Medium)
+            Sides(it.more, it.less, it.outcome.measure?.let(palette::of) ?: palette.soft, it.outcome::text)
+        }
+        if (finding.clear.size > 1) Soft("These are the same nights, so it is one finding, not ${finding.clear.size}.", Modifier.padding(top = 8.dp), 13)
+        if (finding.unclear.isNotEmpty()) Soft("No clear difference: " + finding.unclear.joinToString { it.outcome.title.replaceFirstChar { first -> if (it.outcome == Outcome.HRV) first else first.lowercaseChar() } } + ".", Modifier.padding(top = 8.dp), 13)
+    }
+    if (unclear.isNotEmpty()) {
+        Label("No clear difference", 16, Modifier.padding(top = 18.dp).semantics { heading() }, FontWeight.SemiBold)
+        Soft(unclear.joinToString { it.question.title }, Modifier.padding(top = 2.dp))
+    }
+    if (missing.isNotEmpty()) {
+        Label("Not enough nights yet", 16, Modifier.padding(top = 18.dp).semantics { heading() }, FontWeight.SemiBold)
+        Soft("Needs ${Finding.ENOUGH} nights of each kind, such as with and without, and some of both in the older and the newer half. So far:", Modifier.padding(top = 2.dp), 13)
+        Soft(missing.joinToString { "${it.question.title} (${if (it.nights < Finding.ENOUGH) "${it.nights}" else "not in both halves"})" }, Modifier.padding(top = 4.dp))
+    }
+    Soft("A difference shows only if chance alone would hardly make it, and if the older and the newer half of the nights agree. " + ALONG, Modifier.padding(top = 16.dp), 13)
+    LeftOut(data.unusual(Finding.DAYS))
 }
 
 const val ALONG = "These values go along with each other. That does not show that one causes the other."
@@ -79,13 +118,15 @@ private fun SideBySide(data: Snapshot) = Card {
 
 /** The days of both sides as dots on one scale, with the middle value of each. */
 @Composable
-fun Comparison(connection: Connection) = Column {
-    val measure = connection.measure
+fun Comparison(connection: Connection) {
     val sides = listOf(connection.first, connection.second)
-    if (!connection.enough) {
-        Soft("Needs ${Connection.ENOUGH} days of each kind. So far: " + sides.joinToString { "${it.name.replaceFirstChar(Char::lowercase)} (${it.values.size})" } + ".")
-        return@Column
-    }
+    if (connection.enough) Sides(connection.first, connection.second, palette.of(connection.measure), connection.measure::text)
+    else Soft("Needs ${Connection.ENOUGH} days of each kind. So far: " + sides.joinToString { "${it.name.replaceFirstChar(Char::lowercase)} (${it.values.size})" } + ".")
+}
+
+@Composable
+private fun Sides(first: Connection.Side, second: Connection.Side, color: Color, text: (Double) -> String) = Column {
+    val sides = listOf(first, second)
     val all = sides.flatMap { it.values }
     val low = all.min()
     val span = (all.max() - low).takeIf { it > 0 } ?: 1.0
@@ -93,15 +134,15 @@ fun Comparison(connection: Connection) = Column {
         val middle = side.middle!!
         Row(Modifier.fillMaxWidth().padding(top = 8.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Soft("${side.name} (${side.values.size})", Modifier.weight(1f))
-            Label(measure.text(middle), 15, weight = FontWeight.SemiBold)
+            Label(text(middle), 15, weight = FontWeight.SemiBold)
         }
-        Chart("${side.name}: ${side.values.size} days, middle value ${measure.text(middle)}", 26.dp, null, axis = 0.dp) {
+        Chart("${side.name}: ${side.values.size} days, middle value ${text(middle)}", 26.dp, null, axis = 0.dp) {
             val edge = 5.dp.toPx()
             fun x(value: Double) = edge + (wide - 2 * edge) * ((value - low) / span).toFloat()
             grid(plot / 2)
             // Equal values would lie on each other, so each dot is moved up or down a little.
             val random = Random(i)
-            for (it in side.values) drawCircle(colors.of(measure).copy(alpha = if (i == 0) .6f else .35f), 3.dp.toPx(), Offset(x(it), plot / 2 + (random.nextFloat() - .5f) * 14.dp.toPx()))
+            for (it in side.values) drawCircle(color.copy(alpha = if (i == 0) .6f else .35f), 3.dp.toPx(), Offset(x(it), plot / 2 + (random.nextFloat() - .5f) * 14.dp.toPx()))
             drawRoundRect(colors.ink, Offset(x(middle) - 1.5.dp.toPx(), 0f), Size(3.dp.toPx(), plot), CornerRadius(1.5.dp.toPx()))
         }
     }

@@ -36,12 +36,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.Answer
 import io.github.meldgrove.health.core.Answers
-import io.github.meldgrove.health.core.FEELING
+import io.github.meldgrove.health.core.Disturbance
 import io.github.meldgrove.health.core.Journal
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Question
+import io.github.meldgrove.health.core.Rating
 import io.github.meldgrove.health.core.Topic
 import io.github.meldgrove.health.core.number
+import io.github.meldgrove.health.core.unusual
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -73,20 +75,29 @@ class Draft(private val changes: SnapshotStateMap<String, Double?>) {
 @Composable
 fun rememberDraft(): Draft = rememberSaveable(saver = Draft.SAVER) { Draft(mutableStateMapOf()) }
 
-/** The answers of one [morning]: how it felt, and what the day before was like. [below] the feeling is room for more. */
+/** The answers of one [morning]: how it and its night were, and what the day before was like. [below] the morning is room for more. */
 @Composable
 fun JournalCards(app: HealthApp, morning: LocalDate, today: LocalDate, draft: Draft, below: @Composable () -> Unit = {}) {
     val saved = app.answers
     val before = morning.minusDays(1)
-    fun name(day: LocalDate) = when (day) { today -> "Today"; today.minusDays(1) -> "Yesterday"; else -> day.format(LONG_DAY) }
     Card {
-        Heading("How did you feel after waking up?")
-        Soft("${name(morning)}. 1 is very bad, 10 is very good.", Modifier.padding(top = 2.dp, bottom = 10.dp))
-        val feeling = draft.answer(Metric.FEELING, morning, saved)
-        Column(Modifier.selectableGroup(), Arrangement.spacedBy(6.dp)) {
-            for (row in FEELING.chunked(5)) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (it in row) Option(Answer(it.toDouble(), "$it"), feeling, "Feeling", Modifier.weight(1f)) { draft.set(Metric.FEELING, morning, it) }
+        Heading(if (morning == today) "This morning" else "That morning")
+        Soft(morning.format(LONG_DAY), Modifier.padding(top = 2.dp))
+        for (rating in Rating.entries) {
+            val chosen = draft.answer(rating.metric, morning, saved)
+            Label(rating.question, 16, Modifier.padding(top = 18.dp).semantics { heading() }, FontWeight.SemiBold)
+            Soft(rating.hint, size = 13)
+            Column(Modifier.padding(top = 8.dp).selectableGroup(), Arrangement.spacedBy(6.dp)) {
+                for (row in Rating.SCALE.chunked(5)) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (it in row) Option(Answer(it.toDouble(), "$it"), chosen, rating.metric.title, Modifier.weight(1f)) { draft.set(rating.metric, morning, it) }
+                }
             }
+        }
+        Label("Did something unusual disturb your night?", 16, Modifier.padding(top = 18.dp).semantics { heading() }, FontWeight.SemiBold)
+        Soft("Choose the main reason. Insights leaves such a night out, because the app can't see what was behind its values.", size = 13)
+        val disturbed = draft.answer(Metric.UNUSUAL_NIGHT, morning, saved)
+        FlowRow(Modifier.padding(top = 8.dp).selectableGroup(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
+            for (it in Disturbance.answers) Option(it, disturbed, Metric.UNUSUAL_NIGHT.title) { draft.set(Metric.UNUSUAL_NIGHT, morning, it) }
         }
         below()
     }
@@ -124,7 +135,7 @@ fun JournalTab(app: HealthApp, newest: LocalDate, onOpen: (LocalDate) -> Unit, o
     Title("Journal", "Your mornings") { SettingsButton(onSettings) }
     if (journal.on != true) Card {
         Label(if (journal.on == null) "Keep a journal?" else "The journal is off", 16, weight = FontWeight.SemiBold)
-        Soft("Each morning: how you feel, and a few questions about the day before, such as alcohol, late meals or stress.", Modifier.padding(top = 2.dp))
+        Soft("Each morning: how you feel and slept, and a few questions about the day before, such as alcohol, late meals or stress.", Modifier.padding(top = 2.dp))
         Button("Choose questions", Modifier.padding(top = 12.dp), onClick = onChoose)
     }
     // Answers stay when the journal is turned off, and can still be corrected.
@@ -141,14 +152,16 @@ fun JournalTab(app: HealthApp, newest: LocalDate, onOpen: (LocalDate) -> Unit, o
                 val about = Question.entries.count { app.answers[it.metric]?.containsKey(morning.minusDays(1)) == true }
                 Column(Modifier.weight(1f)) {
                     Label(morning.format(LONG_DAY), 16, weight = FontWeight.Medium)
+                    val answered = Journal.MORNING.any { app.answers[it]?.containsKey(morning) == true }
                     Soft(
                         when {
-                            feeling == null && about == 0 -> "Not answered"
+                            !answered && about == 0 -> "Not answered"
                             about == 0 -> "Nothing about the day before"
                             else -> "$about ${if (about == 1) "answer" else "answers"} about the day before"
                         },
                         size = 13,
                     )
+                    if (morning in app.answers.unusual) Soft("Unusual night", size = 13)
                 }
                 if (feeling != null) Label("${number(feeling)} of 10", 16, weight = FontWeight.SemiBold)
                 Icon(Sign.NEXT, size = 18.dp)
@@ -196,7 +209,7 @@ fun QuestionsScreen(app: HealthApp, onBack: () -> Unit, onToday: () -> Unit) {
         Box(Modifier.weight(1f)) {
             Screen {
                 PageTitle("Journal questions", "${journal.asked.size} of ${Question.entries.size} chosen", onBack)
-                Note("Each morning Today asks how you feel, and these questions about the day before. About five are easy to keep up. When you remove one, its answers stay.")
+                Note("Each morning Today asks how you feel, how you slept and how ready you are, and these questions about the day before. About five are easy to keep up. When you remove one, its answers stay.")
                 for (topic in Topic.entries) Card {
                     Heading(topic.title)
                     FlowRow(Modifier.padding(top = 10.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
@@ -234,8 +247,8 @@ fun CheckIn(app: HealthApp, today: LocalDate) {
         // What has been answered already is kept.
         Link("Skip and answer later", ::done)
     }
-    val felt = draft.answer(Metric.FEELING, today, app.answers) != null
-    Button(if (felt) "Save" else "Choose how you felt first", enabled = felt, onClick = ::done)
+    val open = Journal.MORNING.count { draft.answer(it, today, app.answers) == null }
+    Button(if (open == 0) "Save" else "This morning: $open open", enabled = open == 0, onClick = ::done)
 }
 
 /** On Today, above its values: the offer to begin, or what is still open. */
@@ -244,7 +257,7 @@ fun JournalCard(app: HealthApp, today: LocalDate, onAnswer: () -> Unit, onChoose
     val journal = app.journal
     if (journal.on == null) Card {
         Label("Keep a journal?", 16, weight = FontWeight.SemiBold)
-        Soft("Each morning: how you feel, and a few questions about the day before, such as alcohol, late meals or stress.", Modifier.padding(top = 2.dp))
+        Soft("Each morning: how you feel and slept, and a few questions about the day before, such as alcohol, late meals or stress.", Modifier.padding(top = 2.dp))
         Button("Choose questions", Modifier.padding(top = 12.dp), onClick = onChoose)
         QuietButton("No, thanks", Modifier.padding(top = 8.dp)) { app.set(journal.copy(on = false)) }
     }

@@ -10,7 +10,8 @@ export const SAMPLES = [
   "elevation_gained", "active_calories", "total_calories", "sport", "waist", "chest", "hips", "right_upper_arm", "left_upper_arm", "right_thigh", "left_thigh",
   "feeling", "alcohol", "caffeine", "last_caffeine", "last_meal", "meal_to_sleep", "intermittent_fasting", "water_fasting", "screen_to_sleep",
   "read_in_bed", "shared_bed", "slept_away", "stress", "daylight", "company", "worked_from_home", "travel", "nap", "sauna", "cold_bath", "stretching",
-  "nicotine", "cannabis", "melatonin", "magnesium", "painkillers", "illness", "pain", "headache", "period", "sex"
+  "nicotine", "cannabis", "melatonin", "magnesium", "painkillers", "illness", "pain", "headache", "period", "sex",
+  "sleep_rating", "readiness", "unusual_night"
 ]
 export const SESSIONS = ["sleep", "activity", "mindfulness"]
 

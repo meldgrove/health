@@ -60,7 +60,10 @@
   "pain",
   "headache",
   "period",
-  "sex"
+  "sex",
+  "sleep_rating",
+  "readiness",
+  "unusual_night"
  ],
  "sessions": [
   "sleep",

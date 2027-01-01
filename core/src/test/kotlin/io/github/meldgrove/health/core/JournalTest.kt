@@ -23,21 +23,22 @@ class JournalTest {
 
     @Test
     fun `each question has a type of its own`() =
-        assertEquals(Question.entries.size + 1, (Question.entries.map { it.metric } + Metric.FEELING).distinct().size)
+        assertEquals(Question.entries.size + 4, (Question.entries.map { it.metric } + Journal.MORNING).distinct().size)
 
     @Test
     fun `asks for the morning and the day before it`() {
-        assertEquals(listOf(Metric.FEELING, Metric.ALCOHOL, Metric.STRESS), journal.open(today, emptyMap()))
+        assertEquals(Journal.MORNING + Metric.ALCOHOL + Metric.STRESS, journal.open(today, emptyMap()))
         val answers = mapOf(Metric.FEELING to mapOf(yesterday to 6.0), Metric.ALCOHOL to mapOf(yesterday to 0.0), Metric.STRESS to mapOf(today to 1.0))
-        assertEquals("no is an answer", listOf(Metric.FEELING, Metric.STRESS), journal.open(today, answers))
+        assertEquals("no is an answer", Journal.MORNING + Metric.STRESS, journal.open(today, answers))
     }
 
     @Test
-    fun `hides the values until there is a feeling or the day is done`() {
-        val felt = mapOf(Metric.FEELING to mapOf(today to 7.0))
+    fun `hides the values until the morning is answered or the day is done`() {
+        val rated = Journal.MORNING.associateWith { mapOf(today to 0.0) }
         assertTrue(journal.hides(morning, emptyMap(), yesterday))
-        assertFalse("other questions may wait", journal.hides(morning, felt, null))
-        assertFalse("also when the feeling was deleted later", journal.hides(morning, emptyMap(), today))
+        assertFalse("other questions may wait", journal.hides(morning, rated, null))
+        assertTrue("seeing the values would change the rating", journal.hides(morning, rated - Metric.READINESS, null))
+        assertFalse("also when an answer was deleted later", journal.hides(morning, emptyMap(), today))
         assertFalse(journal.copy(on = false).hides(morning, emptyMap(), null))
         assertFalse(Journal().hides(morning, emptyMap(), null))
     }

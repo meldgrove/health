@@ -609,10 +609,10 @@ class StoreTest {
     fun `the journal knows no from not answered`() {
         fun answer(day: Long, vararg values: Pair<Metric, Double?>) = store.type(LocalDate.ofEpochDay(day), day * 24 * HOUR + 12 * HOUR, 0, mapOf(*values))
         answer(1, Metric.ALCOHOL to 0.0, Metric.STRESS to 2.0)
-        answer(2, Metric.ALCOHOL to .5, Metric.FEELING to 7.0, Metric.WEIGHT to 75.0)
+        answer(2, Metric.ALCOHOL to .5, Metric.FEELING to 7.0, Metric.UNUSUAL_NIGHT to 1.0, Metric.WEIGHT to 75.0)
         answer(1, Metric.STRESS to null)
         val days = (0L..2).map(LocalDate::ofEpochDay)
-        assertEquals(mapOf(Metric.ALCOHOL to mapOf(days[1] to 0.0, days[2] to .5), Metric.FEELING to mapOf(days[2] to 7.0)), store.answers())
-        assertEquals("goes into the copy", listOf("alcohol", "feeling"), store.waiting(10_000).map { it.sheet.type }.filter { it != "weight" && it != "stress" }.distinct().sorted())
+        assertEquals(mapOf(Metric.ALCOHOL to mapOf(days[1] to 0.0, days[2] to .5), Metric.FEELING to mapOf(days[2] to 7.0), Metric.UNUSUAL_NIGHT to mapOf(days[2] to 1.0)), store.answers())
+        assertEquals("goes into the copy", listOf("alcohol", "feeling", "unusual_night"), store.waiting(10_000).map { it.sheet.type }.filter { it != "weight" && it != "stress" }.distinct().sorted())
     }
 }

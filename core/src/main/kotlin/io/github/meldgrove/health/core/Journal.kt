@@ -27,6 +27,27 @@ enum class Scale(vararg answers: Pair<Number, String>) {
     MINUTES(0 to "None", 1 to "Under 30 min", 30 to "30 to 60 min", 60 to "1 to 2 h", 120 to "Over 2 h");
 
     val answers = answers.map { (value, text) -> Answer(value.toDouble(), text) }
+
+    /** What the answers from [cut] on are called, and those below it. */
+    fun sides(cut: Double): Pair<String, String> {
+        val from = if (cut % 1 == 0.0) "${cut.toInt()}" else "$cut"
+        val lowest = cut == answers[1].value
+        val more = when (this) {
+            YES_NO -> "Yes"
+            LEVEL -> answers.first { it.value == cut }.text.let { if (cut == answers.last().value) it else "$it or more" }
+            DRINKS, CUPS, TIMES -> "$from or more"
+            CLOCK -> if (lowest) "Any" else "$from:00 or later"
+            BEFORE_SLEEP, FASTED -> "$from h or more"
+            ON_THE_WAY -> if (lowest) "Any" else "$from h or more"
+            MINUTES -> if (lowest) "Any" else time((cut * MINUTE).toLong()).removeSuffix(" 0 min") + " or more"
+        }
+        val less = when {
+            lowest -> answers.first().text
+            this == CLOCK -> "Earlier or none"
+            else -> "Less"
+        }
+        return more to less
+    }
 }
 
 enum class Topic(val title: String) {
@@ -79,11 +100,31 @@ enum class Question(val metric: Metric, val topic: Topic, val scale: Scale, val 
     }
 }
 
-/** How somebody felt after waking up, from very bad to very good. */
-val FEELING = 1..10
+/** What is asked every morning, from 1 to 10. The general one comes first, so that the others do not change it. */
+enum class Rating(val metric: Metric, val question: String, val hint: String) {
+    FEELING(Metric.FEELING, "How did you feel after waking up?", "1 is very bad, 10 is very good."),
+    SLEEP(Metric.SLEEP_RATING, "How well did you sleep?", "1 is very badly, 10 is very well."),
+    READINESS(Metric.READINESS, "How ready do you feel for a demanding day?", "1 is not at all, 10 is fully.");
 
-/** Answers by the day they are about. The feeling is about a morning, a [Question] about the day before it. */
+    companion object {
+        val SCALE = 1..10
+    }
+}
+
+/** What disturbed a night and is not in the data. The numbers are only names, none is more than another. */
+enum class Disturbance(val value: Double, val text: String) {
+    NONE(0.0, "No"), NOISE(1.0, "Noise"), TEMPERATURE(2.0, "Heat or cold"), WOKEN(3.0, "Somebody woke me"), OTHER(4.0, "Something else");
+
+    companion object {
+        val answers = entries.map { Answer(it.value, it.text) }
+    }
+}
+
+/** Answers by the day they are about. Those in [Journal.MORNING] are about a morning, a [Question] about the day before it. */
 typealias Answers = Map<Metric, Map<LocalDate, Double>>
+
+/** The mornings after a night that something unusual disturbed. Not answered is not unusual. */
+val Answers.unusual: Set<LocalDate> get() = this[Metric.UNUSUAL_NIGHT].orEmpty().filterValues { it != Disturbance.NONE.value }.keys
 
 /** What the person wants to be asked. [on]: null until they have decided. */
 data class Journal(val on: Boolean? = null, val asked: Set<Question> = Question.SUGGESTED) {
@@ -91,7 +132,7 @@ data class Journal(val on: Boolean? = null, val asked: Set<Question> = Question.
     val questions get() = Question.entries.filter { it in asked }
 
     fun open(morning: LocalDate, answers: Answers): List<Metric> =
-        listOf(Metric.FEELING).filter { answers[it]?.containsKey(morning) != true } +
+        MORNING.filter { answers[it]?.containsKey(morning) != true } +
             questions.map { it.metric }.filter { answers[it]?.containsKey(morning.minusDays(1)) != true }
 
     /**
@@ -99,11 +140,14 @@ data class Journal(val on: Boolean? = null, val asked: Set<Question> = Question.
      * day has begun, and not again on a day that is [done]: saved or skipped, whatever became of the answer.
      */
     fun hides(now: LocalDateTime, answers: Answers, done: LocalDate?): Boolean =
-        now.toLocalDate().let { on == true && morning(now) == it && done != it && Metric.FEELING in open(it, answers) }
+        now.toLocalDate().let { on == true && morning(now) == it && done != it && open(it, answers).any(MORNING::contains) }
 
     fun encode(): String = (if (on == true) "on" else "off") + ":" + questions.joinToString(",") { it.name }
 
     companion object {
+        /** What is asked about the morning and its night, whatever else somebody chose. */
+        val MORNING = Rating.entries.map { it.metric } + Metric.UNUSUAL_NIGHT
+
         /** Until then somebody who is still awake is asked about the morning before. */
         private const val BEGINS = 4L
 

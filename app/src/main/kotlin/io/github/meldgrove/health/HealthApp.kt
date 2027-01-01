@@ -14,6 +14,7 @@ import io.github.meldgrove.health.core.DayCheck
 import io.github.meldgrove.health.core.DayValue
 import io.github.meldgrove.health.core.Effort
 import io.github.meldgrove.health.core.EffortTimes
+import io.github.meldgrove.health.core.Finding
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.Journal
@@ -45,6 +46,7 @@ import io.github.meldgrove.health.core.pickSource
 import io.github.meldgrove.health.core.state
 import io.github.meldgrove.health.core.timeActive
 import io.github.meldgrove.health.core.timePerDay
+import io.github.meldgrove.health.core.unusual
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -79,6 +81,7 @@ class Snapshot(
     val chartFrom: Long,
     val heartRate: List<Sample>,
     val order: Order,
+    private val answers: Answers,
 ) {
     val values: Map<Measure, Map<LocalDate, Double>> = days.mapValues { (_, all) -> all.mapValues { it.value.value } }
     val empty = nights.isEmpty() && activities.isEmpty() && heartRate.isEmpty() && arrived.isEmpty()
@@ -101,7 +104,13 @@ class Snapshot(
     /** When a value was measured last, up to a [day]. */
     fun newest(measure: Measure, day: LocalDate = today): LocalDate? = values.getValue(measure).keys.filter { it <= day }.maxOrNull()
 
-    val connections by lazy { Connection.of(values, today) }
+    val connections by lazy { Connection.of(values, today, answers.unusual) }
+
+    /** What the journal shows together with the nights. */
+    val findings by lazy { Finding.of(days, answers, today) }
+
+    /** How many of the last [days] nights are left out of these. */
+    fun unusual(days: Long) = answers.unusual.count { it > today.minusDays(days) && it <= today }
 
     /** The newest heart rate of today, not one from the evening before. */
     val pulse = heartRate.lastOrNull()?.takeIf { dayOf(it.start, it.offset) == today }
@@ -354,7 +363,7 @@ class HealthApp : Application() {
             today, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone), sleep, effort,
             workouts.take(ACTIVITIES).map { all -> activity(all, all.firstNotNullOfOrNull { chosen[it.second.start to it.second.end] }) }, workouts.size > ACTIVITIES,
             // One source per day, so an app that has stopped does not hide today's values of another.
-            from, order.of(Metric.HEART_RATE).let { by -> store.heartRate(from, daysAgo(0), by) + store.heartRate(daysAgo(0), System.currentTimeMillis(), by) }, order,
+            from, order.of(Metric.HEART_RATE).let { by -> store.heartRate(from, daysAgo(0), by) + store.heartRate(daysAgo(0), System.currentTimeMillis(), by) }, order, store.answers(),
         )
     }
 

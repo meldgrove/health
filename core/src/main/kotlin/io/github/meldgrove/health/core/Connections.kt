@@ -23,9 +23,10 @@ data class Connection(val measure: Measure, val first: Side, val second: Side) {
         /**
          * The last [DAYS] days up to [today]. Times and lengths are split at the
          * person's own middle, so both sides get about the same number of days.
+         * [unusual]: nights that count on no side, because what made them so is not in the data.
          */
-        fun of(values: Map<Measure, Map<LocalDate, Double>>, today: LocalDate): List<Connection> {
-            val days = (0 until DAYS).map(today::minusDays)
+        fun of(values: Map<Measure, Map<LocalDate, Double>>, today: LocalDate, unusual: Set<LocalDate> = emptySet()): List<Connection> {
+            val days = (0 until DAYS).map(today::minusDays) - unusual
             fun split(measure: Measure, kind: (LocalDate) -> Boolean?, first: String, second: String): Connection {
                 val sides = days.mapNotNull { day -> kind(day)?.let { side -> values[measure]?.get(day)?.let { side to it } } }.groupBy({ it.first }, { it.second })
                 return Connection(measure, Side(first, sides[true].orEmpty()), Side(second, sides[false].orEmpty()))

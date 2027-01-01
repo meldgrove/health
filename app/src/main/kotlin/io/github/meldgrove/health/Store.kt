@@ -10,6 +10,7 @@ import io.github.meldgrove.health.core.Combined
 import io.github.meldgrove.health.core.DayValue
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.HOUR
+import io.github.meldgrove.health.core.Journal
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.OPEN_SCALE
@@ -566,7 +567,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         const val SAME_APP = "(name = ? OR substr(name, 1, ?) = ?)"
         fun sameApp(source: String): Array<Any> = appOf(source).let { arrayOf(it, it.length + 1, "$it/") }
         val BODY = Group.BODY.measures.mapNotNull { it.metric }
-        val JOURNAL = Question.entries.map { it.metric } + Metric.FEELING
+        val JOURNAL = Question.entries.map { it.metric } + Journal.MORNING
         val AT_NIGHT = setOf(Metric.HRV, Metric.HRV_SDNN)
 
         /** Measured over a stretch of time, not at one moment. */
