@@ -20,13 +20,23 @@ The pictures show invented data.
 | Data | Every value in five groups: scores, sleep, heart, movement and body. For today, or as 4 weeks, 3 months or a year. |
 | A value | Tap it anywhere for its history, compared with the time before. Sleep also shows single nights, and activities their heart rate zones and what the source measured of distance, pace or speed, power, cadence, elevation and calories. If the source does not know the type of an activity, you can choose it, and for strength training the kind, such as powerlifting. |
 | Insights | What goes along with what, the largest differences first: your nights after an activity, a short night or on weekends, and with the journal after alcohol, stress and more. Also what has changed over the months. A difference shows only if chance alone would hardly make it; the table below names all comparisons, also those without a result. Tap one for its nights. At the end: several values side by side, with the days marked on which something happened, and a page to ask about one value and keep the question. |
-| Add measurement | "+" below: type in your weight, waist, chest, hips, upper arm and thigh, one side or both. A drawing shows where the tape goes. You choose how often each value is asked for; Today reminds you of what is due. |
+| Add measurement | "+" below: type in your weight, waist, chest, hips, neck, upper arm and thigh, one side or both. A drawing shows where the tape goes. You choose how often each value is asked for; Today reminds you of what is due. |
 | Journal | Off until you start it. Each morning it asks how you feel, how well you slept and how ready you are, from 1 to 10, whether something unusual disturbed the night, such as noise, and what the day before was like, such as alcohol, the last caffeine or stress. You choose from 29 questions. Until you save or skip, Today does not show your values, so that they don't change your answer. You can answer or correct any day later: the page Journal lists the last two weeks. |
-| Settings | At the top of each page. Sources: what the app may read, what has arrived from which app, which device counts first for each type, and the encrypted copy. Also how much sleep you need, your highest heart rate for effort and zones, the questions of the journal, and how often you are asked to measure. |
+| Settings | At the top of each page. Sources: what the app may read, what has arrived from which app, which device counts first for each type, and the encrypted copy. Profile: birthday, sex, height, sleep you need, highest heart rate for effort and zones, heart rate medicine and dominant hand, all optional. Also the questions of the journal, and how often you are asked to measure. |
 
 Hold a finger on a chart to see single values. A missing value is shown as
 missing, never as 0. In trends of daily values, such days are grey. The app gives no
 advice.
+
+### Worked out from height and tape
+
+Both are marked as calculated and kept apart from what was measured.
+
+- **Waist to height:** the waist at the navel divided by the height.
+- **Body fat estimate:** the formula of the US Navy, for adults. It can be off by 3 to 4
+  percentage points, so the change says more than the number. It needs height, sex and neck, and
+  for men the waist at the navel, for women the hips and the waist at its narrowest place.
+  The app asks for that one only if the profile says female. The numbers may be at most 4 weeks apart.
 
 ### The scores
 
@@ -65,7 +75,7 @@ In English, with light and dark mode, large text and screen readers.
 | --- | --- |
 | Sleep, heart rate, HRV, resting heart rate, breathing rate, blood oxygen, skin temperature, VO₂ max, steps | Your watch or band > [Gadgetbridge](https://gadgetbridge.org) > Health Connect |
 | Weight, body fat, muscle | Bluetooth scale > [openScale](https://github.com/oliexdev/openScale) |
-| Weight, waist, chest, hips, upper arm, thigh | Typed into this app |
+| Weight, waist, chest, hips, neck, upper arm, thigh | Typed into this app |
 | Activities, blood pressure, mindfulness | Any app that writes them to Health Connect |
 
 Health Connect is part of Android and passes health data between apps. Other
@@ -165,7 +175,7 @@ changes while it is read.
 3. Bring it to the phone in any way, and choose it under Settings > Sources and encrypted
    copy > Restore from a file. Then delete it in both places.
 
-Everything the server has comes back with its sources, also what you typed. The look of Today, which
+Everything the server has comes back with its sources, also what you typed and your profile. The look of Today, which
 questions the journal asks and the other settings do not. Choosing the file again changes nothing.
 
 ## Privacy
@@ -183,7 +193,7 @@ questions the journal asks and the other settings do not. Choosing the file agai
 - **Stored on the phone:** a copy of what it reads, in the app's private
   storage. It is left out of backups and deleted with the app. There is no
   export yet.
-- **Typed values and the answers in the journal exist only in this app.** With the encrypted copy they are also
+- **Typed values, your profile and the answers in the journal exist only in this app.** With the encrypted copy they are also
   on your server, and can come [back to a new phone](#a-new-phone).
 - **Kept until you delete it:** values stay when Gadgetbridge, openScale or
   Health Connect deletes them. You can delete a night, an activity, a

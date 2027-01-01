@@ -60,7 +60,7 @@ fun TodayScreen(data: Snapshot, app: HealthApp, now: LocalDateTime, notice: Stri
             JournalCard(app, data.today, onJournal, onQuestions)
             if (data.empty) return@Screen
             Missing(data)
-            Overdue(data, app.asked, onType)
+            Overdue(data, app.asked, app.profile.sex, onType)
             Vitals(data, onOpen)
             YourTiles(data, app.tiles, app.zones, scroll, { page[0] }, app::arrange, onOpen)
         }

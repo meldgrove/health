@@ -2,6 +2,7 @@ package io.github.meldgrove.health.core
 
 import java.io.File
 import java.nio.ByteBuffer
+import java.time.LocalDate
 import java.util.Base64
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -26,6 +27,7 @@ class RestoreTest {
         assertEquals(given["sheets"]!!.jsonArray.map { it.jsonPrimitive.content }, read(file).map { it.json() })
         assertEquals(given["phone"]!!.jsonPrimitive.long, Restore.open(file, key).phone)
         assertEquals(185, Restore.open(file, key).highestHeartRate)
+        assertEquals(Profile(LocalDate.of(1988, 4, 12), Sex.FEMALE, 170.5), Restore.open(file, key).profile)
     }
 
     @Test

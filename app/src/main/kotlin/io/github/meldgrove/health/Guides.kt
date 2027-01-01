@@ -47,6 +47,17 @@ private val Site.steps: List<String>
             "Put the tape around your body at the height of your navel, level all the way round. A mirror helps.",
             "Breathe out normally and read the tape before you breathe in again.",
         )
+        Site.NARROW_WAIST -> listOf(
+            "Stand relaxed. Do not pull in your belly.",
+            "Put the tape around the narrowest part between your ribs and your navel, level all the way round. A mirror shows it from the front.",
+            "If no part is narrower, measure halfway between your navel and the lower end of your breastbone.",
+            "Breathe out normally and read the tape before you breathe in again.",
+        )
+        Site.NECK -> listOf(
+            "Look straight ahead and let your shoulders hang.",
+            "Put the tape around your neck right below the larynx, which moves when you swallow. Let it slope down a little towards the front.",
+            "Do not tense your neck.",
+        )
         Site.CHEST -> listOf(
             "Hold the tape behind your back with both hands and bring its ends to the front, at the height of the nipples.",
             "Lower your arms as far as you can. A mirror shows whether the tape is level.",
@@ -71,6 +82,7 @@ private val Site.note: String
     get() = when (this) {
         Site.WEIGHT -> "Weight often changes by a kilogram from one day to the next. Look at the average."
         Site.WAIST -> "Doctors often measure at another height, so compare this only with your own values."
+        Site.NARROW_WAIST -> "Only for the estimate of body fat, which needs it together with hips and neck."
         Site.UPPER_ARM, Site.THIGH -> "Always measure the same side, or both. Compare only with your own values."
         else -> ""
     }
@@ -99,6 +111,8 @@ private class View(val part: Rect, val left: Float, val right: Float, val height
 
 private fun view(site: Site) = when (site) {
     Site.CHEST -> View(Rect(40f, 50f, 160f, 190f), 65f, 135f, 120f, 5f, listOf(Offset(82f, 121f), Offset(118f, 121f)))
+    Site.NARROW_WAIST -> View(Rect(40f, 95f, 160f, 235f), 70.5f, 129.5f, 158f, 5f, listOf(Offset(100f, 176f)))
+    Site.NECK -> View(Rect(55f, 5f, 145f, 110f), 90.5f, 109.5f, 64f, 2f)
     Site.HIPS -> View(Rect(40f, 140f, 160f, 280f), 61.5f, 138.5f, 216f, 5f)
     Site.UPPER_ARM -> View(Rect(4f, 60f, 100f, 172f), 43f, 62.5f, 124f, 2f)
     Site.THIGH -> View(Rect(36f, 176f, 156f, 316f), 61.5f, 97f, 238f, 3f)

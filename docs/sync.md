@@ -41,7 +41,7 @@ type `sport` with the source `io.github.meldgrove.health`.
 A **package** holds many sheets as JSON:
 
 ```json
-{"version":1,"number":1800000000000,"phone":4503599627370495,"highestHeartRate":190,"order":{"weight":["com.health.openscale"]},"sheets":[
+{"version":1,"number":1800000000000,"phone":4503599627370495,"highestHeartRate":190,"profile":{"birthday":"1988-04-12","sex":"male","height":180.0,"heartMedicine":false,"hand":"right","sleepNeed":null},"order":{"weight":["com.health.openscale"]},"sheets":[
   {"type":"weight","source":"com.health.openscale","day":20833,"rows":[[1800000000000,1800000000000,3600,75.5]]},
   {"type":"sleep","source":"example","day":20833,"rows":[[1800000000000,1800003600000,3600,"","L0-1800,D1800-3600"]]}]}
 ```
@@ -49,12 +49,15 @@ A **package** holds many sheets as JSON:
 - A row is start, end, offset from UTC in seconds, then the value; for sleep,
   activities and mindfulness the title and the stages (seconds since the start).
 - `order` says for each type which source counts first, so the dashboard shows the same.
-  When only this or `highestHeartRate` has changed, a package without sheets is sent.
+  When only this, `highestHeartRate` or `profile` has changed, a package without sheets is sent.
 - `number` always grows. The server ignores a sheet with a lower number than the one
   it has, so an old package cannot bring back old values.
 - `phone` is a random number of each installation, or null if it sent before there were such
   numbers: see [the way back](#the-way-back).
 - `highestHeartRate` is null until the person sets it. The server then keeps the one it has.
+- `profile` is what the person told about themselves, height in cm and sleep in milliseconds. It is null until
+  they tell something, and what they left out is null in it. A new phone only adds to what the server has, until it
+  has [read the file](#the-way-back). The page shows only what is worked out from it.
 - Encrypted: the format (one byte, 2), 12 bytes nonce, the encrypted text, 16 bytes
   tag; the additional data is `meldgrove-health package 2`. The text is its zipped length (4 bytes), the zipped
   JSON, and zeros up to a multiple of 4096 bytes, which hides the exact amount.

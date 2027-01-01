@@ -63,7 +63,9 @@
   "sex",
   "sleep_rating",
   "readiness",
-  "unusual_night"
+  "unusual_night",
+  "neck",
+  "narrow_waist"
  ],
  "sessions": [
   "sleep",

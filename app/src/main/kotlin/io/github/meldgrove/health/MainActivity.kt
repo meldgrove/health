@@ -63,7 +63,7 @@ private enum class Tab(val title: String, val sign: Sign) { TODAY("Today", Sign.
 
 private const val SETTINGS = "SETTINGS"
 private const val SOURCES = "SOURCES"
-private const val SCORES = "SCORE_SETTINGS"
+private const val PROFILE = "PROFILE"
 private const val ASKED = "ASKED"
 
 /** Followed by the day, and what to begin with if something was chosen. */
@@ -192,11 +192,11 @@ class MainActivity : ComponentActivity() {
             ) else if (data != null) states.SaveableStateProvider("$tab$path") {
                 val measure = Measure.entries.find { it.name == page }
                 when {
-                    page == SETTINGS -> SettingsScreen(app, { open(SOURCES) }, { open(SCORES) }, { open(QUESTIONS) }, { open(ASKED) }, ::leave)
-                    page == SCORES -> ScoreSettingsScreen(app, ::leave)
+                    page == SETTINGS -> SettingsScreen(app, { open(SOURCES) }, { open(PROFILE) }, { open(QUESTIONS) }, { open(ASKED) }, ::leave)
+                    page == PROFILE -> ProfileScreen(app, data, ::open, ::leave)
                     page.startsWith(JOURNAL) -> JournalScreen(app, data.today, LocalDate.ofEpochDay(page.substringAfter(':').toLong()), { open(QUESTIONS) }, ::leave)
                     page == QUESTIONS -> QuestionsScreen(app, ::leave) { choose(Tab.TODAY) }
-                    page == ASKED -> AskedScreen(app.asked, app::ask, ::leave)
+                    page == ASKED -> AskedScreen(app.asked, app.profile.sex, app::ask, ::leave)
                     page.startsWith(TYPE) -> page.split(':').let { (_, day, first) ->
                         TypeScreen(data, app, Measure.entries.find { it.name == first }, LocalDate.ofEpochDay(day.toLong()), { open(ASKED) }, ::leave)
                     }
@@ -208,7 +208,7 @@ class MainActivity : ComponentActivity() {
                     page == SIDE_BY_SIDE -> SideBySideScreen(data, app.insights?.marks.orEmpty(), ::leave)
                     page == ASK -> AskScreen(app.insights?.findings.orEmpty(), app.kept, app::keep, ::open, { open(QUESTIONS) }, ::leave)
                     measure == Measure.SLEEP -> SleepScreen(data, app, ::sourceName, ::open, ::open, { choose(Tab.INSIGHTS) }, ::leave)
-                    measure?.group == Group.SCORES -> ScoreScreen(measure, data, app, period, { period = it }, { leave(); open(it) }, ::open, { open(SCORES) }, { open(QUESTIONS) }, ::leave)
+                    measure?.group == Group.SCORES -> ScoreScreen(measure, data, app, period, { period = it }, { leave(); open(it) }, ::open, { open(PROFILE) }, { open(QUESTIONS) }, ::leave)
                     measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, ::appName, { period = it }, { leave(); open(it) }, ::type, ::leave)
                     tab == Tab.TODAY -> TodayScreen(data, app, maxOf(now, LocalDateTime.now()), notice(data), settings, { open(SOURCES) }, { type(data.today) }, { write(Journal.morning(LocalDateTime.now())) }, { open(QUESTIONS) }, ::open)
                     tab == Tab.JOURNAL -> JournalTab(app, Journal.morning(maxOf(now, LocalDateTime.now())), ::write, { open(QUESTIONS) }, settings)

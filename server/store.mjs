@@ -14,7 +14,7 @@ export const SAMPLES = [
   "feeling", "alcohol", "caffeine", "last_caffeine", "last_meal", "meal_to_sleep", "intermittent_fasting", "water_fasting", "screen_to_sleep",
   "read_in_bed", "shared_bed", "slept_away", "stress", "daylight", "company", "worked_from_home", "travel", "nap", "sauna", "cold_bath", "stretching",
   "nicotine", "cannabis", "melatonin", "magnesium", "painkillers", "illness", "pain", "headache", "period", "sex",
-  "sleep_rating", "readiness", "unusual_night"
+  "sleep_rating", "readiness", "unusual_night", "neck", "narrow_waist"
 ]
 export const SESSIONS = ["sleep", "activity", "mindfulness"]
 
@@ -76,6 +76,9 @@ export class Store {
   meta(name) { return this.db.prepare("SELECT value FROM meta WHERE name = ?").get(name)?.value ?? null }
   setMeta(name, value) { this.db.prepare("INSERT OR REPLACE INTO meta VALUES (?, ?)").run(name, value) }
 
+  /** What the person told about themselves: birthday, sex, height and more. Empty until the phone sends it. */
+  profile() { return JSON.parse(this.meta("profile") ?? "{}") }
+
   /**
    * Stores the text of a package, all of it or nothing. A sheet replaces the
    * one before, unless that came with a higher number. Throws on what it does
@@ -86,7 +89,7 @@ export class Store {
    * the file from restore() takes over everything.
    */
   apply(text) {
-    const { version, number, phone = null, highestHeartRate, order, sheets } = JSON.parse(text)
+    const { version, number, phone = null, highestHeartRate, profile, order, sheets } = JSON.parse(text)
     if (version !== 1 || !isTime(number) || (phone !== null && !isTime(phone)) || !Array.isArray(sheets)) throw new Error("This package is from a newer version of the app.")
     const sample = this.db.prepare("INSERT INTO sample VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
     const session = this.db.prepare("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -119,6 +122,11 @@ export class Store {
       if (number > (this.meta(last) ?? 0)) {
         this.setMeta(last, number)
         if (isTime(highestHeartRate)) this.setMeta("highest", highestHeartRate)
+        if (profile) {
+          // A new phone may not know everything yet. Only the one that has everything can take something back.
+          const told = own === null ? profile : Object.fromEntries(Object.entries(profile).filter(([, value]) => value !== null))
+          this.setMeta("profile", JSON.stringify({ ...(own === null ? {} : this.profile()), ...told }))
+        }
         // Older versions of the app send none.
         if (order) this.setMeta("order", JSON.stringify(order))
       }
@@ -163,8 +171,8 @@ export class Store {
       }
     }
     this.setMeta("restored", phone)
-    const highestHeartRate = this.meta("highest")
-    return texts.map((sheets, i) => `{"version":1,"part":${i + 1},"parts":${texts.length},"phone":${phone},"highestHeartRate":${highestHeartRate},"sheets":[${sheets.join(",")}]}`)
+    const highestHeartRate = this.meta("highest"), profile = this.meta("profile")
+    return texts.map((sheets, i) => `{"version":1,"part":${i + 1},"parts":${texts.length},"phone":${phone},"highestHeartRate":${highestHeartRate},"profile":${profile},"sheets":[${sheets.join(",")}]}`)
   }
 
   /** Decides between sources in the order the phone has for a type. */

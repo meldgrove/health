@@ -16,8 +16,10 @@ enum class Side(val title: String) { RIGHT("Right"), LEFT("Left"), BOTH("Both") 
 enum class Site(val title: String, val measures: List<Measure>, val rhythm: Rhythm, val low: Int, val high: Int) {
     WEIGHT("Weight", listOf(Measure.WEIGHT), Rhythm.ALWAYS, 20, 400),
     WAIST("Waist", listOf(Measure.WAIST), Rhythm.WEEKLY, 40, 250),
+    NARROW_WAIST("Narrowest waist", listOf(Measure.NARROW_WAIST), Rhythm.MONTHLY, 40, 250),
     CHEST("Chest", listOf(Measure.CHEST), Rhythm.MONTHLY, 40, 250),
     HIPS("Hips", listOf(Measure.HIPS), Rhythm.MONTHLY, 40, 250),
+    NECK("Neck", listOf(Measure.NECK), Rhythm.MONTHLY, 20, 80),
     UPPER_ARM("Upper arm", listOf(Measure.RIGHT_UPPER_ARM, Measure.LEFT_UPPER_ARM), Rhythm.MONTHLY, 10, 100),
     THIGH("Thigh", listOf(Measure.RIGHT_THIGH, Measure.LEFT_THIGH), Rhythm.MONTHLY, 20, 150);
 
@@ -25,14 +27,20 @@ enum class Site(val title: String, val measures: List<Measure>, val rhythm: Rhyt
     val unit get() = if (this == WEIGHT) "kg" else "cm"
 
     /** The number in [text] with a point or a comma. Null if it is none, or not one of this site. */
-    fun parse(text: String): Double? = text.trim().takeIf(NUMBER::matches)?.replace(',', '.')?.toDouble()?.takeIf { it in low.toDouble()..high.toDouble() }
+    fun parse(text: String): Double? = decimal(text)?.takeIf { it in low.toDouble()..high.toDouble() }
+
+    /** Only the formula for women needs the waist at its narrowest place. */
+    fun suits(sex: Sex?) = this != NARROW_WAIST || sex == Sex.FEMALE
 
     companion object {
-        private val NUMBER = Regex("[0-9]{1,3}([.,][0-9]{0,2})?")
-
         fun of(measure: Measure): Site? = entries.find { measure in it.measures }
     }
 }
+
+private val NUMBER = Regex("[0-9]{1,3}([.,][0-9]{0,2})?")
+
+/** A number as somebody types it, with a point or a comma. */
+internal fun decimal(text: String): Double? = text.trim().takeIf(NUMBER::matches)?.replace(',', '.')?.toDouble()
 
 /** What the person wants to be asked for. */
 data class Asked(private val all: Map<Site, Pair<Rhythm, Side>> = emptyMap()) {
@@ -54,8 +62,8 @@ data class Asked(private val all: Map<Site, Pair<Rhythm, Side>> = emptyMap()) {
     }
 
     /** What Today reminds of. Not what is asked every time anyway, and nothing the person has never measured, also not the other arm. */
-    fun overdue(day: LocalDate, newest: (Measure) -> LocalDate?): List<Site> =
-        Site.entries.filter { site -> rhythm(site) != Rhythm.ALWAYS && measures(site).any { newest(it) != null } && due(site, day) { newest(it) ?: day } }
+    fun overdue(day: LocalDate, sex: Sex?, newest: (Measure) -> LocalDate?): List<Site> =
+        Site.entries.filter { site -> site.suits(sex) && rhythm(site) != Rhythm.ALWAYS && measures(site).any { newest(it) != null } && due(site, day) { newest(it) ?: day } }
 
     fun encode(): String = all.entries.joinToString(",") { (site, it) -> "${site.name}:${it.first.name}:${it.second.name}" }
 
