@@ -20,8 +20,8 @@ enum class Scale(vararg answers: Pair<Number, String>) {
     TIMES(0 to "None", 1 to "1 or 2", 3 to "3 to 5", 6 to "6 to 10", 11 to "More"),
     CLOCK(0 to "None", 1 to "Before 10:00", 10 to "10 to 12", 12 to "12 to 14", 14 to "14 to 16", 16 to "16 to 18", 18 to "18 to 20", 20 to "20 to 22", 22 to "After 22:00"),
 
-    /** Hours until falling asleep. Its 0 is less than an hour, not none. */
-    BEFORE_SLEEP(0 to "Under 1 h", 1 to "1 to 2 h", 2 to "2 to 3 h", 3 to "3 to 4 h", 4 to "Over 4 h"),
+    /** Hours until falling asleep. Its 0 is less than half an hour, not none. Up to 0.1.0-rc.13, 0 was under 1 h and 4 was over 4 h. */
+    BEFORE_SLEEP(0 to "< 30 min", .5 to "30-60 min", 1 to "1-2 h", 2 to "2-3 h", 3 to "3-4 h", 4 to "4-5 h", 5 to "5-6 h", 6 to "> 6 h"),
     FASTED(0 to "No", 12 to "12 h", 14 to "14 h", 16 to "16 h", 18 to "18 h", 20 to "20 h or more"),
     ON_THE_WAY(0 to "No", 1 to "Under 3 h", 3 to "3 to 6 h", 6 to "Over 6 h"),
     MINUTES(0 to "None", 1 to "Under 30 min", 30 to "30 to 60 min", 60 to "1 to 2 h", 120 to "Over 2 h");
@@ -37,7 +37,8 @@ enum class Scale(vararg answers: Pair<Number, String>) {
             LEVEL -> answers.first { it.value == cut }.text.let { if (cut == answers.last().value) it else "$it or more" }
             DRINKS, CUPS, TIMES -> "$from or more"
             CLOCK -> if (lowest) "Any" else "$from:00 or later"
-            BEFORE_SLEEP, FASTED -> "$from h or more"
+            BEFORE_SLEEP -> if (cut < 1) "${(cut * 60).toInt()} min or more" else "$from h or more"
+            FASTED -> "$from h or more"
             ON_THE_WAY -> if (lowest) "Any" else "$from h or more"
             MINUTES -> if (lowest) "Any" else time((cut * MINUTE).toLong()).removeSuffix(" 0 min") + " or more"
         }
@@ -62,7 +63,6 @@ enum class Question(val metric: Metric, val topic: Topic, val scale: Scale, val 
     ALCOHOL(Metric.ALCOHOL, Topic.FOOD, Scale.DRINKS, "Drinks: a small beer, a glass of wine or a shot. A bottle of wine is 5."),
     CAFFEINE(Metric.CAFFEINE, Topic.FOOD, Scale.CUPS, "Cups of coffee or tea, or cans"),
     LAST_CAFFEINE(Metric.LAST_CAFFEINE, Topic.FOOD, Scale.CLOCK, "When you had the last one"),
-    LAST_MEAL(Metric.LAST_MEAL, Topic.FOOD, Scale.CLOCK, "When you finished eating, snacks too"),
     MEAL_TO_SLEEP(Metric.MEAL_TO_SLEEP, Topic.FOOD, Scale.BEFORE_SLEEP, "From the last bite, snacks too"),
     INTERMITTENT_FASTING(Metric.INTERMITTENT_FASTING, Topic.FOOD, Scale.FASTED, "Hours in a row without food"),
     WATER_FASTING(Metric.WATER_FASTING, Topic.FOOD, Scale.YES_NO, "Only water all day"),
@@ -92,8 +92,8 @@ enum class Question(val metric: Metric, val topic: Topic, val scale: Scale, val 
 
     val title get() = metric.title
 
-    /** What "No to the rest" answers. Null where that would be a guess: everybody eats at some time and falls asleep. */
-    val none: Double? get() = 0.0.takeIf { scale != Scale.BEFORE_SLEEP && this != LAST_MEAL }
+    /** What "No to the rest" answers. Null where that would be a guess: everybody falls asleep at some time. */
+    val none: Double? get() = 0.0.takeIf { scale != Scale.BEFORE_SLEEP }
 
     companion object {
         val SUGGESTED = setOf(ALCOHOL, LAST_CAFFEINE, MEAL_TO_SLEEP, STRESS, ILLNESS)

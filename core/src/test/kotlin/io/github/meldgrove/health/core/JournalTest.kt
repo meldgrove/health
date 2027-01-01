@@ -17,8 +17,8 @@ class JournalTest {
     fun `a larger value is more, longer or later`() {
         for (it in Scale.entries) assertEquals(it.name, it.answers.map { answer -> answer.value }.distinct().sorted(), it.answers.map { answer -> answer.value })
         for (it in Question.entries) it.none?.let { none -> assertTrue(it.name, it.scale.answers.first().let { first -> first.value == none && first.text in listOf("No", "None") }) }
-        assertNull("nobody knows when somebody ate", Question.LAST_MEAL.none)
-        assertNull("0 is less than an hour here", Question.SCREEN_TO_SLEEP.none)
+        assertNull("nobody knows when somebody ate", Question.MEAL_TO_SLEEP.none)
+        assertNull("0 is less than half an hour here", Question.SCREEN_TO_SLEEP.none)
     }
 
     @Test
@@ -55,5 +55,6 @@ class JournalTest {
         assertEquals(journal, Journal.decode(journal.encode()))
         assertEquals(Journal(false, emptySet()), Journal.decode(Journal(false, emptySet()).encode()))
         assertEquals("from a newer version", Journal(true, setOf(Question.SEX)), Journal.decode("on:SOMETHING,SEX"))
+        assertEquals("no longer asked", Journal(true, setOf(Question.ALCOHOL)), Journal.decode("on:ALCOHOL,LAST_MEAL"))
     }
 }

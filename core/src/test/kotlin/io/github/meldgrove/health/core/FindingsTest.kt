@@ -132,7 +132,7 @@ class FindingsTest {
         assertEquals(listOf("Any", "3 h or more", "6 h or more"), names(Scale.ON_THE_WAY))
         assertEquals("12 h or more" to "No", Scale.FASTED.sides(12.0))
         assertEquals("2 h or more" to "Less", Scale.BEFORE_SLEEP.sides(2.0))
-        assertEquals("1 h or more" to "Under 1 h", Scale.BEFORE_SLEEP.sides(1.0))
+        assertEquals("30 min or more" to "< 30 min", Scale.BEFORE_SLEEP.sides(.5))
         assertEquals("14:00 or later" to "Earlier or none", Scale.CLOCK.sides(14.0))
     }
 }
