@@ -4,6 +4,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToLong
 
 /** "7 h 12 min" from milliseconds. */
@@ -95,6 +96,9 @@ enum class Measure(
     /** Hardly changes from one day to the next, so the newest value still tells something days later. */
     val lasting get() = group == Group.BODY
 
+    /** Measured every day by what somebody wears, so a day without a value is a gap. The others come now and then. */
+    val daily get() = !lasting && !sessions && this != BLOOD_PRESSURE && this != VO2_MAX
+
     /** Measured with a tape, about once a week or less. */
     val tape get() = unit == " cm"
 
@@ -141,6 +145,25 @@ enum class Measure(
         kind != Kind.NUMBER -> (value / MINUTE).roundToLong().toDouble()
         inThousands(value) -> decimal(value / 1000, 1).toDouble() * 1000
         else -> decimal(value, digits).toDouble()
+    }
+
+    /**
+     * The ends of a chart's scale, with some air around the values. A score never goes below 1
+     * or above 100: next to a line at 0, a low one would look like none.
+     */
+    fun scale(values: List<Double>): Pair<Double, Double> {
+        val air = (values.max() - values.min()).takeIf { it > 0 }?.let { it * .06 } ?: 1.0
+        val ends = values.min() - air to values.max() + air
+        return if (group == Group.SCORES) maxOf(ends.first, 1.0) to minOf(ends.second, 100.0) else ends
+    }
+
+    /** Round values between two others, at most three, and never so close that two look the same. */
+    fun ticks(low: Double, high: Double): List<Double> {
+        val unit = if (kind == Kind.NUMBER) 1.0 else MINUTE.toDouble()
+        val steps = if (kind == Kind.NUMBER) listOf(.1, .2, .5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10_000.0)
+        else listOf(1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 240.0, 480.0)
+        val step = (steps.find { (high - low) / (it * unit) <= 3 && it * unit >= unit(high) } ?: steps.last()) * unit
+        return generateSequence(ceil(low / step) * step) { it + step }.takeWhile { it <= high }.toList()
     }
 
     /** "6:51 to 7:42", or one value if both ends look the same. */

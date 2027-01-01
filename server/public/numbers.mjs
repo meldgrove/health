@@ -105,7 +105,7 @@ export const total = (night, kind) => night.stages.reduce((sum, s) => sum + (s.k
 
 const GAP = 90 * MINUTE
 
-/** One night per day: the longest one of the best source. sessions: { source, start, end, offset, stages }. */
+/** One night per day: the longest one of the best source. One without a minute of sleep is none. sessions: { source, start, end, offset, stages }. */
 export function nights(sessions, by) {
   const bySource = Map.groupBy(sessions, (s) => s.source)
   const all = []
@@ -128,7 +128,7 @@ export function nights(sessions, by) {
     night.day = dayOf(night.end, night.offset)
   }
   const result = new Map()
-  for (const [day, same] of Map.groupBy(all, (n) => n.day)) {
+  for (const [day, same] of Map.groupBy(all.filter((n) => n.asleep >= MINUTE), (n) => n.day)) {
     const best = bestSource(same.map((n) => n.source), by)
     result.set(day, same.filter((n) => n.source === best).reduce((a, b) => (b.asleep > a.asleep ? b : a)))
   }
@@ -199,6 +199,13 @@ export function trend(values, period, today, running = false, enough = Math.trun
   const old = start - period.days
   const before = [...values.keys()].filter((day) => day >= old && day < start).length >= enough ? average(old, start - 1) : null
   return { points, average: now, change: now !== null && before !== null ? now - before : null }
+}
+
+/** The stretches of points without a value, as first and last index. */
+export function gaps(points) {
+  const all = []
+  points.forEach(({ value }, i) => { if (value === null) { if (all.at(-1)?.[1] === i - 1) all.at(-1)[1] = i; else all.push([i, i]) } })
+  return all
 }
 
 /** The median time between two readings. readings: [time, value]. */

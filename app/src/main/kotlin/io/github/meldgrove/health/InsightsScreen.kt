@@ -23,6 +23,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -41,7 +43,7 @@ fun InsightsScreen(data: Snapshot, findings: List<Finding>, onSettings: () -> Un
     SideBySide(data)
     Card {
         Heading("Two kinds of days")
-        Soft("The last ${Connection.DAYS} days. Each dot is one day, the line is the middle one.", Modifier.padding(top = 2.dp))
+        Soft("The last ${Connection.DAYS} days. Each dot is one day, the line is the middle one. Below are the lowest and the highest day.", Modifier.padding(top = 2.dp))
         for (it in data.connections) {
             Label(it.measure.title, 16, Modifier.padding(top = 18.dp, bottom = 2.dp).semantics { heading() }, FontWeight.SemiBold)
             Comparison(it)
@@ -105,18 +107,20 @@ private fun SideBySide(data: Snapshot) = Card {
     // One finger reads all of them.
     val touch = rememberTouch(data, period)
     if (shown.isEmpty()) Soft("Choose at least one value.", Modifier.padding(top = 14.dp))
+    val trends = remember(data, chosen, period) { shown.map { data.trend(it, period) } }
     shown.forEachIndexed { i, measure ->
-        val trend = remember(data, measure, period) { data.trend(measure, period) }
+        val trend = trends[i]
         Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Name(measure, Modifier.weight(1f))
             Soft(touch.value?.let { trend.reading(it, measure) } ?: trend.average?.let { "average ${measure.text(it)}" } ?: "no values", size = 13)
         }
         TrendChart(trend, measure, 64.dp, touch, dates = i == shown.lastIndex)
     }
-    if (shown.isNotEmpty()) Soft("Hold a finger on a chart to read the same day in all of them.", Modifier.padding(top = 8.dp), 13)
+    val gaps = shown.zip(trends).firstNotNullOfOrNull { (measure, trend) -> gapNote(measure, trend) }
+    if (shown.isNotEmpty()) Soft(listOfNotNull(gaps, "Hold a finger on a chart to read the same day in all of them.").joinToString(". "), Modifier.padding(top = 8.dp), 13)
 }
 
-/** The days of both sides as dots on one scale, with the middle value of each. */
+/** The days of both sides as dots on one scale, with the middle value of each, and the ends of the scale. */
 @Composable
 fun Comparison(connection: Connection) {
     val sides = listOf(connection.first, connection.second)
@@ -145,5 +149,10 @@ private fun Sides(first: Connection.Side, second: Connection.Side, color: Color,
             for (it in side.values) drawCircle(color.copy(alpha = if (i == 0) .6f else .35f), 3.dp.toPx(), Offset(x(it), plot / 2 + (random.nextFloat() - .5f) * 14.dp.toPx()))
             drawRoundRect(colors.ink, Offset(x(middle) - 1.5.dp.toPx(), 0f), Size(3.dp.toPx(), plot), CornerRadius(1.5.dp.toPx()))
         }
+    }
+    // The left end is the lowest day, which would be taken for 0 without a number.
+    val ends = listOf(text(low), text(all.max()))
+    Row(Modifier.fillMaxWidth().padding(top = 2.dp).clearAndSetSemantics { contentDescription = "Lowest ${ends.first()}, highest ${ends.last()}" }, Arrangement.SpaceBetween) {
+        for (it in ends.distinct()) Soft(it, size = 13)
     }
 }

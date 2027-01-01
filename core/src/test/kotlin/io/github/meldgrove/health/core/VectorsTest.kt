@@ -105,7 +105,7 @@ class VectorsTest {
                     val trend = Trend.of(
                         it["values"]?.jsonArray?.let(::days) ?: values, period, today, it["running"]!!.jsonPrimitive.boolean, it["enough"]?.jsonPrimitive?.int ?: (period.days / 4),
                     )
-                    add(JsonObject(it + mapOf("average" to num(trend.average), "change" to num(trend.change), "points" to JsonArray(trend.points.map { num(it.value) }))))
+                    add(JsonObject(it + mapOf("average" to num(trend.average), "change" to num(trend.change), "points" to JsonArray(trend.points.map { num(it.value) }), "gaps" to JsonArray(trend.gaps.map { JsonArray(listOf(it.first, it.last).map(::JsonPrimitive)) }))))
                 }
             })
             put("againstUsual", file["againstUsual"]!!.jsonObject.let { given ->

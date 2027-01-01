@@ -72,10 +72,14 @@ data class Night(val source: String, val start: Long, val end: Long, val offset:
     companion object {
         const val GAP = 90 * MINUTE
 
-        /** The longest night per day: a nap in the afternoon is not the night. */
+        /**
+         * The longest night per day: a nap in the afternoon is not the night. One without a
+         * minute of sleep is none, such as when a device only saw somebody awake in bed.
+         */
         fun of(sessions: List<Pair<String, Session>>, by: Comparator<String> = compareBy(::rank)): Map<LocalDate, Night> = sessions
             .groupBy({ it.first }, { it.second })
             .flatMap { (source, own) -> join(source, own.sortedBy { it.start }) }
+            .filter { it.asleep >= MINUTE }
             .groupBy { it.day }
             .mapValues { (_, nights) -> nights.fromBest(by) { it.source }.maxBy { it.asleep } }
 
@@ -137,6 +141,11 @@ enum class Period(val title: String, val days: Int, val step: Int, val before: S
 data class Trend(val points: List<Point>, val average: Double?, val change: Double?) {
     /** [usual]: what was usual on that day, not what is usual now. */
     data class Point(val from: LocalDate, val to: LocalDate, val value: Double?, val usual: Usual?)
+
+    /** The stretches of points without a value. */
+    val gaps: List<IntRange> get() = points.indices.filter { points[it].value == null }.fold(emptyList()) { all, i ->
+        if (all.lastOrNull()?.last == i - 1) all.dropLast(1).plusElement(all.last().first..i) else all.plusElement(i..i)
+    }
 
     companion object {
         /**

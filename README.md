@@ -25,7 +25,8 @@ The pictures show invented data.
 | Settings | At the top of each page. Sources: what the app may read, what has arrived from which app, which device counts first for each type, and the encrypted copy. Also how much sleep you need, your highest heart rate for effort and zones, the questions of the journal, and how often you are asked to measure. |
 
 Hold a finger on a chart to see single values. A missing value is shown as
-missing, never as 0. The app gives no advice.
+missing, never as 0. In trends of daily values, such days are grey. The app gives no
+advice.
 
 ### The scores
 
