@@ -11,8 +11,8 @@ class LinkActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val mailbox = Mailbox.parse(intent.dataString.orEmpty())
+        (application as HealthApp).offered = mailbox?.let(::Offer)
         if (mailbox == null) Toast.makeText(this, "This is not a link for the encrypted copy.", Toast.LENGTH_LONG).show()
-        else (application as HealthApp).offered = Offer(mailbox)
         startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
     }
