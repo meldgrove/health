@@ -388,6 +388,12 @@ class StoreTest {
         val two = Night.of(listOf("a" to Session(SessionType.SLEEP, 23 * HOUR, 26 * HOUR, 0), "a" to Session(SessionType.SLEEP, 27 * HOUR, 31 * HOUR, 0))).values
         store.put(listOf(hrv("gap", 20.0 to 20.0, 24.0 to 50.0, 26.5 to 20.0, 28.0 to 50.0, 29.0 to 56.0)))
         assertEquals("a reading between two sessions shows how often it measures", 52.0, store.asleep(Metric.HRV, two).single { it.source == "gap" }.value, 0.0)
+
+        val later = Night.of(listOf("a" to Session(SessionType.SLEEP, 47 * HOUR, 55 * HOUR, 0, stages = listOf(Stage(StageKind.AWAKE, 50 * HOUR, 51 * HOUR))))).values
+        store.put(listOf(Record("often", "later", listOf(48.0 to 60.0, 50.5 to 100.0).map { (hour, value) -> one(Metric.HRV, (hour * HOUR).toLong(), value) })))
+        fun often(all: Collection<Night>) = store.asleep(Metric.HRV, later, all = all).single { it.source == "often" && it.day == later.single().day }.value
+        assertEquals("one night alone looks like a source that sums up", 80.0, often(later), 0.0)
+        assertEquals("an older night shows how often it measures", 60.0, often(night + later), 0.0)
     }
 
     @Test

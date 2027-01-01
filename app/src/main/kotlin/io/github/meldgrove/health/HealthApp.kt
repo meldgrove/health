@@ -403,7 +403,8 @@ class HealthApp : Application() {
         val older = !everything && store.since { true }.firstOrNull()?.let { (_, first) -> first < daysAgo(ALL) } == true
         val since = if (older) daysAgo(ALL) else 0
         val order = order()
-        val nights = Night.of(store.sessions(SessionType.SLEEP, since), order.of(SessionType.SLEEP))
+        val allNights = Night.of(store.sessions(SessionType.SLEEP, 0), order.of(SessionType.SLEEP))
+        val nights = if (older) allNights.filterKeys { it >= today.minusDays(ALL) } else allNights
         val workouts = store.workouts(0)
         val asleep = nightValues(nights)
         val measured = Measure.entries.filter { it.group != Group.SCORES && !it.fromTape }.associateWith { measure ->
@@ -411,8 +412,8 @@ class HealthApp : Application() {
                 when (measure) {
                     Measure.MINDFULNESS -> timePerDay(store.sessions(SessionType.MINDFULNESS, since))
                     Measure.HEART_RATE -> store.averageHeartRates(heartRateDays?.let(::daysAgo) ?: since, today)
-                    Measure.HRV, Measure.HRV_SDNN, Measure.BREATHING, Measure.OXYGEN -> store.asleep(measure.metric!!, nights.values, since)
-                    Measure.SKIN -> againstUsual(store.asleep(Metric.SKIN_TEMPERATURE, nights.values))
+                    Measure.HRV, Measure.HRV_SDNN, Measure.BREATHING, Measure.OXYGEN -> store.asleep(measure.metric!!, nights.values, since, allNights.values)
+                    Measure.SKIN -> againstUsual(store.asleep(Metric.SKIN_TEMPERATURE, nights.values, all = allNights.values))
                     // Two numbers are no value of a day: see [Snapshot.bloodPressure].
                     Measure.BLOOD_PRESSURE -> emptyList()
                     else -> store.days(measure.metric!!, since)
@@ -476,8 +477,8 @@ class HealthApp : Application() {
     private companion object {
         const val ACTIVITIES = 50
 
-        /** A year and the year before. */
-        const val ALL = 2 * 364L + 1
+        /** A year and the year before, and what was usual before these, which scores are worked out from. */
+        const val ALL = 2 * 364L + 1 + Usual.DAYS
         const val RECENT = 30L
 
         /** Four weeks on Today, and what was usual before each of their days. All others take a moment: every heart rate reading is read. */
