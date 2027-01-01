@@ -38,7 +38,7 @@ export function open(key, sealed) {
   }
 }
 
-/** As the phone does it; here for tests. */
+/** As the phone does it; here for the way back, and for tests. */
 export function seal(key, text, nonce = randomBytes(12)) {
   const zipped = gzipSync(text)
   const plain = Buffer.alloc(Math.ceil((4 + zipped.length) / BLOCK) * BLOCK)
@@ -48,3 +48,10 @@ export function seal(key, text, nonce = randomBytes(12)) {
   cipher.setAAD(LABEL)
   return Buffer.concat([Buffer.from([FORMAT]), nonce, cipher.update(plain), cipher.final(), cipher.getAuthTag()])
 }
+
+/** A file with several packages, each after its length. */
+export const sealAll = (key, texts) => Buffer.concat(texts.flatMap((text) => {
+  const sealed = seal(key, text), length = Buffer.alloc(4)
+  length.writeUInt32BE(sealed.length)
+  return [length, sealed]
+}))

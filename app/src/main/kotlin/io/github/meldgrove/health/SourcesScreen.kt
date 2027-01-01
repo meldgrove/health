@@ -57,7 +57,7 @@ class Offer(val mailbox: Mailbox)
 fun SourcesScreen(
     app: HealthApp, sourceName: (String) -> String, onAllowHealthConnect: () -> Unit, onAllowOpenScale: () -> Unit, onAllowNetwork: () -> Unit, onAllowBackground: () -> Unit,
     onOpenSettings: () -> Unit,
-    onPickZepp: () -> Unit,
+    onPickZepp: () -> Unit, onPickRestore: () -> Unit,
     offered: Offer?, pasteProblem: String?, onPaste: () -> Unit, onAnswer: (Boolean) -> Unit, onBack: () -> Unit,
 ) = Screen(offered) {
     val change by app.changes.collectAsState()
@@ -168,6 +168,17 @@ fun SourcesScreen(
             QuietButton("Turn off", Modifier.padding(top = 12.dp), app::turnSyncOff)
         }
     }
+    if (sync != null) RestoreCard(app.restore, onPickRestore)
+}
+
+@Composable
+private fun RestoreCard(restore: RestoreImport, onPick: () -> Unit) = Card {
+    Label("New phone?", 16, weight = FontWeight.SemiBold)
+    Label("Your server can give your history back. Run \"node health.mjs restore FILE\" there, bring the file to this phone and choose it here. It is encrypted.", 16, Modifier.padding(top = 4.dp))
+    val message = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }
+    restore.result?.let { Label(it, 14, message) }
+    restore.problem?.let { Label(it, 14, message, color = palette.warn) }
+    QuietButton(if (restore.running) "Restoring …" else "Restore from a file", Modifier.padding(top = 12.dp)) { if (!restore.running) onPick() }
 }
 
 private const val NOTHING = "Nothing yet"

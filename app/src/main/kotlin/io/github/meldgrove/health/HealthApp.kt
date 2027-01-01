@@ -129,6 +129,7 @@ class HealthApp : Application() {
     val openScale by lazy { OpenScale(this, store) }
     val sync by lazy { Sync(this, store) }
     val zepp by lazy { ZeppImport(this) }
+    val restore by lazy { RestoreImport(this) }
     private val settings by lazy { getSharedPreferences("settings", Context.MODE_PRIVATE) }
     private val orders by lazy { getSharedPreferences("order", Context.MODE_PRIVATE) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -246,6 +247,11 @@ class HealthApp : Application() {
         }
     }
 
+    /** From the copy, unless the person has already set it on this phone. */
+    fun restoreHighestHeartRate(bpm: Int) {
+        if ("highest_heart_rate" !in settings) setHighestHeartRate(bpm)
+    }
+
     fun setHighestHeartRate(bpm: Int) {
         zones = Zones(bpm.coerceIn(120, 230))
         settings.edit { putInt("highest_heart_rate", zones.highest) }
@@ -282,7 +288,7 @@ class HealthApp : Application() {
                 }
                 reading = false
                 changes.value++
-                withContext(Dispatchers.IO) { sync.send(zones.highest, order()) { changes.value++ } }
+                withContext(Dispatchers.IO) { sync.send(settings.getInt("highest_heart_rate", 0).takeIf { it > 0 }, order()) { changes.value++ } }
             } finally {
                 reading = false
                 changes.value++

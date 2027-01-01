@@ -8,6 +8,7 @@ import io.github.meldgrove.health.core.Answers
 import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.Combined
 import io.github.meldgrove.health.core.DayValue
+import io.github.meldgrove.health.core.FileProblem
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.Journal
@@ -122,6 +123,10 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
                 "SELECT id FROM record WHERE record_id = ? AND source = ?", "INSERT INTO record (record_id, source) VALUES (?, ?)", record.recordId, source,
             )
             if (db.rows("SELECT state FROM record WHERE id = ?", id) { getInt(0) }.single() == DELETED) continue
+            if (db.deletedRestored(record, source)) {
+                db.forget(listOf(id))
+                continue
+            }
             db.execSQL("UPDATE record SET state = $LIVE, source = ? WHERE id = ? AND (state != $LIVE OR source != ?)", arrayOf<Any>(source, id, source))
             db.clear(id)
             for (it in record.samples) db.execSQL(
@@ -136,12 +141,68 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         }
     }
 
+    /** Whether the person has deleted the same after it came back from the copy, under the name it had there. */
+    private fun SQLiteDatabase.deletedRestored(record: Record, source: Long): Boolean =
+        (record.samples.filter { it.metric in DELETABLE }.map { restoredName(Sheet.typeOf(it.metric), it.start, it.end) } +
+            record.sessions.map { restoredName(Sheet.typeOf(it.type), it.start, it.end) })
+            .any { name -> rows("SELECT 1 FROM record WHERE record_id = ? AND source = ? AND state = $DELETED", name, source) { true }.any() }
+
+    /**
+     * Brings back sheets from the copy. What is already here stays as it is. The rest counts as if its source
+     * had deleted it: kept, until the source delivers the same again; see [put]. Returns how many values are new.
+     */
+    fun restore(sheets: List<Sheet>): Int = inTransaction { db -> sheets.sumOf { db.restore(it) } }
+
+    private fun SQLiteDatabase.restore(sheet: Sheet): Int {
+        val metric = Metric.entries.find { Sheet.typeOf(it) == sheet.type }
+        val session = SessionType.entries.find { Sheet.typeOf(it) == sheet.type }
+        val type = metric?.id ?: session?.id ?: throw FileProblem("This file is from a newer version of the app. Update the app first.")
+        val source = idOf("SELECT id FROM source WHERE name = ?", "INSERT INTO source (name) VALUES (?)", sheet.source)
+        fun record(name: String): Long? = rows("SELECT id FROM record WHERE record_id = ? AND source = ?", name, source) { getLong(0) }.firstOrNull()
+        fun add(name: String, state: Int): Long {
+            execSQL("INSERT INTO record (record_id, source, state) VALUES (?, ?, ?)", arrayOf<Any>(name, source, state))
+            return rows("SELECT last_insert_rowid()") { getLong(0) }.single()
+        }
+        fun store(it: Sheet.Number, record: Long): Int {
+            execSQL("INSERT OR IGNORE INTO sample VALUES (?, ?, ?, ?, ?, ?, ?)", arrayOf<Any>(type, it.start, source, it.end, it.offset, it.value, record))
+            return rows("SELECT changes()") { getInt(0) }.single()
+        }
+        // Many values at single moments, which nobody deletes one by one, share a record.
+        if (metric != null && metric !in SINGLE && sheet.source != TYPED) {
+            val name = "$RESTORED ${sheet.type} ${sheet.day}"
+            val id = record(name) ?: add(name, GONE)
+            return sheet.rows.sumOf { store(it as Sheet.Number, id) }
+        }
+        // Parts of the same time, with other limits than here, would count twice.
+        val own = if (sheet.source == TYPED || metric != null && metric !in STRETCHES) emptyList() else rows(
+            "SELECT start, end FROM ${if (metric == null) "session" else "sample"} AS mine JOIN record ON record.id = record " +
+                "WHERE type = ? AND start >= ? AND start < ? AND mine.source = ? AND record_id NOT LIKE '$RESTORED %'",
+            type, (sheet.day - 2) * DAY, (sheet.day + 2) * DAY, source,
+        ) { getLong(0) to getLong(1) }
+        // Also if nothing of it is stored: the server has to learn that this day is empty here.
+        execSQL("INSERT OR REPLACE INTO waiting (kind, type, source, day) VALUES (?, ?, ?, ?)", arrayOf<Any>(if (metric == null) 1 else 0, type, sheet.source, sheet.day))
+        return sheet.rows.sumOf { row ->
+            val (start, end) = when (row) { is Sheet.Number -> row.start to row.end; is Sheet.Stretch -> row.start to row.end }
+            val name = when {
+                sheet.source != TYPED -> restoredName(sheet.type, start, end)
+                metric == Metric.SPORT -> sportName(start)
+                else -> typedName(metric!!, dayOf(start, (row as Sheet.Number).offset))
+            }
+            if (record(name) != null || own.any { it.first < end && it.second > start }) return@sumOf 0
+            val id = add(name, if (sheet.source == TYPED) LIVE else GONE)
+            when (row) {
+                is Sheet.Number -> store(row, id)
+                is Sheet.Stretch -> 1.also { execSQL("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?)", arrayOf<Any>(id, type, source, start, end, row.offset, row.title, row.stages)) }
+            }
+        }
+    }
+
     /**
      * Stores what the person typed for a [day], one record per type and day: a new
      * number replaces the one before, and null deletes it.
      */
     fun type(day: LocalDate, time: Long, offset: Int, values: Map<Metric, Double?>) = inTransaction { db ->
-        for ((metric, value) in values) db.type("${metric.id} ${day.toEpochDay()}", value?.let { Sample(metric, time, time, offset, it) })
+        for ((metric, value) in values) db.type(typedName(metric, day), value?.let { Sample(metric, time, time, offset, it) })
     }
 
     /** Everything answered in the journal. */
@@ -180,7 +241,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         rows("SELECT end FROM session $FROM_SOURCE WHERE type = ? AND start = ?", SessionType.ACTIVITY.id, start) { getLong(0) }
 
     private fun SQLiteDatabase.choose(activity: Session, sport: Sport?) =
-        type("${Metric.SPORT.id} at ${activity.start}", sport?.let { Sample(Metric.SPORT, activity.start, activity.end, activity.offset, it.id.toDouble()) })
+        type(sportName(activity.start), sport?.let { Sample(Metric.SPORT, activity.start, activity.end, activity.offset, it.id.toDouble()) })
 
     /** The choices of the person, by the start and end of the activity. */
     fun chosen(): Map<Pair<Long, Long>, Sport> = readableDatabase.let { db ->
@@ -211,7 +272,12 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
                 db.rows(
                     "SELECT record FROM session JOIN source ON source.id = source WHERE name = ? AND type = ? AND start = ? AND end = ? AND title = ?",
                     source, it.type.id, it.start, it.end, it.title,
-                ) { getLong(0) },
+                ) { getLong(0) } +
+                    // From the copy, the kind of activity came back as a record of its own.
+                    if (it.type != SessionType.ACTIVITY) emptyList() else db.rows(
+                        "SELECT record.id FROM record JOIN source ON source.id = source WHERE record_id = ? AND name = ?",
+                        restoredName(Sheet.typeOf(Metric.SPORT), it.start, it.end), source,
+                    ) { getLong(0) },
             )
             // Another app may have recorded the same activity.
             if (said && it.end !in db.endsAt(it.start)) db.choose(it, null)
@@ -588,6 +654,18 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         )
 
         fun List<Metric>.ids() = joinToString { "${it.id}" }
+
+        /** What the person can delete one by one, and what can overlap. */
+        val DELETABLE = BODY + listOf(Metric.SYSTOLIC, Metric.DIASTOLIC)
+        val SINGLE = STRETCHES + DELETABLE + Metric.SPORT
+
+        /** Begins the names of records from the copy, which does not know their real ones. */
+        const val RESTORED = "restored"
+        fun restoredName(type: String, start: Long, end: Long) = "$RESTORED $type $start $end"
+
+        /** What the person typed has one record per type and day. */
+        fun typedName(metric: Metric, day: LocalDate) = "${metric.id} ${day.toEpochDay()}"
+        fun sportName(start: Long) = "${Metric.SPORT.id} at $start"
 
         const val DAY = 24 * HOUR
         val TABLES = listOf("sample" to 0, "session" to 1)

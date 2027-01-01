@@ -40,41 +40,30 @@ import io.github.meldgrove.health.core.ZEPP
 import io.github.meldgrove.health.core.Zepp
 import io.github.meldgrove.health.core.ZeppProblem
 import io.github.meldgrove.health.core.listed
-import java.io.IOException
 import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Takes over what a person measured before, from files of their Zepp account. */
-class ZeppImport(private val app: HealthApp) {
+class ZeppImport(app: HealthApp) : FileImport(app) {
     /** The file that waits for its password. */
     var waiting by mutableStateOf<Zepp?>(null)
         private set
-    var running by mutableStateOf(false)
-        private set
-
-    /** What came out of it. */
-    var result by mutableStateOf<String?>(null)
-        private set
-    var problem by mutableStateOf<String?>(null)
-        private set
 
     fun open(uri: Uri) = run {
-        val bytes = try {
-            app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        } catch (_: IOException) {
-            null
-        } catch (_: SecurityException) {
-            null
-        } ?: throw ZeppProblem("This file could not be read.")
-        val file = Zepp(bytes, ZoneId.systemDefault())
+        val file = Zepp(bytes(uri), ZoneId.systemDefault())
         if (file.needsPassword) waiting = file else store(file, "")
     }
 
     fun unlock(password: String) {
         val file = waiting ?: return
-        run { store(file, password) }
+        run {
+            try { store(file, password) } catch (e: ZeppProblem) {
+                if (!e.password) waiting = null
+                throw e
+            }
+        }
     }
 
     fun cancel() {
@@ -85,24 +74,6 @@ class ZeppImport(private val app: HealthApp) {
     fun remove() {
         result = null
         app.keep { remove(ZEPP) }
-    }
-
-    /** Leaving the app does not stop it. If Android ends the app, nothing of it is stored. */
-    private fun run(work: () -> Unit) {
-        if (running) return
-        running = true
-        problem = null
-        result = null
-        app.keep {
-            try {
-                work()
-            } catch (e: ZeppProblem) {
-                problem = e.message
-                if (!e.password) waiting = null
-            } finally {
-                running = false
-            }
-        }
     }
 
     private fun store(file: Zepp, password: String) {

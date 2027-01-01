@@ -40,10 +40,14 @@ data class Sheet(val type: String, val source: String, val day: Long, val rows: 
     }
 }
 
-/** The content of a package. [number] grows with every package, so an old one never replaces a newer one. */
-fun packageText(number: Long, highestHeartRate: Int, order: Order, sheets: List<String>): String {
+/**
+ * The content of a package. [number] grows with every package, so an old one never replaces a newer one.
+ * [phone] tells the server whether this is a new phone that does not have the history. Null for one that sent before there were such numbers.
+ * [highestHeartRate] is null until the person sets it.
+ */
+fun packageText(number: Long, phone: Long?, highestHeartRate: Int?, order: Order, sheets: List<String>): String {
     val lists = JsonObject(order.lists.mapValues { (_, sources) -> JsonArray(sources.map(::JsonPrimitive)) })
-    return "{\"version\":1,\"number\":$number,\"highestHeartRate\":$highestHeartRate,\"order\":$lists,\"sheets\":[${sheets.joinToString(",")}]}"
+    return "{\"version\":1,\"number\":$number,\"phone\":$phone,\"highestHeartRate\":$highestHeartRate,\"order\":$lists,\"sheets\":[${sheets.joinToString(",")}]}"
 }
 
 /** Where the copy goes. The link that carries it: `meldgrove-health://pair?mailbox=https%3A%2F%2F…&key=…`. */

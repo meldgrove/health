@@ -25,8 +25,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 
-/** Why a file could not be read, in words for the person. */
-class ZeppProblem(message: String, val password: Boolean = false) : Exception(message)
+class ZeppProblem(message: String, val password: Boolean = false) : FileProblem(message)
 
 /**
  * What can be taken from the files of a Zepp account: the export, a ZIP with a password, and

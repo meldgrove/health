@@ -1,4 +1,5 @@
 // The copy on the server: every sheet as the phone last sent it.
+import { randomInt } from "node:crypto"
 import { renameSync, rmSync, statSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import {
@@ -26,6 +27,7 @@ export class Store {
   constructor(path) {
     this.db = new DatabaseSync(path)
     this.db.exec(`
+      PRAGMA busy_timeout = 10000;
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS sheet (type TEXT NOT NULL, source TEXT NOT NULL, day INTEGER NOT NULL, number INTEGER NOT NULL, PRIMARY KEY (type, source, day)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS sample (
@@ -37,8 +39,15 @@ export class Store {
         type TEXT NOT NULL, source TEXT NOT NULL, day INTEGER NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, offset_s INTEGER NOT NULL, title TEXT NOT NULL, stages TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS session_day ON session (type, source, day);
+      CREATE TABLE IF NOT EXISTS other_sheet (
+        phone INTEGER NOT NULL, type TEXT NOT NULL, source TEXT NOT NULL, day INTEGER NOT NULL, number INTEGER NOT NULL, PRIMARY KEY (phone, type, source, day)
+      ) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value) WITHOUT ROWID;
     `)
+    // phone: which phone the row is from, if not from the one that has everything.
+    for (const table of ["sample", "session"]) {
+      if (!this.db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === "phone")) this.db.exec(`ALTER TABLE ${table} ADD COLUMN phone INTEGER`)
+    }
   }
 
   close() { this.db.close() }
@@ -71,31 +80,44 @@ export class Store {
    * Stores the text of a package, all of it or nothing. A sheet replaces the
    * one before, unless that came with a higher number. Throws on what it does
    * not understand.
+   *
+   * A new phone may have only a part of a day. So a sheet only replaces what the
+   * same phone sent, and what it has for the same time. The phone that has read
+   * the file from restore() takes over everything.
    */
   apply(text) {
-    const { version, number, highestHeartRate, order, sheets } = JSON.parse(text)
-    if (version !== 1 || !isTime(number) || !Array.isArray(sheets)) throw new Error("This package is from a newer version of the app.")
-    const newer = this.db.prepare("SELECT 1 FROM sheet WHERE type = ? AND source = ? AND day = ? AND number >= ?")
-    const mark = this.db.prepare("INSERT OR REPLACE INTO sheet VALUES (?, ?, ?, ?)")
-    const sample = this.db.prepare("INSERT INTO sample VALUES (?, ?, ?, ?, ?, ?, ?)")
-    const session = this.db.prepare("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    const { version, number, phone = null, highestHeartRate, order, sheets } = JSON.parse(text)
+    if (version !== 1 || !isTime(number) || (phone !== null && !isTime(phone)) || !Array.isArray(sheets)) throw new Error("This package is from a newer version of the app.")
+    const sample = this.db.prepare("INSERT INTO sample VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    const session = this.db.prepare("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
     this.db.exec("BEGIN IMMEDIATE")
     try {
+      const own = this.#rowsOf(phone)
+      // The numbers of two phones say nothing about each other: their clocks differ.
+      const [sheetTable, columns, ...mine] = own === null ? ["sheet", "type, source, day, number"] : ["other_sheet", "phone, type, source, day, number", own]
+      const newer = this.db.prepare(`SELECT 1 FROM ${sheetTable} WHERE ${own === null ? "" : "phone = ? AND "}type = ? AND source = ? AND day = ? AND number >= ?`)
+      const mark = this.db.prepare(`INSERT OR REPLACE INTO ${sheetTable} (${columns}) VALUES (${own === null ? "" : "?, "}?, ?, ?, ?)`)
       for (const { type, source, day, rows } of sheets) {
         const table = SAMPLES.includes(type) ? "sample" : SESSIONS.includes(type) ? "session" : null
         if (!table || typeof source !== "string" || !isTime(day) || !Array.isArray(rows)) throw new Error("This package holds something unknown.")
-        if (newer.get(type, source, day, number)) continue
-        this.db.prepare(`DELETE FROM ${table} WHERE type = ? AND source = ? AND day = ?`).run(type, source, day)
+        if (newer.get(...mine, type, source, day, number)) continue
+        this.db.prepare(`DELETE FROM ${table} WHERE type = ? AND source = ? AND day = ? AND phone IS ?`).run(type, source, day, own)
+        // What overlaps may belong to the day before or after.
+        const near = "type = ? AND source = ? AND day BETWEEN ? - 1 AND ? + 1 AND phone IS NOT ?"
+        const others = this.db.prepare(`SELECT 1 FROM ${table} WHERE ${near} LIMIT 1`).get(type, source, day, day, own)
+        const same = this.db.prepare(`DELETE FROM ${table} WHERE ${near} AND (start = ? OR (start < ? AND end > ?))`)
         for (const [start, end, offset, value, stages] of rows) {
           const valid = isTime(start) && isTime(end) && isTime(offset) && (table === "sample" ? isNumber(value) : typeof value === "string" && typeof stages === "string")
           if (!valid) throw new Error("This package holds something unknown.")
-          if (table === "sample") sample.run(type, source, day, start, end, offset, value)
-          else session.run(type, source, day, start, end, offset, value, stages)
+          if (others) same.run(type, source, day, day, own, start, end, start)
+          if (table === "sample") sample.run(type, source, day, start, end, offset, value, own)
+          else session.run(type, source, day, start, end, offset, value, stages, own)
         }
-        mark.run(type, source, day, number)
+        mark.run(...mine, type, source, day, number)
       }
-      if (number > (this.meta("number") ?? 0)) {
-        this.setMeta("number", number)
+      const last = own === null ? "number" : `number ${own}`
+      if (number > (this.meta(last) ?? 0)) {
+        this.setMeta(last, number)
         if (isTime(highestHeartRate)) this.setMeta("highest", highestHeartRate)
         // Older versions of the app send none.
         if (order) this.setMeta("order", JSON.stringify(order))
@@ -105,6 +127,44 @@ export class Store {
       this.db.exec("ROLLBACK")
       throw e
     }
+  }
+
+  /**
+   * What marks the rows of a phone: nothing for the one that has everything, which is the first one or
+   * the one that restored it. Phones that sent before there were numbers have none.
+   */
+  #rowsOf(phone) {
+    if (phone === this.meta("phone")) return null
+    if (phone !== null && phone === this.meta("restored")) {
+      for (const table of ["sample", "session"]) this.db.prepare(`UPDATE ${table} SET phone = NULL WHERE phone IS NOT NULL`).run()
+      this.db.exec("DELETE FROM sheet; DELETE FROM other_sheet; DELETE FROM meta WHERE name = 'number' OR name LIKE 'number %'")
+      this.setMeta("restored", null)
+    } else if (this.meta("phone") !== null || this.db.prepare("SELECT 1 FROM sheet LIMIT 1").get()) return phone ?? 0
+    this.setMeta("phone", phone)
+    return null
+  }
+
+  /**
+   * Everything in the form of packages, for a phone to read. It then sends under the number it
+   * finds in there, which tells that it has all of this.
+   */
+  restore(length = 2_000_000) {
+    const texts = []
+    let size = Infinity
+    const phone = randomInt(1, 2 ** 48 - 1)
+    for (const [types, columns] of [[SAMPLES, "start, end, offset_s, value"], [SESSIONS, "start, end, offset_s, title, stages"]]) {
+      const table = types === SAMPLES ? "sample" : "session"
+      const rows = this.db.prepare(`SELECT ${columns} FROM ${table} WHERE type = ? AND source = ? AND day = ? ORDER BY start`)
+      for (const { type, source, day } of this.db.prepare(`SELECT DISTINCT type, source, day FROM ${table} ORDER BY day`).all()) {
+        const text = JSON.stringify({ type, source, day, rows: rows.all(type, source, day).map(Object.values) })
+        if (size + text.length > length) { texts.push([]); size = 0 }
+        texts.at(-1).push(text)
+        size += text.length
+      }
+    }
+    this.setMeta("restored", phone)
+    const highestHeartRate = this.meta("highest")
+    return texts.map((sheets, i) => `{"version":1,"part":${i + 1},"parts":${texts.length},"phone":${phone},"highestHeartRate":${highestHeartRate},"sheets":[${sheets.join(",")}]}`)
   }
 
   /** Decides between sources in the order the phone has for a type. */

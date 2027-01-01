@@ -1,10 +1,13 @@
 // Run in server/: npm test
 import { after, test } from "node:test"
 import assert from "node:assert/strict"
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import { execFile } from "node:child_process"
+import { createServer } from "node:http"
+import { promisify } from "node:util"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { hash, newKey, open, readToken, seal, writeToken } from "../crypto.mjs"
+import { hash, newKey, open, readToken, seal, sealAll, writeToken } from "../crypto.mjs"
 import { SAMPLES, SESSIONS, Store } from "../store.mjs"
 import { createWeb } from "../web.mjs"
 import * as Numbers from "../public/numbers.mjs"
@@ -191,6 +194,134 @@ test("an activity is filled up from others, but not from another app's devices",
   assert.deepEqual(borrowed, [["app/Meter", "power"], ["app/Band", "calories"]])
   assert.deepEqual(store.details([band]).facts.map(([name]) => name), ["Distance", "Average speed", "Average power", "Active calories"])
   assert.equal(store.details([rower, band], 5).facts[1][1], "12.0 km/h")
+})
+
+/** The packages in a file for a phone. */
+function parts(key, file) {
+  const found = []
+  for (let at = 0; at < file.length; at += 4 + file.readUInt32BE(at)) found.push(JSON.parse(open(key, file.subarray(at + 4, at + 4 + file.readUInt32BE(at)))))
+  return found
+}
+
+test("a new phone adds to what is there, and takes over once it has the history", () => {
+  const store = newStore(), H = 3_600_000
+  const from = (phone, number, ...sheets) => store.apply(JSON.stringify({ version: 1, number, phone, sheets }))
+  const steps = (...rows) => ({ type: "steps", source: "a", day: 0, rows: rows.map(([start, end, value]) => [start * H, end * H, 0, value]) })
+  const sleep = (...rows) => ({ type: "sleep", source: "a", day: 0, rows: rows.map(([start, end]) => [start * H, end * H, 0, "", ""]) })
+  from(11, 1, steps([8, 9, 100], [9, 10, 100]), sleep([1, 7]))
+  from(11, 2, steps([8, 9, 100], [9, 10, 200]))
+  assert.equal(store.days("steps")[0][1], 300)
+  from(22, 3, steps([9, 10, 200], [12, 13, 50]), sleep([1, 7.5]), weight([1000, 1000, 0, 75]))
+  assert.equal(store.days("steps")[0][1], 350, "the new phone has only a part of the day")
+  assert.equal(store.sessions("sleep").length, 1, "the same night counts once")
+  from(22, 4, steps([12, 13, 60]))
+  assert.equal(store.days("steps")[0][1], 160, "its own values it can change")
+  from(22, 5, steps([9, 10, 200], [12, 13, 60]))
+  from(11, 6, steps([8, 9, 110], [9, 10, 200]))
+  assert.equal(store.days("steps")[0][1], 370, "the old phone is still there")
+
+  const key = newKey(), [file] = parts(key, sealAll(key, store.restore()))
+  assert.deepEqual(file.sheets.find((s) => s.type === "steps"), steps([8, 9, 110], [9, 10, 200], [12, 13, 60]))
+  from(22, 7, steps([8, 9, 110], [12, 13, 70]))
+  assert.equal(store.days("steps")[0][1], 380, "a file alone changes nothing")
+  from(file.phone, 8, steps([8, 9, 110]))
+  assert.equal(store.days("steps")[0][1], 110, "now it may also delete")
+  from(11, 9, steps([20, 21, 5]))
+  assert.equal(store.days("steps")[0][1], 115, "the old phone only adds")
+})
+
+test("the numbers of two phones are not compared, and what overlaps at midnight counts once", () => {
+  const store = newStore(), M = 60_000, DAY = 86_400_000
+  const from = (phone, number, type, day, ...rows) => store.apply(JSON.stringify({ version: 1, number, phone, sheets: [{ type, source: "a", day, rows }] }))
+  const values = () => store.db.prepare("SELECT value FROM sample ORDER BY type, start").all().map((r) => r.value)
+  from(11, 100, "weight", 0, [1000, 1000, 0, 75])
+  from(22, 130, "weight", 0, [3000, 3000, 0, 77])
+  from(11, 120, "weight", 0, [1000, 1000, 0, 75], [2000, 2000, 0, 76])
+  assert.deepEqual(values(), [75, 76, 77], "late, but newer than what this phone sent before")
+  from(22, 129, "weight", 0)
+  assert.equal(values().length, 3, "older than what this phone sent before")
+  from(11, 131, "steps", 0, [DAY - 10 * M, DAY + 10 * M, 0, 100])
+  from(22, 132, "steps", 1, [DAY, DAY + 5 * M, 0, 60])
+  assert.deepEqual(values(), [60, 75, 76, 77])
+  const { phone } = JSON.parse(store.restore()[0])
+  from(phone, 50, "weight", 0, [1000, 1000, 0, 74])
+  assert.deepEqual(values(), [60, 74], "takes over, also if its clock is behind")
+})
+
+test("the highest heart rate comes from each phone, whatever its clock says", () => {
+  const store = newStore(), from = (phone, number, highestHeartRate) => store.apply(JSON.stringify({ version: 1, number, phone, highestHeartRate, sheets: [weight([1000, 1000, 0, 75])] }))
+  from(11, 100, 185)
+  from(22, 130, null)
+  from(11, 120, 190)
+  from(11, 110, 180)
+  const { phone, highestHeartRate } = JSON.parse(store.restore()[0])
+  assert.equal(highestHeartRate, 190)
+  from(phone, 50, 191)
+  assert.equal(store.meta("highest"), 191)
+})
+
+test("the file for a phone has what was still in the mailbox", async () => {
+  const folder = join(work, "waiting"), key = newKey(), file = join(folder, "file")
+  let waiting = [seal(key, JSON.stringify({ version: 1, number: 1, phone: 11, sheets: [weight([1000, 1000, 0, 75])] }))]
+  const mailbox = createServer((request, response) => {
+    if (request.method === "DELETE") waiting = []
+    response.end(request.method === "GET" && request.url.endsWith("/1") ? waiting[0] : JSON.stringify({ packages: waiting.map(() => ({ seq: 1 })) }))
+  })
+  await new Promise((done) => mailbox.listen(0, "127.0.0.1", done))
+  mkdirSync(folder)
+  writeFileSync(join(folder, "config.json"), JSON.stringify({ key, mailbox: `http://127.0.0.1:${mailbox.address().port}` }))
+  try {
+    await promisify(execFile)(process.execPath, [new URL("../health.mjs", import.meta.url).pathname, "restore", file], { env: { ...process.env, HEALTH_FOLDER: folder } })
+  } finally { mailbox.close() }
+  assert.deepEqual(parts(key, readFileSync(file)).flatMap((p) => p.sheets), [weight([1000, 1000, 0, 75])])
+})
+
+test("a phone from before there were numbers stays the one that has everything", () => {
+  const store = newStore(), from = (phone, number, ...rows) => store.apply(JSON.stringify({ version: 1, number, phone, sheets: [weight(...rows)] }))
+  const all = () => store.db.prepare("SELECT value FROM sample ORDER BY start").all().map((r) => r.value)
+  send(store, 1, weight([1000, 1000, 0, 75], [2000, 2000, 0, 76]))
+  from(22, 2, [3000, 3000, 0, 77])
+  assert.deepEqual(all(), [75, 76, 77])
+  from(null, 3, [1000, 1000, 0, 75])
+  assert.deepEqual(all(), [75, 77])
+  const { phone } = JSON.parse(store.restore()[0])
+  from(phone, 4, [1000, 1000, 0, 75], [3000, 3000, 0, 77])
+  from(null, 5, [4000, 4000, 0, 78])
+  assert.deepEqual(all(), [75, 77, 78], "after a restore it only adds")
+})
+
+test("the file for a phone is complete and in parts", () => {
+  const store = newStore()
+  for (const text of packages(20, Date.UTC(2026, 11, 30, 12))) store.apply(text)
+  const texts = store.restore(100_000), all = texts.map((t) => JSON.parse(t))
+  assert.equal(all.length > 5 && texts.every((t) => t.length < 200_000), true)
+  assert.deepEqual(all.map((p) => [p.part, p.parts, p.phone, p.highestHeartRate]), all.map((_, i) => [i + 1, all.length, all[0].phone, 190]))
+  const copy = newStore()
+  all.forEach((p, i) => copy.apply(JSON.stringify({ ...p, number: i + 1 })))
+  const rows = (s, table) => s.db.prepare(`SELECT * FROM ${table} ORDER BY type, source, day, start`).all()
+  for (const table of ["sample", "session"]) assert.deepEqual(rows(copy, table), rows(store, table))
+  // The app reads the same file: RestoreTest.kt
+  const path = new URL("../../vectors/restore.json", import.meta.url)
+  if (process.env.WRITE_VECTORS === "1") {
+    const small = newStore(), { key } = vectors("sealed.json")
+    send(small, 1, weight([1000, 1000, 3600, 75.5]), { type: "sleep", source: "a \"band\"", day: 0, rows: [[1000, 5000, 0, "Nacht für zwei", "L0-2,D2-4"]] })
+    const given = small.restore(50)
+    writeFileSync(path, JSON.stringify({ key, file: sealAll(key, given).toString("base64"), phone: JSON.parse(given[0]).phone, sheets: given.flatMap((t) => JSON.parse(t).sheets.map((s) => JSON.stringify(s))) }, null, 1) + "\n")
+  }
+  const { key, file, phone, sheets } = vectors("restore.json"), read = parts(key, Buffer.from(file, "base64"))
+  assert.deepEqual([read.length, read[1].phone, ...read.flatMap((p) => p.sheets.map((s) => JSON.stringify(s)))], [2, phone, ...sheets])
+})
+
+test("a database from before phones had numbers gets them", () => {
+  const path = join(work, "old.db"), old = new Store(path)
+  for (const table of ["sample", "session"]) old.db.exec(`ALTER TABLE ${table} DROP COLUMN phone`)
+  old.close()
+  const store = new Store(path)
+  send(store, 1, weight([1000, 1000, 0, 75]))
+  store.close()
+  const again = new Store(path)
+  assert.deepEqual(again.days("weight"), [[0, 75, "scale"]])
+  again.close()
 })
 
 test("the copy for the backup is complete, and renewed when it is old", t => {
