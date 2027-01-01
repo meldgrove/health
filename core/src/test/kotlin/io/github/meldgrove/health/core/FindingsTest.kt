@@ -1,6 +1,9 @@
 package io.github.meldgrove.health.core
 
 import java.time.LocalDate
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,7 +21,7 @@ class FindingsTest {
 
     private fun nights(source: (Int) -> String = { "band" }, value: (Int) -> Double) = mornings.mapIndexed { i, day -> day to DayValue(day, source(i), value(i)) }.toMap()
 
-    private fun List<Finding>.of(question: Question, outcome: Outcome) = single { it.question == question }.compared.single { it.outcome == outcome }
+    private fun List<Finding>.of(question: Question, outcome: Outcome) = single { it.factor == question }[outcome]!!
 
     @Test
     fun `shows what is clearly different, and the rest as not clear`() {
@@ -34,7 +37,8 @@ class FindingsTest {
         assertTrue(hrv.more.middle!! < hrv.less.middle!!)
         assertEquals(false, found.of(Question.ALCOHOL, Outcome.RESTING).clear)
         assertNull("nothing measured", found.of(Question.ALCOHOL, Outcome.SLEEP).clear)
-        assertEquals(listOf(Outcome.HRV), found.single().clear.map { it.outcome })
+        assertEquals(listOf(Question.ALCOHOL to listOf(Outcome.HRV)), found.filter { it.clear.isNotEmpty() }.map { it.factor to it.clear.map { it.outcome } })
+        assertEquals("13 ms lower" to Meaning.BAD, hrv.difference to hrv.meaning)
     }
 
     @Test
@@ -46,25 +50,87 @@ class FindingsTest {
             fun eight(side: List<LocalDate>, count: Int) = side.withIndex().associate { (i, day) -> day to if ((i + 1) * count / side.size > i * count / side.size) 8.0 else 7.0 }
             return mapOf(question.metric to days.associate { it.minusDays(1) to if (it in with) 1.0 else 0.0 }, rating.metric to eight(with, more) + eight(without, less))
         }
-        // Estimated, sauna comes first with .016, but counted it is .031: too much while two are open. The nap has .021.
-        val found = Finding.of(emptyMap(), rated(Question.SAUNA, Rating.FEELING, 0, 7, 25) + rated(Question.NAP, Rating.READINESS, 90, 8, 32), today)
+        // Sauna is estimated at .005, but counted it is .014: too much while four are open. The nap has .011, and then three are.
+        val found = Finding.of(emptyMap(), rated(Question.SAUNA, Rating.FEELING, 0, 5, 11) + rated(Question.NAP, Rating.READINESS, 90, 7, 22), today)
         assertEquals(true, found.of(Question.NAP, Outcome.READINESS).clear)
-        assertEquals("and then only one is open", true, found.of(Question.SAUNA, Outcome.FEELING).clear)
+        assertEquals("and then one less is open", true, found.of(Question.SAUNA, Outcome.FEELING).clear)
+    }
+
+    /** Somebody whose values have nothing to do with their days. [alike]: how much a night resembles the last one. [drift]: how far values and habits move over the months. */
+    private fun person(seed: Int, alike: Double, drift: Double): Pair<Map<Measure, Map<LocalDate, DayValue>>, Answers> {
+        val random = Random(seed)
+        fun normal() = List(12) { random.nextDouble() }.sum() - 6
+        fun row(alike: Double): List<Double> {
+            var last = normal()
+            var moved = 0.0
+            val begin = random.nextDouble(6.28)
+            val waves = random.nextDouble(1.0, 3.0)
+            return mornings.indices.map { i ->
+                last = alike * last + sqrt(1 - alike * alike) * normal()
+                moved += normal() / sqrt(mornings.size.toDouble())
+                last + drift * (.7 * sin(6.28 * waves * i / mornings.size + begin) + .9 * moved)
+            }
+        }
+        fun measured(middle: Double, width: Double) = row(alike).let { row -> nights { (middle + width * row[it]).roundToInt().toDouble() } }
+        fun minutes(middle: Double, width: Double) = measured(middle, width).mapValues { (_, it) -> it.copy(value = it.value * MINUTE) }
+        val active = row(.2)
+        val values = mapOf(
+            Measure.SLEEP to minutes(470.0, 40.0), Measure.FELL_ASLEEP to minutes(-30.0, 40.0), Measure.HRV to measured(50.0, 7.0), Measure.RESTING to measured(54.0, 3.0),
+            Measure.EFFORT to measured(40.0, 15.0), Measure.ACTIVITIES to nights { active[it] }.filterValues { it.value > 0 },
+        )
+        val answers = Question.entries.associate { question ->
+            // Some come in rows of days, such as an illness.
+            val row = row(listOf(0.0, .3, .8).random(random))
+            val sorted = row.sorted()
+            val from = sorted[(mornings.size * random.nextDouble(.5, .9)).toInt()]
+            answers(question) { i -> question.scale.answers[if (row[i] < from) 0 else 1].value }
+        } + Rating.entries.associate { rating -> rating.metric to row(alike * .7).let { row -> mornings.withIndex().associate { (i, day) -> day to (7 + row[i]).roundToInt().coerceIn(1, 10).toDouble() } } }
+        return values to answers
+    }
+
+    private fun wrong(people: Int, alike: Double, drift: Double) = (1..people).count { seed ->
+        val (values, answers) = person(seed, alike, drift)
+        val found = Finding.of(values, answers, today)
+        assertEquals("sleep is not compared with itself", Factor.all.size * Outcome.entries.size - 1, found.sumOf { it.compared.size })
+        found.any { it.clear.isNotEmpty() }
     }
 
     @Test
-    fun `chance alone is a finding for at most one in twenty`() {
-        val wrong = (1..200).count { seed ->
-            val random = Random(seed)
-            val values = listOf(Measure.SLEEP, Measure.HRV, Measure.RESTING).associateWith { nights { random.nextInt(300, 500) * MINUTE.toDouble() } }
-            val answers = Question.entries.associate { question -> answers(question) { question.scale.answers.random(random).value } } +
-                Rating.entries.associate { rating -> rating.metric to mornings.associateWith { listOf(6.0, 7.0, 7.0, 7.0, 8.0, 8.0).random(random) } }
-            val found = Finding.of(values, answers, today)
-            assertEquals("all are tested", Question.entries.size * Outcome.entries.size, found.sumOf { it.clear.size + it.unclear.size })
-            found.any { it.clear.isNotEmpty() }
-        }
-        // One in twenty is allowed. Of 1000 it was 21.
-        assertTrue("$wrong of 200 people", wrong <= 10)
+    fun `chance alone is a finding for at most one in twenty`() = assertTrue(wrong(150, 0.0, 0.0) <= 7)
+
+    @Test
+    fun `values and habits that move over the months do not look as if they belonged together`() {
+        // Compared as they are, without what was usual around each night, it was most of them.
+        val wrong = wrong(150, .5, 1.0)
+        assertTrue("$wrong of 150 people", wrong <= 7)
+    }
+
+    @Test
+    fun `a difference is found although the value moves over the months`() {
+        val (values, _) = person(1, .5, 1.0)
+        val sauna = mornings.indices.filter { Random(it).nextInt(5) == 0 }.toSet()
+        val hrv = values.getValue(Measure.HRV).let { all -> nights { all.getValue(mornings[it]).value - if (it in sauna) 10 else 0 } }
+        assertEquals(true, Finding.of(values + (Measure.HRV to hrv), mapOf(answers(Question.SAUNA) { if (it in sauna) 1.0 else 0.0 }), today).of(Question.SAUNA, Outcome.HRV).clear)
+    }
+
+    @Test
+    fun `what the devices tell splits the nights too`() {
+        val asleep = nights { if (it % 2 == 0) -60.0 * MINUTE else 31.0 * MINUTE }
+        val found = Finding.of(
+            mapOf(
+                Measure.FELL_ASLEEP to asleep, Measure.SLEEP to asleep.mapValues { (_, it) -> it.copy(value = 480.0 * MINUTE - it.value) },
+                Measure.RESTING to nights { 50.0 }, Measure.ACTIVITIES to nights { 1.0 }.filterKeys { it <= mornings[3] && it >= mornings[30] && it.dayOfMonth % 2 == 0 },
+            ), emptyMap(), today,
+        ).associateBy { it.factor }
+        fun names(factor: Factor) = found.getValue(factor)[Outcome.RESTING]!!.let { listOf(it.moreName, it.lessName) }
+        assertEquals(Circumstance.entries - Circumstance.HIGH_EFFORT, found.keys.toList())
+        assertEquals(listOf("From 23:46 on", "Earlier"), names(Circumstance.ASLEEP_LATE))
+        assertEquals(listOf("Under 8 h 15 min", "Longer"), names(Circumstance.SHORT_NIGHT))
+        assertEquals("it stands below the title", "Under 8 h 15 min" to null, found.getValue(Circumstance.SHORT_NIGHT).detail to found.getValue(Circumstance.WEEKEND).detail)
+        assertNull("sleep with itself", found.getValue(Circumstance.SHORT_NIGHT)[Outcome.SLEEP])
+        val activity = found.getValue(Circumstance.ACTIVITY)[Outcome.RESTING]!!
+        assertTrue("before the first one nobody knows", activity.nights.minOf { it.day } > mornings[30])
+        assertEquals(setOf(6, 7), found.getValue(Circumstance.WEEKEND)[Outcome.RESTING]!!.nights.filter { it.more }.map { it.day.dayOfWeek.value }.toSet())
     }
 
     @Test
@@ -74,7 +140,7 @@ class FindingsTest {
         assertNull("9 nights", clear { if (it % 20 == 0) 2.0 else 0.0 })
         assertEquals(true, clear { if (it % 18 == 0) 2.0 else 0.0 })
         assertNull("only lately", clear { if (it < 40) 2.0 else 0.0 })
-        assertNull("always the same answer", Finding.of(mapOf(Measure.HRV to nights { 50.0 }), mapOf(answers(Question.STRESS) { 0.0 }), today).single().compared.firstOrNull())
+        assertNull("always the same answer", Finding.of(mapOf(Measure.HRV to nights { 50.0 }), mapOf(answers(Question.STRESS) { 0.0 }), today).single { it.factor == Question.STRESS }.compared.firstOrNull())
     }
 
     @Test
@@ -119,6 +185,25 @@ class FindingsTest {
         assertEquals(.06325, chance(listOf(14, 24, 0, 0), listOf(24, 12, 1, 1)), .00001)
         assertEquals("all different", 2 / 184_756.0, Finding.counted(List(20) { (it < 10) to it.toDouble() }), 1e-12)
         assertEquals(1.0, chance(listOf(10), listOf(10)), 0.0)
+        assertTrue("fewer nights count if they are alike", Finding.counted(List(20) { (it < 10) to it.toDouble() }, 1.5) > .001)
+    }
+
+    @Test
+    fun `says how far both sides are apart`() {
+        assertEquals("+4" to "bpm", Outcome.RESTING.signed(57.4, 52.6) to Outcome.RESTING.unit)
+        assertEquals("−48", Outcome.SLEEP.signed(432.0 * MINUTE, 480.0 * MINUTE))
+        assertEquals(listOf("+1.5", "−2"), listOf(Outcome.FEELING.signed(7.0, 5.5), Outcome.FEELING.signed(5.0, 7.0)))
+        val sauna = mapOf(answers(Question.SAUNA) { if (it % 3 == 0) 1.0 else 0.0 })
+        val hrv = Finding.of(mapOf(Measure.HRV to nights { if (it % 3 == 0 && it < 90) 45.0 else 50.0 }), sauna, today).of(Question.SAUNA, Outcome.HRV)
+        assertEquals("the older half first", listOf("no difference", "5 ms lower"), hrv.inHalves)
+    }
+
+    @Test
+    fun `what needs the fewest nights comes next`() {
+        fun some(question: Question, yes: Int, no: Int) = answers(question) { if (it < yes) 1.0 else if (it < yes + no) 0.0 else null }
+        val values = mapOf(Measure.HRV to nights { 50.0 + it % 3 })
+        val found = Finding.of(values, mapOf(some(Question.SAUNA, 2, 30), some(Question.NAP, 7, 9), some(Question.SEX, 0, 40), answers(Question.COMPANY) { it % 2.0 }), today)
+        assertEquals("not what is compared already, nor what is always the same", listOf(Question.NAP to 7, Question.SAUNA to 2), Finding.next(found).map { (finding, it) -> finding.factor to it.smaller })
     }
 
     @Test

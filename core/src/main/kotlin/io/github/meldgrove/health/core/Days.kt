@@ -8,6 +8,9 @@ const val HOUR = 60 * MINUTE
 /** The value of one source on one day. */
 data class DayValue(val day: LocalDate, val source: String, val value: Double)
 
+fun median(values: List<Double>): Double? =
+    if (values.isEmpty()) null else values.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
+
 /** The day of a time, on the clock of that place and moment. */
 fun dayOf(time: Long, offset: Int): LocalDate = LocalDate.ofEpochDay(Math.floorDiv(time / 1000 + offset, 86_400L))
 
@@ -127,6 +130,18 @@ data class Usual(val low: Double, val high: Double, val min: Double, val max: Do
             if (sorted.size < enough) return null
             fun at(share: Double) = sorted[((sorted.size - 1) * share).toInt()]
             return Usual(at(outside), at(1 - outside), sorted.first(), sorted.last())
+        }
+    }
+}
+
+/** The middle of the last [Usual.DAYS] nights: how long, and from when to when, as in [Measure.FELL_ASLEEP]. */
+data class UsualNight(val asleep: Double, val from: Double, val to: Double, val nights: Int) {
+    companion object {
+        /** Null with fewer than [Usual.ENOUGH] nights. */
+        fun of(values: Map<Measure, Map<LocalDate, Double>>, today: LocalDate): UsualNight? {
+            fun last(measure: Measure) = (0 until Usual.DAYS).mapNotNull { values[measure].orEmpty()[today.minusDays(it)] }
+            val asleep = last(Measure.SLEEP)
+            return if (asleep.size < Usual.ENOUGH) null else UsualNight(median(asleep)!!, median(last(Measure.FELL_ASLEEP)) ?: return null, median(last(Measure.WOKE_UP)) ?: return null, asleep.size)
         }
     }
 }

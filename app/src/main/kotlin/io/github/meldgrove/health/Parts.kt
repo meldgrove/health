@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -106,7 +107,9 @@ class Palette(
     }
 
     /** For "Higher than usual". A difference that is neither good nor bad has the color of normal text. */
-    fun of(measure: Measure, state: State?) = if (state == null || state == State.USUAL) soft else when (measure.meaning(state)) {
+    fun of(measure: Measure, state: State?) = if (state == null || state == State.USUAL) soft else of(measure.meaning(state))
+
+    fun of(meaning: Meaning) = when (meaning) {
         Meaning.GOOD -> good
         Meaning.BAD -> warn
         Meaning.OPEN -> ink
@@ -160,6 +163,20 @@ private val Sans = FontFamily(
 
 @Composable
 fun Soft(text: String, modifier: Modifier = Modifier, size: Int = 14, align: TextAlign = TextAlign.Start) = Label(text, size, modifier, color = palette.soft, align = align)
+
+/** A name on the left and what it is on the right, or below it if the text is large. */
+@Composable
+fun Line(name: String, modifier: Modifier = Modifier, size: Int = 15, value: @Composable () -> Unit) =
+    FlowRow(modifier.fillMaxWidth(), Arrangement.SpaceBetween, Arrangement.Center, Alignment.CenterVertically) {
+        Label(name, size, Modifier.padding(end = 12.dp))
+        value()
+    }
+
+/** How much of what is needed is there. */
+@Composable
+fun Progress(share: Float, color: Color, modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(palette.band)) {
+    Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).height(8.dp).clip(CircleShape).background(color))
+}
 
 /** A value with large digits and small units, such as "7 h 12 min". */
 @Composable

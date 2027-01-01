@@ -115,16 +115,26 @@
   days. Somebody who steps on the scale once a week is not told about it daily.
 - **A sleep stage counts only if the source has ever reported it.** Otherwise a
   watch without REM would show 0 minutes.
-- **Connections name no cause.** They put two groups of days next to each other,
-  from 5 days in each group on. What is late or short is the person's own middle of
-  the last 90 days, because a fixed time would fit few people.
-- **Journal and nights: rather miss something than show what is not there.** 29 questions and six
-  values make 174 comparisons, and one in twenty would look like something by chance. So a
-  difference shows only with 10 nights on each side, if it is clear for all comparisons together
-  (exact rank sum test, Holm, 5 percent), and if the older and the newer half of these nights
-  agree. It looks at 180 days.
-  Where a side begins is chosen by the answers alone, never by the nights. Only nights of one
-  source count. What was looked at and not found is named too, and no single night is explained.
+- **Insights name no cause.** They put two kinds of nights next to each other, by what the journal
+  or the devices tell about the day: 29 questions, and weekends, activities, high effort, short
+  and late nights. What is high, short or late is the person's own middle, because a fixed value
+  would fit few people.
+- **Rather miss something than show what is not there.** 34 factors and six values make about 200
+  comparisons, and one in twenty would look like something by chance. So a difference shows only
+  with 10 nights on each side, if it is clear for all comparisons together (exact rank sum test,
+  Holm, 5 percent), and if the older and the newer half of these nights agree. It looks at
+  180 days. Where a side begins is chosen by the answers alone, never by the nights. Only nights of
+  one source count.
+- **Each night is compared with the four weeks around it.** Values move over the months, and so do
+  habits. Compared as they are, most people would see something that is not there: in a simulation
+  20 to 95 percent of them, now under 3. Nights that resemble the ones before them count for less.
+  The screens show the values as they were measured.
+- **Changes over months** are a trend of up to 26 weeks (Mann-Kendall, 2.5 percent for all values
+  together), only of the newest device and from 12 weeks on.
+- **The factor is the title of a finding,** and the largest difference comes first: where the two
+  kinds of nights overlap least. Values that differ on the same days are one finding.
+- **The table of all comparisons also names what is not clear** and what still needs nights. An
+  empty result is one too. No single night is explained.
 - **The tiles are kept on the phone** and are not part of the encrypted copy.
 - **"Not allowed", "nothing yet" and "failed" stay apart,** and a missing value is
   never shown as 0. In the trend of what is measured every day, days without a value are grey,

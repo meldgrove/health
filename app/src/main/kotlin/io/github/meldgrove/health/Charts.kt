@@ -44,6 +44,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import io.github.meldgrove.health.core.Change
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Recovery
@@ -71,6 +72,20 @@ class Plot(private val scope: DrawScope, private val measurer: TextMeasurer, val
         if (written.any { it.inflate(2.dp.toPx()).overlaps(place) }) return
         written += place
         drawText(laid, topLeft = place.topLeft)
+    }
+
+    /**
+     * Below the plot, two texts that point away from each other: the [left] one ends and the [right] one starts
+     * close to its place. They move apart where they would touch. The one of [strong] is what matters.
+     */
+    fun apart(left: Pair<Float, String>, right: Pair<Float, String>, strong: String) {
+        fun laid(text: String) = measurer.measure(text, if (text == strong) style(13, FontWeight.SemiBold, colors.ink) else style(13, FontWeight.Normal, colors.soft))
+        val (first, last) = laid(left.second) to laid(right.second)
+        val between = 8.dp.toPx() + first.size.width
+        val near = 5.dp.toPx()
+        val end = (right.first - near).coerceAtLeast((left.first + near - first.size.width).coerceAtLeast(0f) + between).coerceAtMost(size.width - last.size.width)
+        drawText(first, topLeft = Offset((left.first + near - first.size.width).coerceAtMost(end - between).coerceAtLeast(0f), plot + 2.dp.toPx()))
+        drawText(last, topLeft = Offset(end, plot + 2.dp.toPx()))
     }
 
     /** Below the plot: the first text starts at the left edge, the last ends at the right one. */
@@ -115,9 +130,11 @@ class Plot(private val scope: DrawScope, private val measurer: TextMeasurer, val
     }
 
     /** The newest value, with a ring in the color of the card around it. */
-    fun end(at: Offset, color: Color) {
-        drawCircle(colors.card, 6.5.dp.toPx(), at)
-        drawCircle(color, 4.5.dp.toPx(), at)
+    fun end(at: Offset, color: Color) = dot(at, color, 4.5.dp)
+
+    fun dot(at: Offset, color: Color, radius: Dp) {
+        drawCircle(colors.card, (radius + 2.dp).toPx(), at)
+        drawCircle(color, radius.toPx(), at)
     }
 
     /** A value outside the usual range. */
@@ -233,6 +250,24 @@ fun TrendChart(
 }
 
 private val MONTH_YEAR = DateTimeFormatter.ofPattern("MMM yy", Locale.ENGLISH)
+
+/** The middle of each week, open where one has too few values. With [scale] it says what the height stands for. */
+@Composable
+fun WeeksChart(change: Change, height: Dp, scale: Boolean) {
+    val measure = change.measure
+    val color = palette.of(measure)
+    Chart("${measure.title} per week, from ${measure.text(change.before)} to ${measure.text(change.now)}", height, null, axis = if (scale) 20.dp else 0.dp, right = if (scale) 40.dp else 0.dp) {
+        val (low, high) = measure.scale(change.weeks.mapNotNull { it.value })
+        val y = Scale(low, high, plot, 6.dp.toPx())
+        val edge = 6.dp.toPx()
+        fun x(i: Int) = edge + (wide - 2 * edge) * i / change.weeks.lastIndex
+        if (scale) for (it in measure.ticks(low, high)) grid(y.y(it), measure.short(it))
+        val places = change.weeks.mapIndexed { i, it -> it.value?.let { value -> Offset(x(i), y.y(value)) } }
+        lines(if (measure.lasting) places.filterNotNull() else places, color)
+        places.last { it != null }?.let { end(it, color) }
+        if (scale) axis(listOf(0f to change.since.format(DAY_MONTH), wide / 2 to change.weeks[change.weeks.size / 2].from.format(DAY_MONTH), wide to "this week"))
+    }
+}
 
 /** A small trend beside a value, without any text. */
 @Composable

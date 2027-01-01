@@ -45,10 +45,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.meldgrove.health.core.Factor
+import io.github.meldgrove.health.core.Finding
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.Journal
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Measure
+import io.github.meldgrove.health.core.Outcome
 import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.ZEPP
@@ -69,6 +72,13 @@ private const val TYPE = "TYPE"
 /** Followed by the morning. */
 private const val JOURNAL = "JOURNAL"
 private const val QUESTIONS = "QUESTIONS"
+
+/** Followed by the name of the factor and the value to begin with. */
+private const val FINDING = "FINDING"
+
+/** Followed by the name of the value. */
+private const val CHANGE = "CHANGE"
+private const val SIDE_BY_SIDE = "SIDE_BY_SIDE"
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as HealthApp
@@ -141,6 +151,7 @@ class MainActivity : ComponentActivity() {
         fun open(measure: Measure) = open(measure.name)
         fun type(day: LocalDate, first: Measure? = null) = open("$TYPE:${day.toEpochDay()}:${first?.name.orEmpty()}")
         fun write(morning: LocalDate) = open("$JOURNAL:${morning.toEpochDay()}")
+        fun open(finding: Finding, outcome: Outcome) = open("$FINDING:${finding.factor.name}:${outcome.name}")
         val settings = { open(SETTINGS) }
         var adding by rememberSaveable { mutableStateOf(false) }
         fun choose(next: Tab) {
@@ -188,12 +199,18 @@ class MainActivity : ComponentActivity() {
                     page.startsWith(TYPE) -> page.split(':').let { (_, day, first) ->
                         TypeScreen(data, app, Measure.entries.find { it.name == first }, LocalDate.ofEpochDay(day.toLong()), { open(ASKED) }, ::leave)
                     }
-                    measure == Measure.SLEEP -> SleepScreen(data, app, ::sourceName, ::open, { choose(Tab.INSIGHTS) }, ::leave)
+                    page.startsWith(FINDING) -> page.split(':').let { (_, name, outcome) ->
+                        val factor = Factor.of(name)!!
+                        FindingScreen(data, factor, app.insights?.findings?.find { it.factor == factor }, Outcome.valueOf(outcome), ::leave)
+                    }
+                    page.startsWith(CHANGE) -> Measure.valueOf(page.substringAfter(':')).let { of -> ChangeScreen(app.insights?.changes?.find { it.measure == of }, of, ::open, ::leave) }
+                    page == SIDE_BY_SIDE -> SideBySideScreen(data, ::leave)
+                    measure == Measure.SLEEP -> SleepScreen(data, app, ::sourceName, ::open, ::open, { choose(Tab.INSIGHTS) }, ::leave)
                     measure?.group == Group.SCORES -> ScoreScreen(measure, data, app, period, { period = it }, { leave(); open(it) }, ::open, { open(SCORES) }, { open(QUESTIONS) }, ::leave)
                     measure != null -> MeasureScreen(measure, data, app, period, ::sourceName, ::appName, { period = it }, { leave(); open(it) }, ::type, ::leave)
                     tab == Tab.TODAY -> TodayScreen(data, app, maxOf(now, LocalDateTime.now()), notice(data), settings, { open(SOURCES) }, { type(data.today) }, { write(Journal.morning(LocalDateTime.now())) }, { open(QUESTIONS) }, ::open)
                     tab == Tab.JOURNAL -> JournalTab(app, Journal.morning(maxOf(now, LocalDateTime.now())), ::write, { open(QUESTIONS) }, settings)
-                    tab == Tab.INSIGHTS -> InsightsScreen(data, app.findings, settings)
+                    tab == Tab.INSIGHTS -> InsightsScreen(data, app.insights, app.journal.on == true, ::open, { open("$CHANGE:${it.measure.name}") }, { open(SIDE_BY_SIDE) }, { open(QUESTIONS) }, settings)
                     else -> DataScreen(data, settings, ::open)
                 }
             }

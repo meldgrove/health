@@ -196,6 +196,12 @@ enum class Measure(
         return if (amount == none) null else "${if (value > 0) "+" else "−"}$amount"
     }
 
+    /** "47 min longer": how far [value] is from [other], as both are shown, so that the three numbers fit together. */
+    fun difference(value: Double, other: Double): String {
+        val off = rounded(value) - rounded(other)
+        return (if (kind == Kind.NUMBER) number(abs(off), digits) + unit else time((abs(off) * MINUTE).toLong())) + " " + (if (off > 0) more else less).lowercase()
+    }
+
     fun change(value: Double, before: String): String = change(value)?.let { "$it vs. $before" } ?: "same as $before"
 }
 
