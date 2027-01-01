@@ -94,7 +94,7 @@ fun JournalCards(app: HealthApp, morning: LocalDate, today: LocalDate, draft: Dr
             }
         }
         Label("Did something unusual disturb your night?", 16, Modifier.padding(top = 18.dp).semantics { heading() }, FontWeight.SemiBold)
-        Soft("Choose the main reason. Insights leaves such a night out, because the app can't see what was behind its values.", size = 13)
+        Soft("Choose the main reason. Comparisons leave such a night out, because the app can't see what was behind its values.", size = 13)
         val disturbed = draft.answer(Metric.UNUSUAL_NIGHT, morning, saved)
         FlowRow(Modifier.padding(top = 8.dp).selectableGroup(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
             for (it in Disturbance.answers) Option(it, disturbed, Metric.UNUSUAL_NIGHT.title) { draft.set(Metric.UNUSUAL_NIGHT, morning, it) }

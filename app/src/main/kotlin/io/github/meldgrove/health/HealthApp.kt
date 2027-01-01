@@ -161,8 +161,8 @@ class HealthApp : Application() {
                 // Before the first screen, which waits with the values until the journal is answered.
                 answers = withContext(Dispatchers.IO) { store.answers() }
                 // Two years of heart rate take a moment, and Today does not need them.
-                if (snapshot == null) snapshot = withContext(Dispatchers.IO) { load(RECENT) }
-                snapshot = withContext(Dispatchers.IO) { load(ALL) }
+                if (snapshot == null) snapshot = withContext(Dispatchers.IO) { load(RECENT, answers) }
+                snapshot = withContext(Dispatchers.IO) { load(ALL, answers) }
             }
         }
     }
@@ -321,7 +321,7 @@ class HealthApp : Application() {
     }
 
     /** [heartRateDays]: so many days get their average heart rate. */
-    private fun load(heartRateDays: Long): Snapshot {
+    private fun load(heartRateDays: Long, answers: Answers): Snapshot {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now()
         fun daysAgo(days: Long) = today.minusDays(days).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -363,7 +363,7 @@ class HealthApp : Application() {
             today, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone), sleep, effort,
             workouts.take(ACTIVITIES).map { all -> activity(all, all.firstNotNullOfOrNull { chosen[it.second.start to it.second.end] }) }, workouts.size > ACTIVITIES,
             // One source per day, so an app that has stopped does not hide today's values of another.
-            from, order.of(Metric.HEART_RATE).let { by -> store.heartRate(from, daysAgo(0), by) + store.heartRate(daysAgo(0), System.currentTimeMillis(), by) }, order, store.answers(),
+            from, order.of(Metric.HEART_RATE).let { by -> store.heartRate(from, daysAgo(0), by) + store.heartRate(daysAgo(0), System.currentTimeMillis(), by) }, order, answers,
         )
     }
 

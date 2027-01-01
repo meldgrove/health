@@ -28,7 +28,7 @@ data class Finding(val question: Question, val compared: List<Compared>) {
         /** Longer than for a [Connection], because both halves have to show the same. */
         const val DAYS = 180L
 
-        /** So many nights each side needs, and in each half of the time. */
+        /** So many nights each side needs, and in each half of these nights. */
         const val ENOUGH = 10
         private const val ENOUGH_IN_HALF = 3
 
@@ -41,12 +41,13 @@ data class Finding(val question: Question, val compared: List<Compared>) {
         /** Every question that was answered in the last [DAYS] days up to [today]. Unusual nights count on no side. */
         fun of(values: Map<Measure, Map<LocalDate, DayValue>>, answers: Answers, today: LocalDate): List<Finding> {
             val mornings = (0 until DAYS).map(today::minusDays) - answers.unusual
+            val asked = mornings.filter { day -> Question.entries.any { answers[it.metric]?.containsKey(day.minusDays(1)) == true } }
             val outcomes = Outcome.entries.associateWith { outcome ->
-                outcome.rating?.let { answers[it.metric].orEmpty() } ?: fromOneSource(values[outcome.measure].orEmpty(), mornings)
+                outcome.rating?.let { answers[it.metric].orEmpty() } ?: fromOneSource(values[outcome.measure].orEmpty(), asked)
             }
             val tests = Question.entries.mapNotNull { question ->
                 val about = answers[question.metric].orEmpty()
-                val answered = mornings.filter { it.minusDays(1) in about }.sorted().associateWith { about.getValue(it.minusDays(1)) }
+                val answered = asked.filter { it.minusDays(1) in about }.sorted().associateWith { about.getValue(it.minusDays(1)) }
                 if (answered.isEmpty()) return@mapNotNull null
                 val cut = cut(question.scale, answered.values) ?: return@mapNotNull question to emptyList()
                 question to outcomes.map { (outcome, of) -> test(question, outcome, cut, answered.filterKeys { it in of }.map { (day, answer) -> (answer >= cut) to of.getValue(day) }) }
@@ -102,7 +103,9 @@ data class Finding(val question: Question, val compared: List<Compared>) {
             val more = nights.count { it.first }
             val ties = nights.groupingBy { it.second }.eachCount().values.sumOf { it.toDouble() * it * it - it }
             val width = sqrt(more * (all - more) / 12 * (all + 1 - ties / (all * (all - 1))))
-            return if (width == 0.0) 1.0 else (2 * below(-(abs(lead(nights)) - .5) / width)).coerceAtMost(1.0)
+            // Half of the smallest step there is: with many equal ratings the steps are large, and without this chance would look too small.
+            val step = ranks(nights.map { it.second }).distinct().sorted().zipWithNext { a, b -> b - a }.minOrNull() ?: return 1.0
+            return (2 * below(-(abs(lead(nights)) - step / 2) / width)).coerceAtMost(1.0)
         }
     }
 }

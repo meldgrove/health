@@ -70,7 +70,7 @@ private fun FromJournal(data: Snapshot) = Card {
             Label(it.outcome.title, 14, Modifier.padding(top = 10.dp), FontWeight.Medium)
             Sides(it.more, it.less, it.outcome.measure?.let(palette::of) ?: palette.soft, it.outcome::text)
         }
-        if (finding.clear.size > 1) Soft("These are the same nights, so it is one finding, not ${finding.clear.size}.", Modifier.padding(top = 8.dp), 13)
+        if (finding.clear.size > 1) Soft("All of these go with the same answer, so it is one finding, not ${finding.clear.size}.", Modifier.padding(top = 8.dp), 13)
         if (finding.unclear.isNotEmpty()) Soft("No clear difference: " + finding.unclear.joinToString { it.outcome.title.replaceFirstChar { first -> if (it.outcome == Outcome.HRV) first else first.lowercaseChar() } } + ".", Modifier.padding(top = 8.dp), 13)
     }
     if (unclear.isNotEmpty()) {
@@ -80,7 +80,7 @@ private fun FromJournal(data: Snapshot) = Card {
     if (missing.isNotEmpty()) {
         Label("Not enough nights yet", 16, Modifier.padding(top = 18.dp).semantics { heading() }, FontWeight.SemiBold)
         Soft("Needs ${Finding.ENOUGH} nights of each kind, such as with and without, and some of both in the older and the newer half. So far:", Modifier.padding(top = 2.dp), 13)
-        Soft(missing.joinToString { "${it.question.title} (${if (it.nights < Finding.ENOUGH) "${it.nights}" else "not in both halves"})" }, Modifier.padding(top = 4.dp))
+        Soft(missing.joinToString { "${it.question.title} (${if (it.nights < Finding.ENOUGH) "${it.nights}" else "too few in one half"})" }, Modifier.padding(top = 4.dp))
     }
     Soft("A difference shows only if chance alone would hardly make it, and if the older and the newer half of the nights agree. " + ALONG, Modifier.padding(top = 16.dp), 13)
     LeftOut(data.unusual(Finding.DAYS))

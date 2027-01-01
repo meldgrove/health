@@ -25,7 +25,8 @@
   The general one comes first, so that the others do not change it.
 - **Everybody is asked whether something unusual disturbed the night,** every morning and before the
   values. Asked only after bad nights, people would explain away just those. Such a night
-  keeps its values and scores, and is left out of all comparisons. Not answered is not unusual.
+  keeps its values, scores and place in the charts, but counts on no side when two kinds of days
+  are compared. Not answered is not unusual.
 - **The journal has only questions of the app,** no own ones. The database and the server know
   a fixed list of types.
 - **Left and right are separate types,** never averaged. One side is asked for at
@@ -115,7 +116,8 @@
 - **Journal and nights: rather miss something than show what is not there.** 30 questions and six
   values make 180 comparisons, and one in twenty would look like something by chance. So a
   difference shows only with 10 nights on each side, if it is clear for all comparisons together
-  (rank sum test, Holm, 5 percent), and if the older and the newer half of 180 days agree.
+  (rank sum test, Holm, 5 percent), and if the older and the newer half of these nights
+  agree. It looks at 180 days.
   Where a side begins is chosen by the answers alone, never by the nights. Only nights of one
   source count. What was looked at and not found is named too, and no single night is explained.
 - **The tiles are kept on the phone** and are not part of the encrypted copy.

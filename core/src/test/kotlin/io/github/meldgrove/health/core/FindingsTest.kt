@@ -43,13 +43,13 @@ class FindingsTest {
             val random = Random(seed)
             val values = listOf(Measure.SLEEP, Measure.HRV, Measure.RESTING).associateWith { nights { random.nextInt(300, 500) * MINUTE.toDouble() } }
             val answers = Question.entries.associate { question -> answers(question) { question.scale.answers.random(random).value } } +
-                Rating.entries.associate { rating -> rating.metric to mornings.associateWith { random.nextInt(1, 11).toDouble() } }
+                Rating.entries.associate { rating -> rating.metric to mornings.associateWith { listOf(6.0, 7.0, 7.0, 7.0, 8.0, 8.0).random(random) } }
             val found = Finding.of(values, answers, today)
             assertEquals("all are tested", Question.entries.size * Outcome.entries.size, found.sumOf { it.clear.size + it.unclear.size })
             found.any { it.clear.isNotEmpty() }
         }
-        // At most 10 are expected, and 16 is as far as 200 people can be off. Of 1000 it was 40.
-        assertTrue("$wrong of 200 people", wrong <= 16)
+        // One in twenty is allowed. Of 1000 it was 20.
+        assertTrue("$wrong of 200 people", wrong <= 10)
     }
 
     @Test
@@ -88,6 +88,22 @@ class FindingsTest {
         val sauna = mapOf(answers(Question.SAUNA) { if (it % 3 == 0) 1.0 else 0.0 })
         val hrv = Finding.of(mapOf(Measure.HRV to nights({ if (it < 60) "new" else "old" }) { 50.0 }), sauna, today).of(Question.SAUNA, Outcome.HRV)
         assertEquals(120, hrv.more.values.size + hrv.less.values.size)
+        val lately = mapOf(answers(Question.SAUNA) { if (it > 40) null else if (it % 3 == 0) 1.0 else 0.0 })
+        assertEquals("the one worn since the journal began", 41, Finding.of(mapOf(Measure.HRV to nights({ if (it < 60) "new" else "old" }) { 50.0 }), lately, today).of(Question.SAUNA, Outcome.HRV).let { it.more.values.size + it.less.values.size })
+    }
+
+    @Test
+    fun `many equal ratings do not make chance look small`() {
+        // 8 of 10 nights against 42 of 90 are rated 8, the others 7. Chance makes that in 9 of 100 cases.
+        val sauna = mornings.take(100).chunked(10) { it.first() }.toSet()
+        val eight = (sauna.toList() - setOf(sauna.first(), sauna.last()) + (mornings.take(100) - sauna).filterIndexed { i, _ -> i % 15 < 7 }).toSet()
+        val answers = mapOf(
+            answers(Question.SAUNA) { if (it >= 100) null else if (mornings[it] in sauna) 1.0 else 0.0 },
+            Metric.READINESS to mornings.take(100).associateWith { if (it in eight) 8.0 else 7.0 },
+        )
+        val ready = Finding.of(emptyMap(), answers, today).of(Question.SAUNA, Outcome.READINESS)
+        assertEquals(listOf(10 to 8, 90 to 42), listOf(ready.more, ready.less).map { side -> side.values.size to side.values.count { it == 8.0 } })
+        assertEquals(false, ready.clear)
     }
 
     @Test
