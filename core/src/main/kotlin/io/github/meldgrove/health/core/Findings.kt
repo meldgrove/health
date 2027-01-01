@@ -116,7 +116,7 @@ data class Finding(val factor: Factor, val detail: String?, val compared: List<C
                     val far = own.keys.firstOrNull()?.let { all.getValue(it).source }.let { source ->
                         usual.getOrPut(outcome to source) { fromAround(all.filterValues { it.source == source && it.day > today.minusDays(DAYS + AROUND) && it.day <= today }.mapValues { it.value.value }) }
                     }
-                    test(outcome, split, own.keys.filter { it in far }.sorted().map { Place(it, split.days.getValue(it), own.getValue(it), far.getValue(it)) }, split.days.keys.count { it in all && it !in own }, own.keys.count { it !in far })
+                    test(outcome, split, own.keys.filter { it in far }.sorted().map { Place(it, split.days.getValue(it), own.getValue(it), far.getValue(it)) }, split.otherDevice + split.days.keys.count { it in all && it !in own }, own.keys.count { it !in far })
                 })
             }
             // Holm: of many differences some look large by chance, so the more there are, the larger one has to be.

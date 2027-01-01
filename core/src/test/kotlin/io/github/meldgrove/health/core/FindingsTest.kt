@@ -237,6 +237,20 @@ class FindingsTest {
     }
 
     @Test
+    fun `a day of effort from another device is not missing`() {
+        val effort = nights({ if (it < 60) "new" else "old" }) { 30.0 + it % 9 }.filterKeys { it > today.minusDays(90) }
+        val compared = Finding.of(mapOf(Measure.EFFORT to effort, Measure.HRV to nights { 50.0 }), emptyMap(), today).single { it.factor == Circumstance.HIGH_EFFORT }[Outcome.HRV]!!
+        assertEquals("of 89 days, as today's effort is about tomorrow", 89, compared.nights.size + compared.otherDevice)
+        assertTrue(compared.otherDevice > 0)
+    }
+
+    @Test
+    fun `marks what only happened on an unusual night`() {
+        val answers = mapOf(answers(Question.SAUNA) { if (it == 3) 1.0 else 0.0 }, Metric.UNUSUAL_NIGHT to mapOf(mornings[3] to Disturbance.NOISE.value))
+        assertEquals(setOf(mornings[3]), Marks.of(emptyMap(), answers, today).single { it.name == "SAUNA" }.days)
+    }
+
+    @Test
     fun `a night is on the side that somebody reads`() {
         // Half of them a few seconds under 7 hours, all shown as 7 h 0 min.
         val sleep = nights { 420.0 * MINUTE - if (it % 2 == 0) 20_000 else 0 }

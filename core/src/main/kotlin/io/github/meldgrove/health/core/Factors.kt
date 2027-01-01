@@ -31,8 +31,9 @@ enum class Circumstance(override val title: String, override val after: String) 
 /**
  * On which [side] a morning is, null if nobody knows, and what the sides are called. Where a side begins is chosen
  * by [mornings] alone. [detail] says what counts where the name of the factor does not: "14:00 or later".
+ * [otherDevice]: so many mornings have no side because another device measured what decides it.
  */
-internal class Split(val more: String, val less: String, val detail: String?, mornings: List<LocalDate>, val side: (LocalDate) -> Boolean?) {
+internal class Split(val more: String, val less: String, val detail: String?, mornings: List<LocalDate>, val otherDevice: Int = 0, val side: (LocalDate) -> Boolean?) {
     /** Empty: the same every day. */
     val days: Map<LocalDate, Boolean> = mornings.mapNotNull { day -> side(day)?.let { day to it } }.toMap()
 }
@@ -45,7 +46,8 @@ data class Marks(val name: String, val title: String, val after: String, val det
             val mornings = (0 until Finding.DAYS).map(today::minusDays).sorted()
             val (unusual, usual) = mornings.partition { it in answers.unusual }
             return ((Question.entries + Circumstance.entries).mapNotNull { factor ->
-                factor.split(values, answers, usual)?.let { split -> Marks(factor.name, factor.title, factor.after, split.detail, mornings.filterTo(mutableSetOf()) { split.side(it) == true }) }
+                // What only happened on unusual nights is marked too.
+                (factor.split(values, answers, usual)?.takeIf { it.days.isNotEmpty() } ?: factor.split(values, answers, mornings))?.let { split -> Marks(factor.name, factor.title, factor.after, split.detail, mornings.filterTo(mutableSetOf()) { split.side(it) == true }) }
             } + Marks(Metric.UNUSUAL_NIGHT.name, Metric.UNUSUAL_NIGHT.title, "Unusual nights", null, unusual.toSet())).filter { it.days.isNotEmpty() }
         }
     }
@@ -110,7 +112,7 @@ private fun atMiddle(
     fun more(value: Double) = if (below) value < limit else value >= limit
     val same = known.map(::more).distinct().size < 2
     val (more, less) = names(limit)
-    return Split(more, less, more, mornings) { day -> if (same) null else shown(day.minusDays(before))?.let(::more) }
+    return Split(more, less, more, mornings, days.count { it in all } - known.size) { day -> if (same) null else shown(day.minusDays(before))?.let(::more) }
 }
 
 /** Two devices do not measure the same, so a new one would look like a difference. The one with the most of these [days] counts. */
