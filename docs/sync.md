@@ -111,7 +111,7 @@ again, so delete them and restart the server.
 - The phone sends after each reading: when the app is opened, and about every hour
   when there is a connection. What could not be sent waits for the next time.
   With the battery usage "Optimized", Android may hold this back for many hours, so
-  the app asks for "Unrestricted" under "Sources".
+  the app asks for "Unrestricted" under "Encrypted copy".
   After a "Force stop" in Android's settings, it sends again once the app is opened.
 - The server looks into the mailbox every minute and deletes what it has stored.
 - The mailbox holds up to 5000 packages or 500 MB. If the server is off for longer,

@@ -379,15 +379,27 @@ fun Name(measure: Measure, modifier: Modifier = Modifier, title: String = measur
 
 /** Leads to another page. */
 @Composable
-fun Way(title: String, below: String, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(CARD).background(palette.card).clickable(role = Role.Button, onClick = onClick).heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-    Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
-) {
-    Column(Modifier.weight(1f)) {
-        Label(title, 16, weight = FontWeight.SemiBold)
-        if (below.isNotEmpty()) Soft(below, size = 13)
+fun Way(title: String, below: String, onClick: () -> Unit) = Ways(listOf(WayTo(title, below, onClick = onClick)))
+
+/** One of several [Ways]. [warn]: what stands [below] needs the person. */
+class WayTo(val title: String, val below: String, val warn: Boolean = false, val onClick: () -> Unit)
+
+/** Lead to other pages, in one card. */
+@Composable
+fun Ways(ways: List<WayTo>) = Column(Modifier.fillMaxWidth().clip(CARD).background(palette.card)) {
+    ways.forEachIndexed { i, way ->
+        if (i > 0) Hairline(Modifier.padding(horizontal = 16.dp))
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = way.onClick).heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Label(way.title, 16, weight = FontWeight.SemiBold)
+                if (way.below.isNotEmpty()) Label(way.below, 13, color = if (way.warn) palette.warn else palette.soft)
+            }
+            Icon(Sign.NEXT, size = 18.dp)
+        }
     }
-    Icon(Sign.NEXT, size = 18.dp)
 }
 
 /** At the top of every tab. */

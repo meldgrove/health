@@ -599,6 +599,38 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
 
     fun has(source: String): Boolean = readableDatabase.rows("SELECT 1 FROM record JOIN source ON source.id = source WHERE name = ? LIMIT 1", source) { true }.isNotEmpty()
 
+    /** From when to when some sources have values. Null without any. */
+    fun span(from: (String) -> Boolean): Pair<Long, Long>? = begins(from).let { all ->
+        val ids = ids(from)
+        val ends = Metric.entries.mapNotNull { newest("sample", it.id, ids) } + SessionType.entries.mapNotNull { newest("session", it.id, ids) }
+        ends.maxOrNull()?.let { end -> all.minOfOrNull { it.second }?.to(end) }
+    }
+
+    /** Since when a source has values of each type, the oldest first. Without the details of activities. */
+    fun since(source: String): List<Pair<String, Long>> = begins { it == source }.filter { (type) -> type !in IN_WORKOUTS.map { it.title } }.sortedBy { it.second }
+
+    private fun begins(from: (String) -> Boolean): List<Pair<String, Long>> = ids(from).let { ids ->
+        Metric.entries.mapNotNull { metric -> oldest("sample", metric.id, ids)?.let { metric.title to it } } +
+            SessionType.entries.mapNotNull { type -> oldest("session", type.id, ids)?.let { type.title to it } }
+    }
+
+    private fun ids(from: (String) -> Boolean): String =
+        readableDatabase.rows("SELECT id, name FROM source WHERE $SHOWN") { getLong(0) to getString(1) }.filter { from(it.second) }.joinToString { "${it.first}" }
+
+    // The index is in the order of time, so both look only at the beginning or the end of years of values.
+    private fun oldest(table: String, type: Int, ids: String): Long? =
+        readableDatabase.rows("SELECT start FROM $table WHERE type = ? AND source IN ($ids) ORDER BY start LIMIT 1", type) { getLong(0) }.firstOrNull()
+
+    private fun newest(table: String, type: Int, ids: String): Long? =
+        readableDatabase.rows("SELECT end FROM $table WHERE type = ? AND source IN ($ids) ORDER BY start DESC LIMIT 1", type) { getLong(0) }.firstOrNull()
+
+    /** All that have values of a type. */
+    fun sources(metric: Metric): List<String> = sources("sample", metric.id)
+
+    fun sources(type: SessionType): List<String> = sources("session", type.id)
+
+    private fun sources(table: String, type: Int) = readableDatabase.rows("SELECT name FROM source WHERE $SHOWN AND id IN (SELECT DISTINCT source FROM $table WHERE type = ?)", type) { getString(0) }
+
     fun delivered(metric: Metric): List<Delivered> = delivered("sample", metric.id)
 
     fun delivered(type: SessionType): List<Delivered> = delivered("session", type.id)

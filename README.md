@@ -22,7 +22,7 @@ The pictures show invented data.
 | Insights | What goes along with what, the largest differences first: your nights after an activity, a short night or on weekends, and with the journal after alcohol, stress and more. Also what has changed over the months. A difference shows only if chance alone would hardly make it; the table below names all comparisons, also those without a result. Tap one for its nights. At the end: several values side by side, with the days marked on which something happened, and a page to ask about one value and keep the question. |
 | Add measurement | "+" below: type in your weight, waist, chest, hips, neck, upper arm and thigh, one side or both. A drawing shows where the tape goes. You choose how often each value is asked for; Today reminds you of what is due. |
 | Journal | Off until you start it. Each morning it asks how you feel, how well you slept and how ready you are, from 1 to 10, whether something unusual disturbed the night, such as noise, and what the day before was like, such as alcohol, the last caffeine or stress. You choose from 29 questions. Until you save or skip, Today does not show your values, so that they don't change your answer. You can answer or correct any day later: the page Journal lists the last two weeks. |
-| Settings | At the top of each page. Sources: what the app may read, what has arrived from which app, which device counts first for each type, and the encrypted copy. Profile: birthday, sex, height, sleep you need, highest heart rate for effort and zones, heart rate medicine and dominant hand, all optional. Also the questions of the journal, and how often you are asked to measure. |
+| Settings | At the top of each page. Sources: one line for each app and import, with what it may read and what has arrived, and which device counts first for each type. Encrypted copy: on or off, and restoring on a new phone. Profile: birthday, sex, height, sleep you need, highest heart rate for effort and zones, heart rate medicine and dominant hand, all optional. Also the questions of the journal, and how often you are asked to measure. |
 
 Hold a finger on a chart to see single values. A missing value is shown as
 missing, never as 0. In trends of daily values, such days are grey. The app gives no
@@ -100,12 +100,12 @@ A1:10:14:1C:1E:02:BC:1E:FC:FA:C1:AD:9B:11:67:6B:0B:75:E6:B1:F6:4E:F2:15:16:2A:24
 ```
 
 1. In Gadgetbridge, turn on Health Connect in the settings and let it write.
-2. Open Health > Choose sources > Allow access. Android asks a second time for
+2. Open Health > Choose sources > Health Connect > Allow access. Android asks a second time for
    past data; without it, only the last 30 days arrive.
-3. If you use openScale, allow access to it on the same page.
+3. If you use openScale, allow access to it under Choose sources > openScale.
 
 4. If you used the Zepp app before: export your data there, then pick the ZIP under
-   Settings > Sources and encrypted copy > Zepp. It brings back sleep, heart rate, steps
+   Settings > Sources > Zepp. It brings back sleep, heart rate, steps
    and weight ([details](docs/zepp.md)).
 
 The app reads new data whenever it is opened, and with the encrypted copy about
@@ -148,9 +148,9 @@ always on, with Linux and Node.js 22.13 or newer.
 3. `node health.mjs link` shows a code. Scan it with the phone's camera and open
    it with Health. The camera of GrapheneOS first shows the link as text, with a
    button "Open with". Or copy the link on the phone and use Settings >
-   Sources and encrypted copy > Paste link. **Whoever has the code can read your
+   Encrypted copy > Paste link. **Whoever has the code can read your
    health data.**
-4. On the phone, under Settings > Sources and encrypted copy, tap "Allow in the
+4. On the phone, under Settings > Encrypted copy, tap "Allow in the
    background", so that new data is sent while the app is closed. Then open
    Android's settings for the app and choose App battery usage > Allow background
    usage > Unrestricted. Otherwise Android may hold the sending back for many hours.
@@ -172,8 +172,8 @@ changes while it is read.
    has is added to the copy and replaces nothing there.
 2. Once the old phone has sent for the last time, run on the server, in `server/`:
    `node health.mjs restore ~/health.restore`. The file is encrypted.
-3. Bring it to the phone in any way, and choose it under Settings > Sources and encrypted
-   copy > Restore from a file. Then delete it in both places.
+3. Bring it to the phone in any way, and choose it under Settings > Encrypted copy >
+   Restore from a file. Then delete it in both places.
 
 Everything the server has comes back with its sources, also what you typed and your profile. The look of Today, which
 questions the journal asks and the other settings do not. Choosing the file again changes nothing.

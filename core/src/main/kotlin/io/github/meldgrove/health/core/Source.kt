@@ -8,6 +8,9 @@ const val GADGETBRIDGE = "nodomain.freeyourgadget.gadgetbridge"
 /** Files from a Zepp account; see [Zepp]. Not the app itself, which could write to Health Connect too. */
 const val ZEPP = "zepp-export"
 
+/** Whether it came from a file, which holds what was measured before. */
+fun isImport(source: String) = source == ZEPP
+
 /**
  * A source is an app, and the device behind it if the app names one: `app`,
  * `app/Amazfit Helio Strap`, `app/Polar H10/strap` for a chest strap, or `app//manual` for
