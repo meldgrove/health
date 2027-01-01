@@ -3,6 +3,7 @@ package io.github.meldgrove.health.core
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.roundToLong
 
 const val MINUTE = 60_000L
 const val HOUR = 60 * MINUTE
@@ -19,6 +20,44 @@ fun dayOf(time: Long, offset: Int): LocalDate = LocalDate.ofEpochDay(Math.floorD
 /** One source per day; see [Order]. */
 fun pickSource(values: List<DayValue>, by: Comparator<String> = compareBy(::rank)): Map<LocalDate, DayValue> =
     values.groupBy { it.day }.mapValues { (_, sameDay) -> sameDay.fromBest(by) { it.source }.first() }
+
+/** In one part for each day by the clock, as if it was spread evenly. */
+private fun Sample.perDay(): List<Sample> {
+    if (end <= midnight) return listOf(this)
+    fun part(from: Long, to: Long) = copy(start = from, end = to, value = value * (to - from) / (end - start))
+    return listOf(part(start, midnight)) + part(midnight, end).perDay()
+}
+
+/** What each record of steps of one source adds to each day. Every part is whole, and together they are as many as there were. */
+internal class WholeSteps {
+    private val new = Uncounted()
+    private var sum = 0.0
+
+    /** Records have to come in the order in which they begin, the longest first. */
+    fun of(record: Sample): List<Sample> {
+        val added = new.of(record) ?: return emptyList()
+        // Rounded as a sum for as long as records overlap, or each of them could add half a step.
+        if (added.start == record.start) sum = 0.0
+        return added.perDay().map { part ->
+            val before = sum.roundToLong()
+            sum += part.value
+            part.copy(value = (sum.roundToLong() - before).toDouble())
+        }
+    }
+}
+
+/** The steps of each day and source. */
+class StepSums {
+    private val new = mutableMapOf<String, WholeSteps>()
+    private val sums = linkedMapOf<Pair<LocalDate, String>, Double>()
+
+    /** Records have to come in the order in which they begin, the longest first. */
+    fun add(source: String, record: Sample) {
+        for (it in new.getOrPut(source, ::WholeSteps).of(record)) sums.merge(dayOf(it.start, it.offset) to source, it.value, Double::plus)
+    }
+
+    val days: List<DayValue> get() = sums.map { (key, sum) -> DayValue(key.first, key.second, sum) }
+}
 
 /** The time of all sessions that begin on a day, per source. */
 fun timePerDay(sessions: List<Pair<String, Session>>): List<DayValue> = sessions.groupBy { it.first }.flatMap { (_, own) -> timeOfAll(own).values }

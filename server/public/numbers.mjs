@@ -381,8 +381,8 @@ export const speedTitle = (sport) => PACE[sport] ? "pace" : "speed"
 export function speedText(sport, value) {
   const [per] = PACE[sport] ?? []
   if (!per) return `${number(value * 3.6, 1)} km/h`
-  // Slower than an hour per kilometer.
-  if (value < 1 / 3.6) return "standing"
+  // Slower than an hour per kilometer no pace is easy to read.
+  if (value < 1 / 3.6) return value * 3.6 < 0.05 ? "standing" : `${number(value * 3.6, 1)} km/h`
   const seconds = Math.round(per / value)
   return `${Math.trunc(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} /${per === 1000 ? "km" : `${per} m`}`
 }
@@ -390,24 +390,61 @@ export function speedText(sport, value) {
 export const distanceText = (sport, meters) => PACE[sport]?.[1] || meters < 1000 ? `${number(meters)} m` : `${number(meters / 1000, 2)} km`
 
 /**
- * Adds up stretches of one source. Some apps write a total and its parts: what lies inside a
- * stretch that is already counted does not count again. rows: { start, end, value }.
+ * What each stretch of one source adds. Some apps write a total and its parts: what lies inside a stretch
+ * that is already counted does not count again, and of one that lasts longer only the rest does.
  */
-export function addUp(rows) {
-  let until = -Infinity, sum = null
-  for (const row of rows.toSorted((a, b) => a.start - b.start || b.end - a.end)) if (row.start >= until) { until = row.end; sum += row.value }
-  return sum
+export function counted(rows) {
+  let until = -Infinity
+  return rows.toSorted((a, b) => a.start - b.start || b.end - a.end).flatMap((row) => {
+    const from = Math.max(row.start, until)
+    if (row.start < until && row.end <= until) return []
+    until = row.end
+    return [from === row.start ? row : { ...row, start: from, value: row.value * (row.end - from) / (row.end - row.start) }]
+  })
 }
+
+const sum = (stretches) => stretches.reduce((all, row) => all + row.value, null)
+
+/** Adds up stretches of one source. Null without any. */
+export const addUp = (rows) => sum(counted(rows))
+
+/** In one part for each day by the clock, as if it was spread evenly. */
+function perDay(row) {
+  const midnight = (dayOf(row.start, row.offset) + 1) * DAY - row.offset * 1000
+  if (row.end <= midnight) return [row]
+  const part = (start, end) => ({ ...row, start, end, value: row.value * (end - start) / (row.end - row.start) })
+  return [part(row.start, midnight), ...perDay(part(midnight, row.end))]
+}
+
+/** What the records of steps of one source add to each day. Every part is whole, and together they are as many as there were. */
+function wholeSteps(rows) {
+  const whole = new Set(rows)
+  let sum = 0
+  return counted(rows).flatMap((row) => {
+    // Rounded as a sum for as long as records overlap, or each of them could add half a step.
+    if (whole.has(row)) sum = 0
+    return perDay(row).map((part) => {
+      const before = Math.round(sum)
+      sum += part.value
+      return { ...part, value: Math.round(sum) - before }
+    })
+  })
+}
+
+/** The steps of each day and source: [day, value, source]. rows: { source, start, end, offset, value }. */
+export const stepsPerDay = (rows) => [...Map.groupBy(rows, (row) => row.source)].flatMap(([source, own]) =>
+  [...Map.groupBy(wholeSteps(own), (row) => dayOf(row.start, row.offset))].map(([day, parts]) => [day, parts.reduce((sum, row) => sum + row.value, 0), source]))
 
 /**
  * An activity as its first recording measured it. What that did not measure comes from the first
  * of the others that did. Only what was measured: nothing here stands for a missing value.
  * recordings: { source, start, end, samples: type to rows }. divided: the average speed is distance
- * divided by time, and by how much if not by the time of the activity, otherwise 0.
+ * divided by time, and by how much if not by the time of the activity, otherwise 0. distanceTime: for so
+ * long the distance was measured, if that is less than two thirds of the time.
  */
 export function combined(recordings, sport) {
   const [lead] = recordings, facts = [], curves = {}, borrowed = []
-  let note = null
+  let note = null, distanceTime = null
   for (const [detail, types] of Object.entries(DETAILS)) {
     const from = recordings.find((r) => types.some((type) => r.samples[type]?.length))
     if (!from) continue
@@ -417,9 +454,11 @@ export function combined(recordings, sport) {
     const put = (name, value, text) => { if (value !== null) facts.push([name, text(value)]) }
     const length = from.end - from.start
     if (detail === "distance") {
-      const distance = addUp(rows("distance")), divided = distance !== null && length > 0
+      const stretches = counted(rows("distance")), distance = sum(stretches), divided = distance !== null && length > 0
+      const measured = stretches.reduce((all, row) => all + row.end - row.start, 0)
+      if (measured > 0 && measured * 3 < length * 2) distanceTime = measured
       put("Distance", distance, (v) => distanceText(sport, v))
-      put(`Average ${speedTitle(sport)}`, divided ? distance / (length / 1000) : mean("speed"), (v) => speedText(sport, v))
+      put(`Average ${speedTitle(sport)}`, divided ? distance / ((distanceTime ?? length) / 1000) : mean("speed"), (v) => speedText(sport, v))
       // The time that speed is over, if another recording measured the distance and took longer or shorter.
       if (divided) note = length === lead.end - lead.start ? 0 : length
     }
@@ -439,5 +478,5 @@ export function combined(recordings, sport) {
       if (readings.length > 1) curves[type] = readings
     }
   }
-  return { sport, facts, curves, borrowed, divided: note }
+  return { sport, facts, curves, borrowed, divided: note, distanceTime }
 }

@@ -113,7 +113,11 @@ private fun Detail(
         for (it in pair) Fact(it.value, it.name, Modifier.weight(1f))
         if (pair.size == 1) Spacer(Modifier.weight(1f))
     }
-    if (measured?.speedFromDistance == true) Soft("Average ${measured.sport.speedTitle}: distance divided by ${measured.speedTime?.let { "the ${time(it)} of its recording" } ?: "time"}, breaks included.", Modifier.padding(bottom = 10.dp), 13)
+    if (measured?.speedFromDistance == true) Soft(
+        "Average ${measured.sport.speedTitle}: " + (measured.distanceTime?.let { "only over the ${time(it)} for which the distance was measured." }
+            ?: "distance divided by ${measured.speedTime?.let { "the ${time(it)} of its recording" } ?: "time"}, breaks included."),
+        Modifier.padding(bottom = 10.dp), 13,
+    )
     if (readings.isEmpty()) Soft("No heart rate for this activity.") else Pulse(activity, zones, touch)
     if (measured != null) {
         val speed = measured.readings(Metric.SPEED)

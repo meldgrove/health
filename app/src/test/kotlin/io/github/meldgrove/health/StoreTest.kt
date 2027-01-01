@@ -96,6 +96,15 @@ class StoreTest {
         assertEquals(210 * MINUTE, store.until("a", 0))
         assertNull(store.until("a", 24 * HOUR))
         assertEquals(listOf("a" to 100.0), store.steps(0).map { (source, it) -> source to it.value })
+        store.put(listOf(steps("over midnight", 23 * HOUR, 25 * HOUR, 60.0)))
+        assertEquals("what began yesterday counts up to its end", 25 * HOUR, store.until("a", 24 * HOUR))
+    }
+
+    @Test
+    fun `overlapping steps count once, and each day gets its own`() {
+        store.put(listOf(steps("a", 22 * HOUR, 26 * HOUR, 400.0), steps("b", 23 * HOUR, 24 * HOUR, 100.0), beats("c", 600..610, "a")))
+        assertEquals(listOf(200.0, 200.0), store.days(Metric.STEPS, 0).map { it.value })
+        assertEquals(mapOf((LocalDate.of(1970, 1, 1) to "a") to 600), store.begins(0))
     }
 
     private fun session(type: SessionType, id: String, start: Long, end: Long) = Record(GADGETBRIDGE, id, sessions = listOf(Session(type, start, end, 0)))

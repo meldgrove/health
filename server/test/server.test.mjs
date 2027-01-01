@@ -37,7 +37,7 @@ test("opens what the phone sealed, and nothing else", () => {
 })
 
 test("counts like the app", () => {
-  const { nights, usual, trends, zones, sources, orders, heartRateSources, workouts, meant, againstUsual, nightly, timePerDay, pressure, sports, details, shapes } = vectors("numbers.json")
+  const { nights, usual, trends, zones, sources, orders, heartRateSources, workouts, meant, againstUsual, nightly, timePerDay, pressure, sports, details, shapes, stepsPerDay } = vectors("numbers.json")
   assert.deepEqual([...sources.given].sort(Numbers.inOrder()), sources.sorted)
   for (const { list, given, sorted } of orders) assert.deepEqual([...given].sort(Numbers.inOrder(list)), sorted)
   for (const { recorder, times, others, expected } of heartRateSources) {
@@ -67,6 +67,7 @@ test("counts like the app", () => {
   assert.deepEqual(sorted(Numbers.againstUsual(againstUsual.values)), againstUsual.expected)
   assert.deepEqual(sorted(Numbers.nightly(nightly.asleep, nightly.night, nightly.whole)), nightly.expected)
   assert.deepEqual(sorted(Numbers.timePerDay(timePerDay.sessions)), timePerDay.expected)
+  assert.deepEqual(sorted(Numbers.stepsPerDay(stepsPerDay.rows)), stepsPerDay.expected)
   assert.deepEqual(Numbers.pickPressure(pressure.readings).map((r) => r.time), pressure.expected)
   for (const { profile, values, expected } of shapes) {
     const days = { waist: [], narrow_waist: [], hips: [], neck: [], ...values }
@@ -77,8 +78,8 @@ test("counts like the app", () => {
   }
   for (const { recordings, sport, expected } of details) {
     const given = recordings.map((r) => ({ ...r, samples: Object.fromEntries(Object.entries(r.samples).map(([type, rows]) => [type, rows.map(([start, end, value]) => ({ start, end, value }))])) }))
-    const { facts, curves, borrowed, divided } = Numbers.combined(given, sport ?? given[0].samples.sport?.[0].value ?? 0)
-    assert.deepEqual({ facts, divided, borrowed: Object.fromEntries([...Map.groupBy(borrowed, (b) => b[0])].map(([source, own]) => [source, own.map((b) => b[1])])), ...Object.fromEntries(["speed", "power"].map((type) => [type, (curves[type] ?? []).map((r) => r[1])])) }, expected)
+    const { facts, curves, borrowed, divided, distanceTime } = Numbers.combined(given, sport ?? given[0].samples.sport?.[0].value ?? 0)
+    assert.deepEqual({ facts, divided, distanceTime, borrowed: Object.fromEntries([...Map.groupBy(borrowed, (b) => b[0])].map(([source, own]) => [source, own.map((b) => b[1])])), ...Object.fromEntries(["speed", "power"].map((type) => [type, (curves[type] ?? []).map((r) => r[1])])) }, expected)
   }
   for (const { readings, end, highest, expected, missing, average, runs } of zones) {
     assert.deepEqual(Numbers.zoneTimes(readings, end, highest), expected)

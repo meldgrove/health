@@ -425,11 +425,11 @@ class HealthApp : Application() {
     private fun steps(days: Map<LocalDate, DayValue>, today: LocalDate, zone: ZoneId): StepTimes? {
         val source = days[today]?.source ?: return null
         val midnight = today.atStartOfDay(zone).toInstant().toEpochMilli()
-        val samples = store.steps(today.minusDays(Usual.DAYS).atStartOfDay(zone).toInstant().toEpochMilli())
-            .groupBy { (_, it) -> dayOf(it.start, it.offset) }
-            .mapValues { (day, all) -> all.filter { it.first == days[day]?.source }.map { it.second } }
+        // One day more: what began on it can reach into the first one that counts.
+        val since = today.minusDays(Usual.DAYS + 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val from = store.begins(since).filterKeys { (day, by) -> days[day]?.source == by }.mapKeys { it.key.first }
         val until = minOf(store.until(source, midnight) ?: midnight, System.currentTimeMillis())
-        return StepTimes(samples, today, minuteOfDay(until, zone))
+        return StepTimes.of(store.steps(since), days, today, minuteOfDay(until, zone), from)
     }
 
     private companion object {

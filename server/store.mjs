@@ -3,7 +3,7 @@ import { randomInt } from "node:crypto"
 import { renameSync, rmSync, statSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import {
-  againstUsual, appOf, bestSource, combined, decodeStages, DETAILS, heartRateSource, HOUR, inOrder, meant, nightly, nights, ownHeartRateSource, pickPressure, pickSource, timePerDay, TYPED, workouts
+  againstUsual, appOf, bestSource, combined, decodeStages, DETAILS, heartRateSource, HOUR, inOrder, meant, nightly, nights, ownHeartRateSource, pickPressure, pickSource, stepsPerDay, timePerDay, TYPED, workouts
 } from "./public/numbers.mjs"
 
 // Every type the phone sends: vectors/types.json. A package with any other is refused as a whole.
@@ -191,7 +191,8 @@ export class Store {
   days(type) { return pickSource(this.#perDay(type), this.order(type)) }
 
   #perDay(type) {
-    const value = type === "steps" ? "sum(value)" : AT_NIGHT.includes(type) ? "avg(value)" : "value"
+    if (type === "steps") return stepsPerDay(this.db.prepare("SELECT source, start, end, offset_s AS offset, value FROM sample WHERE type = 'steps' ORDER BY start").all())
+    const value = AT_NIGHT.includes(type) ? "avg(value)" : "value"
     // HRV is measured at night: what comes after 18:00 belongs to the next day.
     const shift = AT_NIGHT.includes(type) ? 6 * HOUR / 1000 : 0
     return this.db.prepare(`SELECT (start / 1000 + offset_s + ${shift}) / 86400 AS on_day, source, ${value} AS value, max(start) FROM sample WHERE type = ? GROUP BY on_day, source`).all(type)

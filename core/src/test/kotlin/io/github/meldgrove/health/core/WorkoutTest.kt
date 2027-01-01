@@ -15,6 +15,7 @@ class WorkoutTest {
         val parts = (0L until 30).map { sample(Metric.DISTANCE, it, it + 1, 200.0) }
         assertEquals(6000.0, total(parts)!!, 0.0)
         assertEquals(6000.0, total(parts.drop(1) + sample(Metric.DISTANCE, 0, 30, 6000.0))!!, 0.0)
+        assertEquals("only the rest of one that lasts longer", 300.0, total(listOf(sample(Metric.DISTANCE, 0, 10, 200.0), sample(Metric.DISTANCE, 5, 15, 200.0)))!!, 0.0)
         assertNull(total(emptyList()))
     }
 
@@ -31,6 +32,13 @@ class WorkoutTest {
         val run = workout(sport(Sport.RUNNING), sample(Metric.SPEED, 1, 1, 3.0), sample(Metric.SPEED, 2, 2, 3.5))
         assertEquals(listOf(Workout.Fact(Detail.DISTANCE, "Average pace", "5:08 /km")), run.facts)
         assertEquals(false, run.speedFromDistance)
+    }
+
+    @Test
+    fun `a distance of only a part of the time gives the pace of that part`() {
+        fun run(until: Long) = workout(sport(Sport.RUNNING), sample(Metric.DISTANCE, 0, until, 2000.0))
+        assertEquals(listOf("5:00 /km", "15:00 /km"), listOf(10L, 20L).map { run(it).facts.last().value })
+        assertEquals(listOf(10 * MINUTE, null), listOf(10L, 20L).map { run(it).distanceTime })
     }
 
     @Test
@@ -53,7 +61,7 @@ class WorkoutTest {
     fun `speed is written as the sport counts`() {
         assertEquals("36.0 km/h", Sport.CYCLING.speed(10.0))
         assertEquals("1:40 /100 m", Sport.SWIMMING.speed(1.0))
-        assertEquals("standing", Sport.RUNNING.speed(0.0))
+        assertEquals(listOf("standing", "0.6 km/h"), listOf(0.0, 200 / 1200.0).map(Sport.RUNNING::speed))
         assertEquals(listOf("850 m", "12.35 km"), listOf(850.0, 12_345.0).map(Sport.RUNNING::distance))
     }
 

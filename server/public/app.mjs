@@ -123,6 +123,8 @@ function tile(name) {
       now === undefined ? el("p", { class: "none" }, "No value today") : value(measure.text(now), { after: measure.running ? " so far" : "" })),
     el("div", { class: "soft" }, now === undefined
       ? values.has(last) ? [day(last), el("br"), measure.text(values.get(last))] : "none so far"
+      // A day that is not over can't be compared with whole ones.
+      : u && measure.running ? `Usually ${range(measure, u)} a day`
       : u ? [meter(measure, now, u), range(measure, u)]
       : measure.pair ? `at ${clock(newest.time, newest.offset)}` : measure.sessions ? "" : "Usual range after a week"))
 }
@@ -376,7 +378,7 @@ function detail(workout, show) {
     all.length > 1 && el("div", { class: "switch", role: "group", "aria-label": "Recording" }, all.map((r) =>
       el("button", { "aria-pressed": String(r === a), onclick: () => show(r) }, nameAmong(r.source, sources, shortName)))),
     el("div", { class: "facts" }, fact(time(a.end - a.start), "Time"), fact(heart.length ? pulse(a) : "none", "Average heart rate"), a.facts.map(([name, text]) => fact(text, name))),
-    a.divided !== null && el("p", { class: "soft note" }, `Average ${speed}: distance divided by ${a.divided ? `the ${time(a.divided)} of its recording` : "time"}, breaks included.`),
+    a.divided !== null && el("p", { class: "soft note" }, `Average ${speed}: ${a.distanceTime ? `only over the ${time(a.distanceTime)} for which the distance was measured` : `distance divided by ${a.divided ? `the ${time(a.divided)} of its recording` : "time"}, breaks included`}.`),
     heart.length ? [
       curve({ title: "Heart rate", a, readings: heart, stroke: "var(--heart)", text: (v) => `${number(v)} bpm`, lines: Array.from({ length: 10 }, (_, i) => 40 + i * step).filter((v) => v <= 220), height: 150 }),
       zoneBar(a), el("div", { class: "keys soft" }, a.zones.map((z, i) => z > 0 && el("span", {}, dot(`--zone${i + 1}`, true), `Zone ${i + 1}: ${time(z)}`)), notMeasured(a) > 0 && el("span", {}, `Not measured: ${time(notMeasured(a))}`))
