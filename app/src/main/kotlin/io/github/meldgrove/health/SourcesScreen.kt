@@ -56,6 +56,7 @@ class Offer(val mailbox: Mailbox)
 @Composable
 fun SourcesScreen(
     app: HealthApp, sourceName: (String) -> String, onAllowHealthConnect: () -> Unit, onAllowOpenScale: () -> Unit, onAllowNetwork: () -> Unit, onAllowBackground: () -> Unit,
+    onOpenSettings: () -> Unit,
     offered: Offer?, pasteProblem: String?, onPaste: () -> Unit, onAnswer: (Boolean) -> Unit, onBack: () -> Unit,
 ) = Screen(offered) {
     val change by app.changes.collectAsState()
@@ -156,6 +157,9 @@ fun SourcesScreen(
             if (!app.healthConnect.allowed(HealthConnect.BACKGROUND)) {
                 Soft("The app reads Health Connect only while it is open. Allow the background to send new data every hour.", Modifier.padding(top = 8.dp))
                 Button("Allow in the background", Modifier.padding(top = 12.dp), onClick = onAllowBackground)
+            } else if (!app.sync.unrestricted) {
+                Soft("To save battery, Android may not let the app send while it is closed. Under \"App battery usage\", tap \"Allow background usage\" and choose \"Unrestricted\".", Modifier.padding(top = 8.dp))
+                Button("Open app settings", Modifier.padding(top = 12.dp), onClick = onOpenSettings)
             }
             QuietButton("Turn off", Modifier.padding(top = 12.dp), app::turnSyncOff)
         }

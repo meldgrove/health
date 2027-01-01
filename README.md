@@ -135,8 +135,10 @@ always on, with Linux and Node.js 22.13 or newer.
    button "Open with". Or copy the link on the phone and use Settings >
    Sources and encrypted copy > Paste link. **Whoever has the code can read your
    health data.**
-4. On the phone, tap "Allow in the background", so that new data is sent while the
-   app is closed.
+4. On the phone, under Settings > Sources and encrypted copy, tap "Allow in the
+   background", so that new data is sent while the app is closed. Then open
+   Android's settings for the app and choose App battery usage > Allow background
+   usage > Unrestricted. Otherwise Android may hold the sending back for many hours.
 
 The dashboard is at `http://127.0.0.1:47240`, on the server only. To open it from
 your other devices, put something in front that checks who is asking, such as
