@@ -37,7 +37,9 @@ data class Finding(val question: Question, val compared: List<Compared>) {
         private const val CHANCE = .05
 
         /** [chance]: an estimate of how often it alone makes such a difference. Null with too few nights. */
-        private class Test(val outcome: Outcome, val nights: List<Pair<Boolean, Double>>, val more: Connection.Side, val less: Connection.Side, val chance: Double?)
+        private class Test(val outcome: Outcome, val nights: List<Pair<Boolean, Double>>, val more: Connection.Side, val less: Connection.Side, val chance: Double?) {
+            val counted by lazy { counted(nights) }
+        }
 
         /** Every question that was answered in the last [DAYS] days up to [today]. Unusual nights count on no side. */
         fun of(values: Map<Measure, Map<LocalDate, DayValue>>, answers: Answers, today: LocalDate): List<Finding> {
@@ -54,8 +56,12 @@ data class Finding(val question: Question, val compared: List<Compared>) {
             }
             // Holm: of many differences some look large by chance, so the more there are, the larger one has to be.
             // Counting takes long, so it is left out where the estimate already says no.
-            val tested = tests.flatMap { it.second }.filter { it.chance != null }.sortedBy { it.chance }
-            val clear = tested.withIndex().takeWhile { (i, it) -> (CHANCE / (tested.size - i)).let { limit -> it.chance!! <= limit && counted(it.nights) <= limit } }.map { it.value }.toSet()
+            val tested = tests.flatMap { it.second }.filter { it.chance != null }
+            val clear = mutableSetOf<Test>()
+            while (true) {
+                val limit = CHANCE / (tested.size - clear.size)
+                clear += tested.firstOrNull { it !in clear && it.chance!! <= limit && it.counted <= limit } ?: break
+            }
             return tests.map { (question, all) ->
                 Finding(question, all.map { Compared(it.outcome, it.more, it.less, if (it.chance == null) null else it in clear) })
             }

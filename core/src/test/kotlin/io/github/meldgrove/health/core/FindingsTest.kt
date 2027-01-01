@@ -38,6 +38,21 @@ class FindingsTest {
     }
 
     @Test
+    fun `a difference that turns out too small does not hide another`() {
+        /** So many of both sides are rated 8, the others 7, evenly over the time. */
+        fun rated(question: Question, rating: Rating, from: Int, more: Int, less: Int): Map<Metric, Map<LocalDate, Double>> {
+            val days = mornings.subList(from, from + 90)
+            val (with, without) = days.withIndex().partition { it.index % 9 == 4 }.let { (a, b) -> a.map { it.value } to b.map { it.value } }
+            fun eight(side: List<LocalDate>, count: Int) = side.withIndex().associate { (i, day) -> day to if ((i + 1) * count / side.size > i * count / side.size) 8.0 else 7.0 }
+            return mapOf(question.metric to days.associate { it.minusDays(1) to if (it in with) 1.0 else 0.0 }, rating.metric to eight(with, more) + eight(without, less))
+        }
+        // Estimated, sauna comes first with .016, but counted it is .031: too much while two are open. The nap has .021.
+        val found = Finding.of(emptyMap(), rated(Question.SAUNA, Rating.FEELING, 0, 7, 25) + rated(Question.NAP, Rating.READINESS, 90, 8, 32), today)
+        assertEquals(true, found.of(Question.NAP, Outcome.READINESS).clear)
+        assertEquals("and then only one is open", true, found.of(Question.SAUNA, Outcome.FEELING).clear)
+    }
+
+    @Test
     fun `chance alone is a finding for at most one in twenty`() {
         val wrong = (1..200).count { seed ->
             val random = Random(seed)

@@ -136,7 +136,7 @@ class HealthApp : Application() {
     var snapshot by mutableStateOf<Snapshot?>(null)
         private set
 
-    /** What the journal shows together with the nights. Comes a little after the [snapshot]. */
+    /** What the journal shows together with the nights. Empty until the [snapshot] has all days. */
     var findings by mutableStateOf<List<Finding>>(emptyList())
         private set
     var reading by mutableStateOf(false)
@@ -164,9 +164,10 @@ class HealthApp : Application() {
                 // Two years of heart rate take a moment, and Today does not need them.
                 if (snapshot == null) snapshot = withContext(Dispatchers.IO) { load(RECENT, answers) }
                 val all = withContext(Dispatchers.IO) { load(ALL, answers) }
+                val found = withContext(Dispatchers.Default) { Finding.of(all.days, answers, all.today) }
+                // Together, so that they never show next to other nights than their own.
                 snapshot = all
-                // No page waits for these.
-                findings = withContext(Dispatchers.Default) { Finding.of(all.days, answers, all.today) }
+                findings = found
             }
         }
     }
