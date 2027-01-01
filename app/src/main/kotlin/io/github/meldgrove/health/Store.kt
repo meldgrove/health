@@ -31,6 +31,7 @@ import io.github.meldgrove.health.core.SlotValue
 import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.Workout
 import io.github.meldgrove.health.core.appOf
+import io.github.meldgrove.health.core.covers
 import io.github.meldgrove.health.core.dayOf
 import io.github.meldgrove.health.core.decodeStages
 import io.github.meldgrove.health.core.encode
@@ -59,6 +60,13 @@ data class Measurement(val source: String, val time: Long, val offset: Int, val 
 data class Person(val id: Long, val name: String) {
     /** Who this is in openScale now. After a reset the numbers start again, so the name says more. */
     fun among(people: List<Person>): Person? = people.find { it == this } ?: people.find { it.name == name } ?: people.find { it.id == id }
+
+    /** "1 Ada", for the database and the copy. */
+    val text get() = "$id $name"
+
+    companion object {
+        fun of(text: String): Person? = text.substringBefore(' ').toLongOrNull()?.let { Person(it, text.substringAfter(' ')) }
+    }
 }
 
 /** A sheet that may have to be sent. [mark] changes when something on it changes again. */
@@ -138,6 +146,9 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
      * deleted in this app stays away.
      */
     fun put(records: List<Record>) = inTransaction { db ->
+        val restored = db.rows("SELECT 1 FROM record WHERE record_id > '$RESTORED ' AND record_id < '$RESTORED!' AND state = $GONE LIMIT 1") { true }.any()
+        // First the values from before go, of all of these, or they would still seem to cover something.
+        val taken = mutableMapOf<Long, Pair<Long, Record>>()
         for (record in records) {
             val source = db.idOf("SELECT id FROM source WHERE name = ?", "INSERT INTO source (name) VALUES (?)", record.source)
             // Under another device of the same app it is still the same record: also those from before this app knew devices.
@@ -149,12 +160,19 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             val (state, version) = db.rows("SELECT state, version FROM record WHERE id = ?", id) { getInt(0) to getLong(1) }.single()
             if (state == DELETED || version > record.version) continue
             if (db.deletedRestored(record, source)) {
+                taken.remove(id)
                 db.forget(listOf(id))
                 continue
             }
             db.execSQL("UPDATE record SET state = $LIVE, source = ?, version = ? WHERE id = ? AND (state != $LIVE OR source != ? OR version != ?)", arrayOf<Any>(source, record.version, id, source, record.version))
             db.clear(id)
-            for (it in record.samples) db.execSQL(
+            taken[id] = source to record
+        }
+        val arriving = if (restored) taken.values.groupBy({ it.first }, { it.second }).mapValues { (_, own) -> own.flatMap { it.stretches } } else emptyMap()
+        for ((id, its) in taken) {
+            val (source, record) = its
+            val rest = if (restored) db.replaceRestored(record, source, arriving.getValue(source)) else emptySet()
+            for (it in record.samples) if (it.metric.id to it.start !in rest) db.execSQL(
                 "INSERT OR REPLACE INTO sample VALUES (?, ?, ?, ?, ?, ?, ?)",
                 arrayOf<Any>(it.metric.id, it.start, source, it.end, it.offset, it.value, id),
             )
@@ -166,6 +184,32 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         }
     }
 
+    /**
+     * Values from the copy go as soon as what their source delivers covers their time, with what is [arriving] now. Until then both
+     * stay: a part must not take the place of the whole, and shared time counts once. Returns the type and start of those that
+     * stay, because only one value can begin at the same time.
+     */
+    private fun SQLiteDatabase.replaceRestored(record: Record, source: Long, arriving: List<Stretch>): Set<Pair<Int, Long>> {
+        val stay = mutableSetOf<Pair<Int, Long>>()
+        for ((table, type, time) in record.stretches) {
+            fun during(from: Long, to: Long, which: String) = rows(
+                "SELECT mine.start, mine.end, record FROM $table mine JOIN record ON record.id = record WHERE mine.type = ? AND mine.source = ? AND start < ? AND end > ? AND start > ? AND $which",
+                type, source, to, from, from - 48 * HOUR,
+            ) { Triple(getLong(0), getLong(1), getLong(2)) }
+            for ((start, end, restored) in during(time.first, time.second, "state = $GONE AND record_id LIKE '$RESTORED %'")) {
+                val here = during(start, end, "state = $LIVE").map { it.first to it.second } + arriving.filter { it.table == table && it.type == type }.map { it.time }
+                if (covers(here, start, end)) drop(restored) else if (table == "sample") stay += type to start
+            }
+        }
+        return stay
+    }
+
+    /** What this record has for stretches of time: in which table, of which type, from when to when. */
+    private val Record.stretches get() = samples.filter { it.metric in STRETCHES }.map { Stretch("sample", it.metric.id, it.start to it.end) } +
+        sessions.filter { it.type != SessionType.ACTIVITY }.map { Stretch("session", it.type.id, it.start to it.end) }
+
+    private data class Stretch(val table: String, val type: Int, val time: Pair<Long, Long>)
+
     /** Whether the person has deleted the same after it came back from the copy, under the name it had there. */
     private fun SQLiteDatabase.deletedRestored(record: Record, source: Long): Boolean =
         (record.samples.filter { it.metric in DELETABLE }.map { restoredName(Sheet.typeOf(it.metric), it.start, it.end) } +
@@ -175,14 +219,22 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     /**
      * Brings back sheets from the copy. What is already here stays as it is. The rest counts as if its source
      * had deleted it: kept, until the source delivers the same again; see [put]. Returns how many values are new.
+     * [person]: whose openScale's measurements in there are. Next to those of somebody else they are put aside; see [setPerson].
      */
-    fun restore(sheets: List<Sheet>): Int = inTransaction { db -> sheets.sumOf { db.restore(it) } }
+    fun restore(sheets: List<Sheet>, person: Person? = null): Int = inTransaction { db ->
+        val here = person()
+        val scale = if (person == null || here == null || here.name == person.name) OPEN_SCALE else aside(person)
+        sheets.sumOf { db.restore(it, if (it.source == OPEN_SCALE) scale else it.source) }.also {
+            if (person != null) db.execSQL("UPDATE source SET person = ? WHERE name = ? AND person IS NULL", arrayOf(person.text, scale))
+        }
+    }
 
-    private fun SQLiteDatabase.restore(sheet: Sheet): Int {
+    /** [to]: the source it goes to. */
+    private fun SQLiteDatabase.restore(sheet: Sheet, to: String): Int {
         val metric = Metric.entries.find { Sheet.typeOf(it) == sheet.type }
         val session = SessionType.entries.find { Sheet.typeOf(it) == sheet.type }
         val type = metric?.id ?: session?.id ?: throw FileProblem("This file is from a newer version of the app. Update the app first.")
-        val source = idOf("SELECT id FROM source WHERE name = ?", "INSERT INTO source (name) VALUES (?)", sheet.source)
+        val source = idOf("SELECT id FROM source WHERE name = ?", "INSERT INTO source (name) VALUES (?)", to)
         fun record(name: String): Long? = rows("SELECT id FROM record WHERE record_id = ? AND source = ?", name, source) { getLong(0) }.firstOrNull()
         fun add(name: String, state: Int): Long {
             execSQL("INSERT INTO record (record_id, source, state) VALUES (?, ?, ?)", arrayOf<Any>(name, source, state))
@@ -198,7 +250,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             val id = record(name) ?: add(name, GONE)
             return sheet.rows.sumOf { store(it as Sheet.Number, id) }
         }
-        // Parts of the same time, with other limits than here, would count twice.
+        // What covers the same time, with other limits, says the same. A part of it does not.
         val own = if (sheet.source == TYPED || metric != null && metric !in STRETCHES) emptyList() else rows(
             "SELECT start, end FROM ${if (metric == null) "session" else "sample"} AS mine JOIN record ON record.id = record " +
                 "WHERE type = ? AND start >= ? AND start < ? AND mine.source = ? AND record_id NOT LIKE '$RESTORED %'",
@@ -213,7 +265,9 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
                 metric == Metric.SPORT -> sportName(start)
                 else -> typedName(metric!!, dayOf(start, (row as Sheet.Number).offset))
             }
-            if (record(name) != null || own.any { it.first < end && it.second > start }) return@sumOf 0
+            if (record(name) != null || if (session == SessionType.ACTIVITY) own.any { it.first < end && it.second > start } else end > start && covers(own, start, end)) return@sumOf 0
+            // Only one of two can begin at the same time: the one that says more.
+            if (metric in STRETCHES) execSQL("DELETE FROM sample WHERE type = ? AND start = ? AND source = ? AND end < ?", arrayOf<Any>(type, start, source, end))
             val id = add(name, if (sheet.source == TYPED) LIVE else GONE)
             when (row) {
                 is Sheet.Number -> store(row, id)
@@ -350,9 +404,11 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     /** Whose measurements openScale's are. Null before the first reading. */
     fun person(): Person? = people("name = '$OPEN_SCALE'").firstOrNull()
 
-    private fun people(where: String): List<Person> = readableDatabase.rows("SELECT person FROM source WHERE person IS NOT NULL AND $where") {
-        Person(getString(0).substringBefore(' ').toLong(), getString(0).substringAfter(' '))
-    }
+    private fun people(where: String): List<Person> = readableDatabase.rows("SELECT person FROM source WHERE person IS NOT NULL AND $where") { Person.of(getString(0))!! }
+
+    /** The time zone that each measurement of openScale got when it was read first. */
+    fun scaleOffsets(): Map<Long, Int> =
+        readableDatabase.rows("SELECT start, offset_s FROM sample JOIN source ON source.id = source WHERE name LIKE '$OPEN_SCALE%' AND type IN (${BODY.ids()})") { getLong(0) to getInt(1) }.toMap()
 
     /**
      * From now on openScale's measurements are those of [person], one of the
@@ -370,10 +426,10 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             if (back != null) db.execSQL("UPDATE source SET name = ? WHERE name = ?", arrayOf(OPEN_SCALE, aside(back)))
         }
         db.execSQL("INSERT OR IGNORE INTO source (name) VALUES (?)", arrayOf(OPEN_SCALE))
-        db.execSQL("UPDATE source SET person = ? WHERE name = ?", arrayOf("${person.id} ${person.name}", OPEN_SCALE))
+        db.execSQL("UPDATE source SET person = ? WHERE name = ?", arrayOf(person.text, OPEN_SCALE))
     }
 
-    private fun aside(person: Person) = "$OPEN_SCALE$ASIDE${person.id} ${person.name}"
+    private fun aside(person: Person) = "$OPEN_SCALE$ASIDE${person.text}"
 
     fun progress(path: String): Progress? =
         readableDatabase.rows("SELECT token, read_at, history, error, again FROM progress WHERE path = ?", path) {
@@ -596,6 +652,9 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         }
     }
 
+    /** Whether something may still have to be sent. */
+    fun unsent(): Boolean = readableDatabase.rows("SELECT 1 FROM waiting LIMIT 1") { true }.any()
+
     private fun done(it: Waiting) = writableDatabase.execSQL("DELETE FROM waiting WHERE mark = ?", arrayOf<Any>(it.mark))
 
     private fun hashSent(it: Waiting): String? = readableDatabase.rows(
@@ -642,7 +701,9 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         rows(
             "SELECT DISTINCT other.record FROM $table mine JOIN $table other ON other.type = mine.type AND other.source = mine.source " +
                 "AND other.start < mine.end AND other.end > mine.start AND other.record != mine.record $limit " +
-                "JOIN record ON record.id = other.record WHERE mine.record = ? AND state = ?",
+                "JOIN record ON record.id = other.record WHERE mine.record = ? AND state = ? " +
+                // See [replaceRestored].
+                "AND (record_id NOT LIKE '$RESTORED %' OR ${if (table == "session") "mine.type = ${SessionType.ACTIVITY.id}" else "0"})",
             record, state,
         ) { getLong(0) }
     }

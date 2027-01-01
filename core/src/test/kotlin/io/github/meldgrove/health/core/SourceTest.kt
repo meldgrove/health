@@ -49,6 +49,7 @@ class SourceTest {
         assertEquals(listOf("a", "before", OPEN_SCALE, strap, TYPED), own.lists["weight"])
         assertEquals(listOf(TYPED, "a", OPEN_SCALE), listOf(OPEN_SCALE, "a", TYPED).sortedWith(own.of(Metric.WEIGHT)))
         assertEquals(order.lists, order.preferring(emptyMap()).lists)
+        assertEquals(setOf("weight") to emptySet<String>(), own.chosen to order.chosen)
     }
 
     @Test

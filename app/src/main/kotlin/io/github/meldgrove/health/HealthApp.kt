@@ -277,6 +277,9 @@ class HealthApp : Application() {
         if ("highest_heart_rate" !in settings) setHighestHeartRate(bpm)
     }
 
+    /** The same for what the person has put first, by type. */
+    fun restoreFirst(sources: Map<String, String>) = orders.edit { for ((type, source) in sources) if (type !in orders) putString(type, JSONArray(listOf(source)).toString()) }
+
     fun setHighestHeartRate(bpm: Int) {
         zones = Zones(bpm.coerceIn(120, 230))
         settings.edit { putInt("highest_heart_rate", zones.highest) }
@@ -318,13 +321,20 @@ class HealthApp : Application() {
                 }
                 reading = false
                 changes.value++
-                withContext(Dispatchers.IO) { sync.send(settings.getInt("highest_heart_rate", 0).takeIf { it > 0 }, profile.takeIf { it != Profile() || "profile" in settings }, order()) { changes.value++ } }
+                withContext(Dispatchers.IO) { copied { bpm, profile, order -> sync.send(bpm, profile, order) { changes.value++ } } }
             } finally {
                 reading = false
                 changes.value++
             }
         }.also { work = it }
     }
+
+    /** With what goes into the copy next to the values. */
+    private fun <T> copied(use: (Int?, Profile?, Order) -> T): T =
+        use(settings.getInt("highest_heart_rate", 0).takeIf { it > 0 }, profile.takeIf { it != Profile() || "profile" in settings }, order())
+
+    /** Whether something still has to be sent. */
+    fun unsent(): Boolean = copied(sync::unsent)
 
     fun turnSyncOn(mailbox: Mailbox) {
         scope.launch {
@@ -339,13 +349,8 @@ class HealthApp : Application() {
         changes.value++
     }
 
-    /** Deletes something the person no longer wants to see. */
-    fun delete(work: Store.() -> Unit) {
-        scope.launch {
-            withContext(Dispatchers.IO) { store.work() }
-            changes.value++
-        }
-    }
+    /** Deletes something the person no longer wants to see, also from the copy. */
+    fun delete(work: Store.() -> Unit) = keep(work)
 
     /** Deletes one recording of a workout. The others stay, and so does what the person said it was. */
     fun delete(workout: Activity, recording: Activity) = delete {

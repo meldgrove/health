@@ -34,5 +34,12 @@ private fun same(a: Session, b: Session) = shared(a, b).let { it > 0 && it * 2 >
  */
 fun meant(end: Long, ends: Collection<Long>): Long = ends.minWith(compareBy({ abs(it - end) }, { it }))
 
+/** Whether some [stretches] of time together hold all from [start] to [end]. */
+fun covers(stretches: List<Pair<Long, Long>>, start: Long, end: Long): Boolean {
+    var until = start
+    for ((from, to) in stretches.sortedBy { it.first }) if (from <= until) until = maxOf(until, to)
+    return until >= end
+}
+
 /** The active time of each day, by the day a workout begins. Time that two of them share counts once. */
 fun timeActive(workouts: List<Pair<String, Session>>): Map<LocalDate, DayValue> = timeOfAll(workouts)

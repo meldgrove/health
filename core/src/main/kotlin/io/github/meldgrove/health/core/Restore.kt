@@ -5,6 +5,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
@@ -20,8 +21,11 @@ open class FileProblem(message: String) : Exception(message)
  * What the person's server has, as the file its command `restore` writes: packages like those
  * the phone sends, each after its length. docs/sync.md, "The way back".
  * [phone]: under this number the server lets a phone replace everything, because it has read this file.
+ * [first]: the source that the person has put first, for each type where they did. [person]: whose openScale's measurements are.
  */
-class Restore private constructor(private val box: Box, private val parts: List<ByteArray>, val phone: Long, val highestHeartRate: Int?, val profile: Profile?) {
+class Restore private constructor(
+    private val box: Box, private val parts: List<ByteArray>, val phone: Long, val highestHeartRate: Int?, val profile: Profile?, val first: Map<String, String>, val person: String?,
+) {
     /** One part after the other, because all of them together can be large. */
     fun read(onSheets: (List<Sheet>) -> Unit) = parts.forEachIndexed { i, part ->
         val content = content(box, part)
@@ -38,7 +42,12 @@ class Restore private constructor(private val box: Box, private val parts: List<
             val parts = split(file)
             val first = content(box, parts.first())
             if (first.number("parts") != parts.size.toLong()) throw FileProblem(DAMAGED)
-            return Restore(box, parts, first.number("phone"), first["highestHeartRate"]?.jsonPrimitive?.intOrNull, (first["profile"] as? JsonObject)?.let(Profile::of))
+            val order = first["order"] as? JsonObject
+            val chosen = (first["chosen"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
+            return Restore(
+                box, parts, first.number("phone"), first["highestHeartRate"]?.jsonPrimitive?.intOrNull, (first["profile"] as? JsonObject)?.let(Profile::of),
+                chosen.mapNotNull { type -> (order?.get(type) as? JsonArray)?.firstOrNull()?.let { type to it.jsonPrimitive.content } }.toMap(), first["person"]?.jsonPrimitive?.contentOrNull,
+            )
         }
 
         private fun split(file: ByteArray): List<ByteArray> {

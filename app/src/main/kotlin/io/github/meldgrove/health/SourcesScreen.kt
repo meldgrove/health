@@ -139,6 +139,7 @@ fun SourcesScreen(
 
     Heading("Encrypted copy")
     val sync = remember(change) { app.sync.state }
+    val unsent by produceState(false, change) { value = withContext(Dispatchers.IO) { app.unsent() } }
     Card {
         if (sync == null) {
             Label("Off. The data exists only on this phone.", 16)
@@ -152,6 +153,7 @@ fun SourcesScreen(
                 when {
                     sync.sentAt == null -> "Not everything is sent yet."
                     sync.error != null -> "Everything up to ${moment(sync.sentAt)} was sent."
+                    unsent -> "Not everything is sent yet, last checked ${moment(sync.sentAt)}."
                     else -> "Everything sent, last checked ${moment(sync.sentAt)}."
                 },
                 Modifier.padding(top = 4.dp),
