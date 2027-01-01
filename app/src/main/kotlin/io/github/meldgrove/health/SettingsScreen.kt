@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,7 +41,7 @@ fun ScoreSettingsScreen(app: HealthApp, onBack: () -> Unit) = Screen {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Label("Sleep you need", 16, Modifier.weight(1f))
             RoundButton("−", "Less", app.sleepNeed > SleepParts.NEEDS.first) { app.needSleep(app.sleepNeed - 15 * MINUTE) }
-            Label("%d:%02d".format(Locale.ENGLISH, app.sleepNeed / HOUR, app.sleepNeed % HOUR / MINUTE), 18, Modifier.width(52.dp), FontWeight.SemiBold, align = TextAlign.Center)
+            Label("%d:%02d".format(Locale.ENGLISH, app.sleepNeed / HOUR, app.sleepNeed % HOUR / MINUTE), 18, Modifier.widthIn(min = 52.dp), FontWeight.SemiBold, align = TextAlign.Center)
             RoundButton("+", "More", app.sleepNeed < SleepParts.NEEDS.last) { app.needSleep(app.sleepNeed + 15 * MINUTE) }
         }
         Soft("Hours in a night when the ones before were long enough. Counts for the sleep score.", Modifier.padding(top = 4.dp))
@@ -51,7 +51,7 @@ fun ScoreSettingsScreen(app: HealthApp, onBack: () -> Unit) = Screen {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Label("Highest heart rate", 16, Modifier.weight(1f))
                 RoundButton("−", "Lower") { app.setHighestHeartRate(app.zones.highest - 1) }
-                Label("${app.zones.highest}", 18, Modifier.width(44.dp), FontWeight.SemiBold, align = TextAlign.Center)
+                Label("${app.zones.highest}", 18, Modifier.widthIn(min = 44.dp), FontWeight.SemiBold, align = TextAlign.Center)
                 RoundButton("+", "Higher") { app.setHighestHeartRate(app.zones.highest + 1) }
             }
         }
