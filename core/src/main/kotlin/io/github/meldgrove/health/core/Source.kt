@@ -8,8 +8,11 @@ const val GADGETBRIDGE = "nodomain.freeyourgadget.gadgetbridge"
 /** Files from a Zepp account; see [Zepp]. Not the app itself, which could write to Health Connect too. */
 const val ZEPP = "zepp-export"
 
+/** From the export of Apple Health, with the app or device behind it: `apple-health/Apple Watch`; see [Apple]. */
+const val APPLE = "apple-health"
+
 /** Whether it came from a file, which holds what was measured before. */
-fun isImport(source: String) = source == ZEPP
+fun isImport(source: String) = appOf(source).let { it == ZEPP || it == APPLE }
 
 /**
  * A source is an app, and the device behind it if the app names one: `app`,
@@ -56,6 +59,8 @@ fun rank(source: String): String = when {
     source.startsWith(OPEN_SCALE) -> "1$source"
     appOf(source) == GADGETBRIDGE -> "2$source"
     source == ZEPP -> "4"
+    // A watch is worn all day, a phone often lies on the table.
+    appOf(source) == APPLE -> if ("Watch" in source) "5$source" else "6$source"
     else -> "3$source"
 }
 
@@ -93,7 +98,7 @@ class Order(val lists: Map<String, List<String>> = emptyMap(), val chosen: Set<S
          * An export is left out, so it comes after all others, also those without newer values: it only fills in the days before.
          */
         fun automatic(days: Map<String, Map<String, Int>>) = Order(
-            days.mapValues { (_, count) -> (count.keys - ZEPP).sortedWith(compareBy({ !it.startsWith(OPEN_SCALE) }, { -count.getValue(it) }, ::rank)) },
+            days.mapValues { (_, count) -> count.keys.filterNot(::isImport).sortedWith(compareBy({ !it.startsWith(OPEN_SCALE) }, { -count.getValue(it) }, ::rank)) },
         )
     }
 }

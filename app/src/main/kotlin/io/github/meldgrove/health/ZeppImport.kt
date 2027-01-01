@@ -67,10 +67,7 @@ class ZeppImport(app: HealthApp) : FileImport(app) {
         problem = null
     }
 
-    fun remove() {
-        result = null
-        app.keep { remove(ZEPP) }
-    }
+    fun remove() = removing(ZEPP)
 
     private fun store(file: Zepp, password: String) {
         val counts = sortedMapOf<Metric?, Int>(nullsFirst())

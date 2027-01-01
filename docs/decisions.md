@@ -75,9 +75,9 @@
 - **The copy keeps what a source deletes.** The app can't tell cleaning up from
   correcting a mistake, and lost history can't be brought back. So wrong values are
   deleted in this app: a night, an activity or a measurement on the scale.
-- **An import from Zepp is a source of its own and counts last.** It fills in the days before a
-  move to Gadgetbridge and hides nothing newer. It can be removed as a whole.
-  [How it is read](zepp.md).
+- **An import from Zepp or Apple Health is a source of its own and counts last.** It fills in the
+  days before a move and hides nothing newer. It can be removed as a whole.
+  [How Zepp is read](zepp.md), [how Apple Health is read](apple-health.md).
 - **The app reads when it is opened,** and in the background only for the encrypted
   copy. Nothing is lost in between: Health Connect lists the changes since the last
   time.

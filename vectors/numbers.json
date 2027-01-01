@@ -1,7 +1,9 @@
 {
  "sources": {
   "given": [
+   "apple-health/A Phone",
    "zepp-export",
+   "apple-health/Some Watch",
    "b.app",
    "io.github.meldgrove.health",
    "nodomain.freeyourgadget.gadgetbridge",
@@ -20,7 +22,9 @@
    "a.app",
    "a.app//manual",
    "b.app",
-   "zepp-export"
+   "zepp-export",
+   "apple-health/Some Watch",
+   "apple-health/A Phone"
   ]
  },
  "orders": [

@@ -143,6 +143,7 @@ class HealthApp : Application() {
     val openScale by lazy { OpenScale(this, store) }
     val sync by lazy { Sync(this, store) }
     val zepp by lazy { ZeppImport(this) }
+    val apple by lazy { AppleImport(this) }
     val restore by lazy { RestoreImport(this) }
     private val settings by lazy { getSharedPreferences("settings", Context.MODE_PRIVATE) }
     private val orders by lazy { getSharedPreferences("order", Context.MODE_PRIVATE) }

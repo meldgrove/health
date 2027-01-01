@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import io.github.meldgrove.health.core.appOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -23,12 +24,12 @@ private class There(val any: Boolean, val months: String, val types: List<Pair<S
 @Composable
 fun ImportScreen(
     app: HealthApp, import: FileImport, source: String, title: String, about: String, problem: String?,
-    onPick: () -> Unit, onRemove: () -> Unit, onBack: () -> Unit,
+    onPick: () -> Unit, onRemove: () -> Unit, onBack: () -> Unit, more: @Composable () -> Unit = {},
 ) = Screen {
     val change by app.changes.collectAsState()
     // Null until the database has answered.
     val there by produceState<There?>(null, change) {
-        value = withContext(Dispatchers.IO) { There(app.store.has(source), app.store.span { it == source }?.let(::months).orEmpty(), app.store.since(source)) }
+        value = withContext(Dispatchers.IO) { There(app.store.has(source), app.store.span { appOf(it) == source }?.let(::months).orEmpty(), app.store.since { appOf(it) == source }) }
     }
     var removing by rememberSaveable { mutableStateOf(false) }
     PageTitle(title, there?.months ?: " ", onBack)
@@ -41,16 +42,19 @@ fun ImportScreen(
         if (!there.any) Card {
             Label(about, 16)
             messages()
-            Button(if (import.running) "Importing …" else "Choose a file", Modifier.padding(top = 12.dp), !import.running, onPick)
+            Button(if (import.running) import.state else "Choose a file", Modifier.padding(top = 12.dp), !import.running, onPick)
         } else {
             if (there.types.isNotEmpty()) Card { there.types.forEachIndexed { i, (type, since) ->
                 if (i > 0) Hairline()
                 Line(type, Modifier.padding(vertical = 10.dp)) { Soft("since ${month(since)}") }
             } }
             messages()
-            Button(if (import.running) "Importing …" else "Import another file", enabled = !import.running, onClick = onPick)
-            if (!import.running) QuietButton("Remove the import") { removing = true }
+            if (import.running) Button(import.state, enabled = false) {} else {
+                QuietButton("Import another file", onClick = onPick)
+                QuietButton("Remove the import", warn = true) { removing = true }
+            }
         }
+        more()
         Note("Your other sources count first. The import fills in the days they don't have.")
     }
     if (removing) Question("Remove the import?", { removing = false }) {

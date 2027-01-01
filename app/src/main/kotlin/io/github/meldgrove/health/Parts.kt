@@ -271,11 +271,11 @@ fun Button(text: String, modifier: Modifier = Modifier, enabled: Boolean = true,
 ) { Label(text, 16, weight = FontWeight.Medium, color = if (enabled) palette.ground else palette.soft) }
 
 @Composable
-fun QuietButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
+fun QuietButton(text: String, modifier: Modifier = Modifier, warn: Boolean = false, onClick: () -> Unit) = Box(
     modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(palette.band)
         .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
     Alignment.Center,
-) { Label(text, 16, weight = FontWeight.Medium) }
+) { Label(text, 16, weight = FontWeight.Medium, color = if (warn) palette.warn else palette.ink) }
 
 @Composable
 fun TextButton(text: String, onClick: () -> Unit) = Box(

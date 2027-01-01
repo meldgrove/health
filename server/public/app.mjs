@@ -1,5 +1,5 @@
 import { chart, el, scale } from "./charts.mjs"
-import { DAY, HOUR, MINUTE, PERIODS, REST, TYPED, ZEPP, average, bestSource, dayOf, gaps, lowest, missingTime, number, offsetAt, runs, speedText, speedTitle, total, trend, usual } from "./numbers.mjs"
+import { APPLE, DAY, HOUR, MINUTE, PERIODS, REST, TYPED, ZEPP, average, bestSource, dayOf, gaps, lowest, missingTime, number, offsetAt, runs, speedText, speedTitle, total, trend, usual } from "./numbers.mjs"
 
 const time = (millis) => {
   const minutes = Math.round(millis / MINUTE)
@@ -44,7 +44,7 @@ const MEASURES = {
 }
 const STAGES = { A: ["Awake", "--awake"], R: ["REM", "--rem"], L: ["Light", "--light"], D: ["Deep", "--deep"], S: ["Asleep", "--sleep"] }
 const LANES = ["A", "R", "L", "D"]
-const SOURCES = { "nodomain.freeyourgadget.gadgetbridge": "Gadgetbridge", "com.health.openscale": "openScale", [ZEPP]: "Zepp export", [TYPED]: "your own entries" }
+const SOURCES = { "nodomain.freeyourgadget.gadgetbridge": "Gadgetbridge", "com.health.openscale": "openScale", [ZEPP]: "Zepp export", [APPLE]: "Apple Health", [TYPED]: "your own entries" }
 
 const color = (name) => `var(${name})`
 /** "sleep, HRV and steps" */

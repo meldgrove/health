@@ -10,6 +10,8 @@ const OPEN_SCALE = "com.health.openscale"
 const GADGETBRIDGE = "nodomain.freeyourgadget.gadgetbridge"
 /** Files from a Zepp account. */
 export const ZEPP = "zepp-export"
+/** From the export of Apple Health: "apple-health/Apple Watch". */
+export const APPLE = "apple-health"
 
 /** The types of activity the person can choose in the app, by the number a "sport" has. */
 export const CHOSEN_SPORTS = {
@@ -30,7 +32,9 @@ export const appOf = (source) => source.split("/")[0]
 const isChestStrap = (source) => source.split("/")[2] === "strap"
 const isManual = (source) => source.split("/")[2] === "manual"
 
-export const rank = (source) => source === TYPED ? "0" : source.startsWith(OPEN_SCALE) ? `1${source}` : appOf(source) === GADGETBRIDGE ? `2${source}` : source === ZEPP ? "4" : `3${source}`
+export const rank = (source) => source === TYPED ? "0" : source.startsWith(OPEN_SCALE) ? `1${source}` : appOf(source) === GADGETBRIDGE ? `2${source}` : source === ZEPP ? "4"
+  // A watch is worn all day, a phone often lies on the table.
+  : appOf(source) === APPLE ? `${source.includes("Watch") ? 5 : 6}${source}` : `3${source}`
 const byRank = (a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0)
 /** Which source counts first. list: the order the phone sent for this type. */
 export const inOrder = (list = []) => {
