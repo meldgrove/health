@@ -50,8 +50,9 @@ A **package** holds many sheets as JSON:
   activities and mindfulness the title and the stages (seconds since the start).
   A night has the offset at its end, and then that at its start if the time zone changed.
 - `order` says for each type which source counts first, so the dashboard shows the same.
-  `chosen` names the types for which the person has put a source first. Another phone than the first only adds
-  types without an order, and what was chosen on it: a new one does not know the sources of before.
+  `chosen` names the types for which the person has put a source first. What was
+  chosen last counts, on whichever phone. Otherwise the order of the first phone does, and another only adds types
+  without any: a new one does not know the sources of before.
 - `person` is whose measurements those of openScale are, by number and name there.
 - When only one of these, `highestHeartRate` or `profile` has changed, a package without sheets is sent.
 - `number` always grows. The server ignores a sheet with a lower number than the one

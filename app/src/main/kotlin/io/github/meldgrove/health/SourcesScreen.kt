@@ -139,7 +139,7 @@ fun SourcesScreen(
 
     Heading("Encrypted copy")
     val sync = remember(change) { app.sync.state }
-    val unsent by produceState(false, change) { value = withContext(Dispatchers.IO) { app.store.unsent() } }
+    val unsent by produceState(false, change) { value = withContext(Dispatchers.IO) { app.unsent() } }
     Card {
         if (sync == null) {
             Label("Off. The data exists only on this phone.", 16)

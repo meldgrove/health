@@ -106,11 +106,18 @@ export class Store {
       const [sheetTable, columns, ...mine] = own === null ? ["sheet", "type, source, day, number"] : ["other_sheet", "phone, type, source, day, number", own]
       const newer = this.db.prepare(`SELECT 1 FROM ${sheetTable} WHERE ${own === null ? "" : "phone = ? AND "}type = ? AND source = ? AND day = ? AND number >= ?`)
       const mark = this.db.prepare(`INSERT OR REPLACE INTO ${sheetTable} (${columns}) VALUES (${own === null ? "" : "?, "}?, ?, ?, ?)`)
-      for (const { type, source, day, rows } of sheets) {
-        const table = SAMPLES.includes(type) ? "sample" : SESSIONS.includes(type) ? "session" : null
+      const tableOf = (type) => SAMPLES.includes(type) ? "sample" : SESSIONS.includes(type) ? "session" : null
+      // First all that these sheets replace goes, or it would still seem to cover something.
+      const taken = sheets.filter(({ type, source, day, rows }) => {
+        const table = tableOf(type)
         if (!table || typeof source !== "string" || !isTime(day) || !Array.isArray(rows)) throw new Error("This package holds something unknown.")
-        if (newer.get(...mine, type, source, day, number)) continue
+        if (newer.get(...mine, type, source, day, number)) return false
         this.db.prepare(`DELETE FROM ${table} WHERE type = ? AND source = ? AND day = ? AND phone IS ?`).run(type, source, day, own)
+        mark.run(...mine, type, source, day, number)
+        return true
+      })
+      for (const { type, source, day, rows } of taken) {
+        const table = tableOf(type)
         // What overlaps may belong to the day before or after.
         const near = "type = ? AND source = ? AND day BETWEEN ? - 1 AND ? + 1 AND phone IS NOT ?"
         const others = this.db.prepare(`SELECT 1 FROM ${table} WHERE ${near} LIMIT 1`).get(type, source, day, day, own)
@@ -118,7 +125,8 @@ export class Store {
         const where = [type, source, day, day, own], stays = new Set()
         if (others && STRETCHES.includes(type)) {
           const before = this.db.prepare(`SELECT start, end FROM ${table} WHERE type = ? AND source = ? AND day BETWEEN ? - 1 AND ? + 1 AND phone IS ?`).all(...where)
-          const here = [...before.map((r) => [r.start, r.end]), ...rows].sort((a, b) => a[0] - b[0]), gone = this.db.prepare(`DELETE FROM ${table} WHERE ${near} AND start = ? AND end = ?`)
+          const arriving = taken.filter((s) => s.type === type && s.source === source && Math.abs(s.day - day) <= 1).flatMap((s) => s.rows)
+          const here = [...before.map((r) => [r.start, r.end]), ...arriving].sort((a, b) => a[0] - b[0]), gone = this.db.prepare(`DELETE FROM ${table} WHERE ${near} AND start = ? AND end = ?`)
           for (const { start, end } of this.db.prepare(`SELECT start, end FROM ${table} WHERE ${near}`).all(...where)) if (covers(here, start, end)) gone.run(...where, start, end); else stays.add(start)
         }
         for (const [start, end, offset, value, stages, startOffset = null] of rows) {
@@ -130,7 +138,6 @@ export class Store {
           if (table === "sample") sample.run(type, source, day, start, end, offset, value, own)
           else session.run(type, source, day, start, end, offset, value, stages, own, startOffset)
         }
-        mark.run(...mine, type, source, day, number)
       }
       const last = own === null ? "number" : `number ${own}`
       if (number > (this.meta(last) ?? 0)) {
@@ -144,21 +151,32 @@ export class Store {
           this.setMeta(`profile ${phone}`, JSON.stringify(profile))
         }
         if (person !== null && (own === null || this.meta("person") === null)) this.setMeta("person", person)
-        // Older versions of the app send none. Another phone than the first only adds types without an order and what the
-        // person chose on it: a new one does not know the sources of before.
-        const told = JSON.stringify([order, chosen])
-        if (order && told !== this.meta(`order ${phone}`)) {
-          this.setMeta(`order ${phone}`, told)
-          const before = JSON.parse(this.meta("order") ?? "{}"), types = Object.keys(order).filter((type) => order[type].length && (own === null || !before[type]?.length || chosen.includes(type)))
-          this.setMeta("order", JSON.stringify({ ...before, ...Object.fromEntries(types.map((type) => [type, order[type]])) }))
-          this.setMeta("chosen", JSON.stringify([...JSON.parse(this.meta("chosen") ?? "[]").filter((type) => !types.includes(type)), ...types.filter((type) => chosen.includes(type))]))
-        }
+        // Older versions of the app send none.
+        if (order) this.#setOrder(order, chosen, phone, own === null)
       }
       this.db.exec("COMMIT")
     } catch (e) {
       this.db.exec("ROLLBACK")
       throw e
     }
+  }
+
+  /**
+   * What the person chose last counts, on whichever phone. The first one also says the order of all other types. Another
+   * only adds those without any, because it does not know the sources of before.
+   */
+  #setOrder(order, chosen, phone, first) {
+    const before = JSON.parse(this.meta("order") ?? "{}"), kept = JSON.parse(this.meta("chosen") ?? "[]")
+    // What was chosen on this phone: when it told last, and now.
+    const told = JSON.parse(this.meta(`order ${phone}`) ?? "{}"), now = Object.fromEntries(chosen.map((type) => [type, order[type]?.[0]]))
+    const types = [...new Set([...Object.keys(order), ...Object.keys(told)])].filter((type) => {
+      if (type in now) return now[type] !== told[type] || now[type] === before[type]?.[0]
+      if (first && type in told) return true
+      return order[type]?.length && (first ? !kept.includes(type) : !before[type]?.length)
+    })
+    this.setMeta("order", JSON.stringify({ ...before, ...Object.fromEntries(types.map((type) => [type, order[type] ?? []])) }))
+    this.setMeta("chosen", JSON.stringify([...kept.filter((type) => !types.includes(type)), ...types.filter((type) => type in now)]))
+    this.setMeta(`order ${phone}`, JSON.stringify(now))
   }
 
   /**
@@ -192,7 +210,7 @@ export class Store {
       const table = types === SAMPLES ? "sample" : "session"
       // What the person typed on two phones about one day counts once: the last one, as on the page. The app keeps one per day.
       const last = table === "session" ? "" : `AND (source != '${TYPED}' OR type = 'sport' OR NOT EXISTS (SELECT 1 FROM sample AS later
-        WHERE later.type = sample.type AND later.source = sample.source AND later.day BETWEEN sample.day - 1 AND sample.day + 1 AND later.start > sample.start
+        WHERE later.type = sample.type AND later.source = sample.source AND later.day BETWEEN sample.day - 2 AND sample.day + 2 AND later.start > sample.start
         AND (later.start / 1000 + later.offset_s) / 86400 = (sample.start / 1000 + sample.offset_s) / 86400))`
       const rows = this.db.prepare(`SELECT ${columns} FROM ${table} WHERE type = ? AND source = ? AND day = ? ${last} ORDER BY start`)
       for (const { type, source, day } of this.db.prepare(`SELECT DISTINCT type, source, day FROM ${table} ORDER BY day`).all()) {

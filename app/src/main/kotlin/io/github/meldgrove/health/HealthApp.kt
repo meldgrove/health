@@ -321,13 +321,20 @@ class HealthApp : Application() {
                 }
                 reading = false
                 changes.value++
-                withContext(Dispatchers.IO) { sync.send(settings.getInt("highest_heart_rate", 0).takeIf { it > 0 }, profile.takeIf { it != Profile() || "profile" in settings }, order()) { changes.value++ } }
+                withContext(Dispatchers.IO) { copied { bpm, profile, order -> sync.send(bpm, profile, order) { changes.value++ } } }
             } finally {
                 reading = false
                 changes.value++
             }
         }.also { work = it }
     }
+
+    /** With what goes into the copy next to the values. */
+    private fun <T> copied(use: (Int?, Profile?, Order) -> T): T =
+        use(settings.getInt("highest_heart_rate", 0).takeIf { it > 0 }, profile.takeIf { it != Profile() || "profile" in settings }, order())
+
+    /** Whether something still has to be sent. */
+    fun unsent(): Boolean = copied(sync::unsent)
 
     fun turnSyncOn(mailbox: Mailbox) {
         scope.launch {

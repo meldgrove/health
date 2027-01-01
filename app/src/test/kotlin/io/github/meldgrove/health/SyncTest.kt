@@ -114,6 +114,7 @@ class SyncTest {
         assertEquals("nothing new", 2, send("b", "a"))
         store.setPerson(Person(1, "Ada B"), emptyList())
         sync.send(190, null, Order().preferring(mapOf("weight" to listOf("b")))) {}
+        assertEquals(listOf(false, true, true), listOf(190, 191, null).map { sync.unsent(it, null, Order().preferring(mapOf("weight" to listOf("b")))) })
         assertTrue("\"chosen\":[\"weight\"],\"person\":\"1 Ada B\"," in Box(key).open(packages.last())!!)
     }
 

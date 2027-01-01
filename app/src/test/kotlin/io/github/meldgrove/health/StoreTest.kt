@@ -803,7 +803,7 @@ class StoreTest {
             assertEquals("$part $first", 200.0, count(), 0.0)
             assertEquals(listOf(1 * HOUR to 7 * HOUR, 5 * HOUR to 8 * HOUR), phone.sessions(SessionType.SLEEP, 0).map { it.second.start to it.second.end }.sortedBy { it.first })
             // The rest arrives.
-            phone.put(listOf(steps("x", Triple(8.0, 9.0, 90.0), Triple(9.0, 10.0, 120.0)), night("y", 1, 8)))
+            phone.put(listOf(steps("x", Triple(8.0, 9.0, 90.0)), steps("z", Triple(9.0, 10.0, 120.0)), night("y", 1, 8)))
             assertEquals(210.0, phone.steps(0).sumOf { it.second.value }, 0.0)
             assertEquals(listOf(1 * HOUR to 8 * HOUR), phone.sessions(SessionType.SLEEP, 0).map { it.second.start to it.second.end })
             phone.close()

@@ -83,9 +83,9 @@ class Sync(private val context: Context, private val store: Store) {
             store.sendAll()
             saved.edit(commit = true) { putInt("format", Box.FORMAT) }
         }
-        // The same package without its number and sheets. A change of the order alone has to arrive too.
+        // A change of these alone has to arrive too.
         val person = store.person()?.text
-        val settings = packageText(0, null, highestHeartRate, profile, order, person, emptyList())
+        val settings = settings(highestHeartRate, profile, order, person)
         val error = try {
             var fetched = call(mailbox, box, "status", null)
             while (true) {
@@ -111,6 +111,13 @@ class Sync(private val context: Context, private val store: Store) {
         }
         if (this.mailbox == mailbox) saved.edit { putString("error", error) }
     }
+
+    /** A package without its number and sheets. */
+    private fun settings(highestHeartRate: Int?, profile: Profile?, order: Order, person: String?) = packageText(0, null, highestHeartRate, profile, order, person, emptyList())
+
+    /** Whether something still has to be sent. */
+    fun unsent(highestHeartRate: Int?, profile: Profile?, order: Order): Boolean =
+        store.unsent() || saved.getString("settings", null) != settings(highestHeartRate, profile, order, store.person()?.text)
 
     /**
      * Tells phones apart. After a history was restored, the number that came with it. Null if this

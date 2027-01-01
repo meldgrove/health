@@ -147,6 +147,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
      */
     fun put(records: List<Record>) = inTransaction { db ->
         val restored = db.rows("SELECT 1 FROM record WHERE record_id > '$RESTORED ' AND record_id < '$RESTORED!' AND state = $GONE LIMIT 1") { true }.any()
+        val arriving = if (restored) records.groupBy { it.source }.mapValues { (_, own) -> own.flatMap { it.stretches } } else emptyMap()
         for (record in records) {
             val source = db.idOf("SELECT id FROM source WHERE name = ?", "INSERT INTO source (name) VALUES (?)", record.source)
             // Under another device of the same app it is still the same record: also those from before this app knew devices.
@@ -163,7 +164,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             }
             db.execSQL("UPDATE record SET state = $LIVE, source = ?, version = ? WHERE id = ? AND (state != $LIVE OR source != ? OR version != ?)", arrayOf<Any>(source, record.version, id, source, record.version))
             db.clear(id)
-            val rest = if (restored) db.replaceRestored(record, source) else emptySet()
+            val rest = if (restored) db.replaceRestored(record, source, arriving.getValue(record.source)) else emptySet()
             for (it in record.samples) if (it.metric.id to it.start !in rest) db.execSQL(
                 "INSERT OR REPLACE INTO sample VALUES (?, ?, ?, ?, ?, ?, ?)",
                 arrayOf<Any>(it.metric.id, it.start, source, it.end, it.offset, it.value, id),
@@ -177,26 +178,30 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     }
 
     /**
-     * Values from the copy go as soon as what their source delivers covers their time, this [record] included. Until then both
+     * Values from the copy go as soon as what their source delivers covers their time, with what is [arriving] now. Until then both
      * stay: a part must not take the place of the whole, and shared time counts once. Returns the type and start of those that
      * stay, because only one value can begin at the same time.
      */
-    private fun SQLiteDatabase.replaceRestored(record: Record, source: Long): Set<Pair<Int, Long>> {
-        val stretches = record.samples.filter { it.metric in STRETCHES }.map { Triple("sample", it.metric.id, it.start to it.end) } +
-            record.sessions.filter { it.type != SessionType.ACTIVITY }.map { Triple("session", it.type.id, it.start to it.end) }
+    private fun SQLiteDatabase.replaceRestored(record: Record, source: Long, arriving: List<Stretch>): Set<Pair<Int, Long>> {
         val stay = mutableSetOf<Pair<Int, Long>>()
-        for ((table, type, time) in stretches) {
+        for ((table, type, time) in record.stretches) {
             fun during(from: Long, to: Long, which: String) = rows(
                 "SELECT mine.start, mine.end, record FROM $table mine JOIN record ON record.id = record WHERE mine.type = ? AND mine.source = ? AND start < ? AND end > ? AND start > ? AND $which",
                 type, source, to, from, from - 48 * HOUR,
             ) { Triple(getLong(0), getLong(1), getLong(2)) }
             for ((start, end, restored) in during(time.first, time.second, "state = $GONE AND record_id LIKE '$RESTORED %'")) {
-                val here = during(start, end, "state = $LIVE").map { it.first to it.second } + stretches.filter { it.first == table && it.second == type }.map { it.third }
+                val here = during(start, end, "state = $LIVE").map { it.first to it.second } + arriving.filter { it.table == table && it.type == type }.map { it.time }
                 if (covers(here, start, end)) drop(restored) else if (table == "sample") stay += type to start
             }
         }
         return stay
     }
+
+    /** What this record has for stretches of time: in which table, of which type, from when to when. */
+    private val Record.stretches get() = samples.filter { it.metric in STRETCHES }.map { Stretch("sample", it.metric.id, it.start to it.end) } +
+        sessions.filter { it.type != SessionType.ACTIVITY }.map { Stretch("session", it.type.id, it.start to it.end) }
+
+    private data class Stretch(val table: String, val type: Int, val time: Pair<Long, Long>)
 
     /** Whether the person has deleted the same after it came back from the copy, under the name it had there. */
     private fun SQLiteDatabase.deletedRestored(record: Record, source: Long): Boolean =
