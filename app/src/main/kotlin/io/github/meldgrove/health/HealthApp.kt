@@ -237,11 +237,13 @@ class HealthApp : Application() {
     fun choose(activity: Activity, sport: Sport?) = keep { choose(activity.recordings.map { it.session }, sport) }
 
     /** Changes something stored, then sends it. */
-    fun keep(entry: Store.() -> Unit): Job = scope.launch {
-        withContext(Dispatchers.IO) { store.entry() }
-        changes.value++
-        work?.join()
-        read()
+    fun keep(entry: Store.() -> Unit) {
+        scope.launch {
+            withContext(Dispatchers.IO) { store.entry() }
+            changes.value++
+            work?.join()
+            read()
+        }
     }
 
     fun setHighestHeartRate(bpm: Int) {

@@ -545,6 +545,9 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             android.database.sqlite.SQLiteCursor(driver, table, query)
         }, sql, null, "").use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.row()) } }
 
+    /** Everything that is stored meanwhile counts as a whole or not at all. */
+    fun together(work: () -> Unit) = inTransaction { work() }
+
     private fun <T> inTransaction(work: (SQLiteDatabase) -> T): T {
         val db = writableDatabase
         db.beginTransaction()

@@ -86,10 +86,10 @@ class Order(val lists: Map<String, List<String>> = emptyMap()) {
 
         /**
          * openScale first, because it is read directly, then the source with values on the most days.
-         * An export comes last: it only fills in the days before, and ends in the middle of one.
+         * An export is left out, so it comes after all others, also those without newer values: it only fills in the days before.
          */
         fun automatic(days: Map<String, Map<String, Int>>) = Order(
-            days.mapValues { (_, count) -> count.keys.sortedWith(compareBy({ !it.startsWith(OPEN_SCALE) }, { it == ZEPP }, { -count.getValue(it) }, ::rank)) },
+            days.mapValues { (_, count) -> (count.keys - ZEPP).sortedWith(compareBy({ !it.startsWith(OPEN_SCALE) }, { -count.getValue(it) }, ::rank)) },
         )
     }
 }

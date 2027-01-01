@@ -87,7 +87,7 @@ class ZeppImport(private val app: HealthApp) {
         app.keep { remove(ZEPP) }
     }
 
-    /** Leaving the app does not stop it. If Android ends the app, importing the same file again completes it. */
+    /** Leaving the app does not stop it. If Android ends the app, nothing of it is stored. */
     private fun run(work: () -> Unit) {
         if (running) return
         running = true
@@ -108,14 +108,14 @@ class ZeppImport(private val app: HealthApp) {
     private fun store(file: Zepp, password: String) {
         val counts = sortedMapOf<Metric?, Int>(nullsFirst())
         val some = mutableListOf<Record>()
-        file.read(password) {
-            // The password was right.
-            waiting = null
-            counts.merge(it.samples.firstOrNull()?.metric, 1, Int::plus)
-            some += it
-            if (some.size >= 20) { app.store.put(some); some.clear() }
+        app.store.together {
+            file.read(password) {
+                for (metric in it.samples.map { sample -> sample.metric }.distinct().ifEmpty { listOf(null) }) counts.merge(metric, 1, Int::plus)
+                some += it
+                if (some.size >= 20) { app.store.put(some); some.clear() }
+            }
+            app.store.put(some)
         }
-        app.store.put(some)
         waiting = null
         result = if (counts.isEmpty()) "There is nothing in this file that the app can use." else "Imported: ${listed(counts.map { (metric, count) ->
             fun number(one: String) = if (count == 1) "1 $one" else "%,d ${one}s".format(Locale.ENGLISH, count)
@@ -125,7 +125,8 @@ class ZeppImport(private val app: HealthApp) {
                 Metric.HEART_RATE -> "heart rate of ${number("day")}"
                 Metric.STEPS -> "steps of ${number("day")}"
                 Metric.WEIGHT -> number("weight")
-                else -> "HRV and resting heart rate of ${number("night")}"
+                Metric.HRV -> "HRV of ${number("night")}"
+                else -> "resting heart rate of ${number("night")}"
             }
         })}."
     }
@@ -149,11 +150,12 @@ fun ZeppCard(app: HealthApp, change: Int, onPick: () -> Unit) {
         Label("Everything that came from Zepp files goes, here and in the encrypted copy. You can import the files again.", 16)
         Button("Remove") { removing = false; zepp.remove() }
     }
-    if (zepp.waiting != null) Question("Password of the export", zepp::cancel) {
+    // Gone while it runs, because nothing can be cancelled then.
+    if (zepp.waiting != null && !zepp.running) Question("Password of the export", zepp::cancel) {
         var password by remember { mutableStateOf("") }
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
-        val unlock = { if (password.isNotEmpty() && !zepp.running) zepp.unlock(password) }
+        val unlock = { if (password.isNotEmpty()) zepp.unlock(password) }
         val shape = RoundedCornerShape(14.dp)
         Soft("The one you got with the export, not that of your account.")
         BasicTextField(
@@ -163,6 +165,6 @@ fun ZeppCard(app: HealthApp, change: Int, onPick: () -> Unit) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { unlock() }),
         ) { Box(Modifier.heightIn(min = 52.dp).background(palette.ground, shape).border(1.dp, palette.hair, shape).padding(horizontal = 12.dp), Alignment.CenterStart) { it() } }
         zepp.problem?.let { Label(it, 14, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = palette.warn) }
-        Button(if (zepp.running) "Importing …" else "Import", enabled = password.isNotEmpty() && !zepp.running, onClick = unlock)
+        Button("Import", enabled = password.isNotEmpty(), onClick = unlock)
     }
 }
