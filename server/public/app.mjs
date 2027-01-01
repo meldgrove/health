@@ -13,6 +13,7 @@ const plain = (unit, digits) => ({ text: (v) => number(v, digits) + unit, short:
 const signed = (v) => { const amount = number(Math.abs(v), 1); return amount === number(0, 1) ? amount : (v > 0 ? "+" : "−") + amount }
 const pair = ([upper, lower]) => `${number(upper)}/${number(lower)}`
 // lasting: hardly changes from day to day, so the newest value still tells something. tape: measured once a week or less.
+// against: already a difference, so it has no change of its own.
 // sessions: the time of what somebody does on some days. pair: two numbers, never shown alone. Both have no usual range.
 // optional: left out until its first value. note: what the name does not tell. scale: only estimated by most scales, so not among the tiles.
 const tape = (title) => ({ title, color: "--body", lasting: true, tape: true, optional: true, ...plain(" cm", 1) })
@@ -21,7 +22,7 @@ const MEASURES = {
   respiratory_rate: { title: "Breathing rate", color: "--sleep", optional: true, note: "The average during sleep", ...plain(" per min", 1) },
   oxygen_saturation: { title: "Blood oxygen", color: "--sleep", optional: true, note: "The average during sleep", ...plain(" %", 1) },
   skin_temperature: {
-    title: "Skin temperature vs. usual", color: "--sleep", optional: true, note: "Calculated: the average during sleep minus what was usual in the 60 nights before",
+    title: "Skin temperature vs. usual", color: "--sleep", optional: true, against: true, note: "Calculated: the average during sleep minus what was usual in the 60 nights before",
     ...plain(" °C", 1), text: (v) => `${signed(v)} °C`, short: signed
   },
   hrv: { title: "HRV (RMSSD)", color: "--heart", ...plain(" ms", 0) },
@@ -30,7 +31,7 @@ const MEASURES = {
   blood_pressure: { title: "Blood pressure", color: "--heart", optional: true, pair: true, note: "Upper and lower, as the average of each day", text: (v) => `${pair(v)} mmHg` },
   vo2_max: { title: "VO₂ max", color: "--heart", optional: true, note: "Most devices estimate it from pulse and pace", ...plain(" ml/kg/min", 1) },
   steps: { title: "Steps", color: "--steps", running: true, ...plain("", 0), short: (v) => (v >= 1000 ? `${number(v / 1000, 1)}k` : number(v)) },
-  mindfulness: { title: "Mindfulness", color: "--steps", running: true, sessions: true, optional: true, text: time, short: shortTime, change: time },
+  mindfulness: { title: "Mindfulness", color: "--steps", running: true, sessions: true, optional: true, note: "The average of days with a session", text: time, short: shortTime, change: time },
   weight: { title: "Weight", color: "--body", lasting: true, ...plain(" kg", 1) },
   waist: tape("Waist"), chest: tape("Chest"), hips: tape("Hips"),
   right_upper_arm: tape("Right upper arm"), left_upper_arm: tape("Left upper arm"), right_thigh: tape("Right thigh"), left_thigh: tape("Left thigh"),
@@ -109,14 +110,15 @@ function tile(name) {
   // Of blood pressure the newest reading, not the average of the day.
   const values = measure.pair && newest ? new Map([...data.values[name], [dayOf(newest.time, newest.offset), [newest.upper, newest.lower]]]) : data.values[name]
   const now = values.get(today()), u = measure.pair || measure.sessions ? null : usual(values, today())
-  const last = Math.max(...values.keys())
-  if (now === undefined && measure.lasting && values.size) return el("section", { class: "card tile" },
+  // What was measured this evening can belong to tomorrow.
+  const last = Math.max(...[...values.keys()].filter((d) => d <= today()))
+  if (now === undefined && measure.lasting && values.has(last)) return el("section", { class: "card tile" },
     el("div", {}, el("h3", { class: "soft" }, dot(measure.color), measure.title), value(measure.text(values.get(last)))), el("div", { class: "soft" }, `on ${day(last)}`))
   return el("section", { class: "card tile" },
     el("div", {}, el("h3", { class: "soft" }, dot(measure.color), measure.title),
       now === undefined ? el("p", { class: "none" }, "No value today") : value(measure.text(now), { after: measure.running ? " so far" : "" })),
     el("div", { class: "soft" }, now === undefined
-      ? values.size ? [day(last), el("br"), measure.text(values.get(last))] : "none so far"
+      ? values.has(last) ? [day(last), el("br"), measure.text(values.get(last))] : "none so far"
       : u ? [meter(measure, now, u), range(measure, u)]
       : measure.pair ? `at ${clock(newest.time, newest.offset)}` : measure.sessions ? "" : "Usual range after a week"))
 }
@@ -163,7 +165,7 @@ function trendCard(name) {
   // The first one stands for both halves of a pair: they always come together.
   const both = measure.pair && [0, 1].map((i) => of(new Map([...data.values[name]].map(([d, v]) => [d, v[i]])))), t = both ? both[0] : of(data.values[name])
   const each = (get) => both ? both.map(get) : get(t)
-  const amount = t.change === null || both ? null : measure.change(Math.abs(t.change))
+  const amount = t.change === null || both || measure.against ? null : measure.change(Math.abs(t.change))
   const change = amount === null ? "" : amount === measure.change(0) ? `same as ${p.before}` : `${t.change > 0 ? "+" : "−"}${amount} vs. ${p.before}`
   const title = head(measure.title, change)
   if (t.average === null) return card(title.node, el("p", { class: "none" }, "No values in this period"))
@@ -394,7 +396,7 @@ function table() {
   const days = Array.from({ length: 60 }, (_, i) => today() - i)
   const sources = [...new Set([...Object.values(data.days).flat().map(([, , s]) => s), ...data.bloodPressure.map((r) => r.source)])].sort((a, b) => (bestSource([a, b]) === a ? -1 : 1)).map(sourceName)
   return el("details", { class: "card", style: "margin-top:2.25rem" }, el("summary", {}, "The last 60 days as a table"), el("div", { class: "scroll" }, el("table", {},
-    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Day"), shown().map((name) => el("th", { scope: "col" }, MEASURES[name].title)))),
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Day"), shown().map((name) => el("th", { scope: "col" }, MEASURES[name].title, MEASURES[name].pair && ", average")))),
     el("tbody", {}, days.map((d) => el("tr", {}, el("td", {}, day(d, "week")), shown().map((name) => {
       const v = data.values[name].get(d)
       return v === undefined ? el("td", { class: "soft" }, "none") : el("td", {}, MEASURES[name].text(v))
