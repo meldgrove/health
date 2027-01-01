@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -95,37 +94,18 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         window.isNavigationBarContrastEnforced = false
-        if (savedInstanceState == null) open(intent)
         setContent { Theme { Content() } }
     }
-
-    /** The link of a mailbox. Anyone can make such a link, so nothing happens before the person agrees. */
-    private var offered by mutableStateOf<Offer?>(null)
 
     /** Why pasting did not work. */
     private var pasteProblem by mutableStateOf<String?>(null)
 
-    /** Set when a link came: the question is on the page Sources. */
-    private var toSources by mutableStateOf(false)
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        open(intent)
-    }
-
-    private fun open(intent: Intent) {
-        offered = Mailbox.parse(intent.dataString ?: return)?.let(::Offer)
-        pasteProblem = null
-        if (offered == null) Toast.makeText(this, "This is not a link for the encrypted copy.", Toast.LENGTH_LONG).show()
-        toSources = true
-    }
-
     /** Android's own note about the clipboard covers a toast, so a problem is shown on the page. */
     private fun paste() {
         val text = getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-        offered = Mailbox.find(text)?.let(::Offer)
+        app.offered = Mailbox.find(text)?.let(::Offer)
         pasteProblem = when {
-            offered != null -> null
+            app.offered != null -> null
             text.isBlank() -> "Nothing is copied on this phone."
             else -> "What is copied on this phone is not the whole link. It starts with ${Mailbox.SCHEME}://pair."
         }
@@ -161,11 +141,12 @@ class MainActivity : ComponentActivity() {
             while (path.isNotEmpty()) leave()
             tab = next
         }
-        LaunchedEffect(toSources) {
-            // The question must not wait behind the sheet.
-            if (toSources) adding = false
-            if (toSources && page != SOURCES) open(SOURCES)
-            toSources = false
+        LaunchedEffect(app.offered) {
+            if (app.offered != null) {
+                // The question must not wait behind the sheet.
+                adding = false
+                if (page != SOURCES) open(SOURCES)
+            }
         }
         BackHandler(path.isNotEmpty() || tab != Tab.TODAY) { if (path.isNotEmpty()) leave() else tab = Tab.TODAY }
         Box(Modifier.weight(1f)) {
@@ -177,13 +158,14 @@ class MainActivity : ComponentActivity() {
                 onAllowNetwork = { ask(listOf(Manifest.permission.INTERNET)) },
                 onAllowBackground = { ask(listOf(HealthConnect.BACKGROUND)) },
                 onOpenSettings = ::openSettings,
-                offered = offered, pasteProblem = pasteProblem, onPaste = ::paste,
+                offered = app.offered, pasteProblem = pasteProblem, onPaste = ::paste,
                 onAnswer = { yes ->
-                    offered?.takeIf { yes }?.let {
+                    app.offered?.takeIf { yes }?.let {
                         app.turnSyncOn(it.mailbox)
                         if (!app.sync.networkAllowed) ask(listOf(Manifest.permission.INTERNET))
                     }
-                    offered = null
+                    app.offered = null
+                    pasteProblem = null
                 },
                 onBack = ::leave,
             ) else if (data != null) states.SaveableStateProvider("$tab$path") {

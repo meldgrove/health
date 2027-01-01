@@ -132,6 +132,9 @@ class HealthApp : Application() {
     private val orders by lazy { getSharedPreferences("order", Context.MODE_PRIVATE) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    /** The link of a mailbox. Anyone can make such a link, so nothing happens before the person agrees. */
+    var offered by mutableStateOf<Offer?>(null)
+
     /** Null until the database has answered. */
     var snapshot by mutableStateOf<Snapshot?>(null)
         private set
