@@ -234,6 +234,11 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         )
     }
 
+    /** Takes an import back: as if this source had never been there. */
+    fun remove(source: String) = inTransaction { db ->
+        for (table in listOf("sample", "session", "record")) db.execSQL("DELETE FROM $table WHERE source = (SELECT id FROM source WHERE name = ?)", arrayOf(source))
+    }
+
     /** And for one blood pressure reading. */
     fun delete(reading: BloodPressure) = inTransaction { db ->
         db.forget(
@@ -420,6 +425,8 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         "SELECT name, start, end, offset_s, title, stages FROM session $FROM_SOURCE WHERE type = ? AND end >= ? ORDER BY end DESC LIMIT $limit",
         type.id, since,
     ) { getString(0) to Session(type, getLong(1), getLong(2), getInt(3), getString(4), decodeStages(getString(5), getLong(1))) }
+
+    fun has(source: String): Boolean = readableDatabase.rows("SELECT 1 FROM record JOIN source ON source.id = source WHERE name = ? LIMIT 1", source) { true }.isNotEmpty()
 
     fun delivered(metric: Metric): List<Delivered> = delivered("sample", metric.id)
 

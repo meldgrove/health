@@ -93,6 +93,10 @@ A1:10:14:1C:1E:02:BC:1E:FC:FA:C1:AD:9B:11:67:6B:0B:75:E6:B1:F6:4E:F2:15:16:2A:24
    past data; without it, only the last 30 days arrive.
 3. If you use openScale, allow access to it on the same page.
 
+4. If you used the Zepp app before: export your data there, then pick the ZIP under
+   Settings > Sources and encrypted copy > Zepp. It brings back sleep, heart rate, steps
+   and weight ([details](docs/zepp.md)).
+
 The app reads new data whenever it is opened, and with the encrypted copy about
 every hour.
 

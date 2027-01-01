@@ -19,6 +19,7 @@ import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.Stage
 import io.github.meldgrove.health.core.StageKind
 import io.github.meldgrove.health.core.TYPED
+import io.github.meldgrove.health.core.ZEPP
 import io.github.meldgrove.health.core.pickSource
 import java.time.LocalDate
 import org.junit.After
@@ -603,6 +604,19 @@ class StoreTest {
             INSERT INTO sample VALUES (5, 3600000, 1, 3600000, 0, 75.0, 1), (5, 7200000, 2, 7200000, 0, 80.0, 2);
             INSERT INTO progress VALUES ('WEIGHT', 'token', 5, 1, NULL)
         """
+    }
+
+    @Test
+    fun `an import can be taken back, also on the server`() {
+        store.put(listOf(beats("a", 0..9, ZEPP), beats("b", 0..4)))
+        store.sent(store.waiting(1_000_000))
+        assertEquals(true, store.has(ZEPP))
+        store.remove(ZEPP)
+        assertEquals(false, store.has(ZEPP))
+        assertEquals(listOf(GADGETBRIDGE), store.delivered(Metric.HEART_RATE).map { it.source })
+        assertEquals(listOf(ZEPP to 0), store.waiting(1_000_000).map { it.sheet.source to it.sheet.rows.size })
+        store.put(listOf(beats("a", 0..9, ZEPP)))
+        assertEquals("the same file again", 15, count(Metric.HEART_RATE))
     }
 
     @Test

@@ -57,6 +57,7 @@ class Offer(val mailbox: Mailbox)
 fun SourcesScreen(
     app: HealthApp, sourceName: (String) -> String, onAllowHealthConnect: () -> Unit, onAllowOpenScale: () -> Unit, onAllowNetwork: () -> Unit, onAllowBackground: () -> Unit,
     onOpenSettings: () -> Unit,
+    onPickZepp: () -> Unit,
     offered: Offer?, pasteProblem: String?, onPaste: () -> Unit, onAnswer: (Boolean) -> Unit, onBack: () -> Unit,
 ) = Screen(offered) {
     val change by app.changes.collectAsState()
@@ -109,6 +110,9 @@ fun SourcesScreen(
             }
         }
     }
+
+    Heading("Zepp")
+    ZeppCard(app, change, onPickZepp)
 
     Heading("What has arrived")
     val lines by produceState(emptyList<Line>(), change) { value = withContext(Dispatchers.IO) { lines(app) } }

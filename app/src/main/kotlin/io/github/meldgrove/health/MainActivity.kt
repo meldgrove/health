@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,6 +51,7 @@ import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.TYPED
+import io.github.meldgrove.health.core.ZEPP
 import io.github.meldgrove.health.core.sourceText
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -83,6 +85,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openSettings() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+
+    private val picker = registerForActivityResult(OpenDocument()) { uri -> uri?.let(app.zepp::open) }
 
     private fun ask(permissions: List<String>) {
         val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -158,6 +162,8 @@ class MainActivity : ComponentActivity() {
                 onAllowNetwork = { ask(listOf(Manifest.permission.INTERNET)) },
                 onAllowBackground = { ask(listOf(HealthConnect.BACKGROUND)) },
                 onOpenSettings = ::openSettings,
+                // Some apps hand over a ZIP without saying that it is one.
+                onPickZepp = { picker.launch(arrayOf("*/*")) },
                 offered = app.offered, pasteProblem = pasteProblem, onPaste = ::paste,
                 onAnswer = { yes ->
                     app.offered?.takeIf { yes }?.let {
@@ -219,7 +225,7 @@ class MainActivity : ComponentActivity() {
 
     private fun sourceName(source: String): String = sourceText(source, appName = ::appName)
 
-    private fun appName(app: String): String = if (app == TYPED) "your own entries" else try {
+    private fun appName(app: String): String = if (app == TYPED) "your own entries" else if (app == ZEPP) "Zepp export" else try {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(app, 0)).toString()
     } catch (_: PackageManager.NameNotFoundException) {
         app

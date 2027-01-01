@@ -37,6 +37,7 @@ class SourceTest {
         val order = Order.automatic(mapOf("weight" to mapOf("a" to 3, strap to 20, OPEN_SCALE to 1)))
         assertEquals(listOf(OPEN_SCALE, strap, "a"), order.lists["weight"])
         assertEquals(listOf(TYPED, OPEN_SCALE, strap, "a", "unknown"), listOf("unknown", "a", strap, TYPED, OPEN_SCALE).sortedWith(order.of(Metric.WEIGHT)))
+        assertEquals("an export only fills in what is missing", listOf(strap, ZEPP), Order.automatic(mapOf("steps" to mapOf(ZEPP to 80, strap to 20))).lists["steps"])
         assertEquals("another type has its own order", listOf(strap, "a"), listOf("a", strap).sortedWith(order.of(Metric.STEPS)))
     }
 

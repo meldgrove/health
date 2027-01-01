@@ -5,6 +5,9 @@ const val TYPED = "io.github.meldgrove.health"
 const val OPEN_SCALE = "com.health.openscale"
 const val GADGETBRIDGE = "nodomain.freeyourgadget.gadgetbridge"
 
+/** Files from a Zepp account; see [Zepp]. Not the app itself, which could write to Health Connect too. */
+const val ZEPP = "zepp-export"
+
 /**
  * A source is an app, and the device behind it if the app names one: `app`,
  * `app/Amazfit Helio Strap`, `app/Polar H10/strap` for a chest strap, or `app//manual` for
@@ -49,6 +52,7 @@ fun rank(source: String): String = when {
     source == TYPED -> "0"
     source.startsWith(OPEN_SCALE) -> "1$source"
     appOf(source) == GADGETBRIDGE -> "2$source"
+    source == ZEPP -> "4"
     else -> "3$source"
 }
 
@@ -80,9 +84,12 @@ class Order(val lists: Map<String, List<String>> = emptyMap()) {
         )
         val SESSIONS = listOf(SessionType.SLEEP, SessionType.MINDFULNESS)
 
-        /** openScale first, because it is read directly, then the source with values on the most days. */
+        /**
+         * openScale first, because it is read directly, then the source with values on the most days.
+         * An export comes last: it only fills in the days before, and ends in the middle of one.
+         */
         fun automatic(days: Map<String, Map<String, Int>>) = Order(
-            days.mapValues { (_, count) -> count.keys.sortedWith(compareBy({ !it.startsWith(OPEN_SCALE) }, { -count.getValue(it) }, ::rank)) },
+            days.mapValues { (_, count) -> count.keys.sortedWith(compareBy({ !it.startsWith(OPEN_SCALE) }, { it == ZEPP }, { -count.getValue(it) }, ::rank)) },
         )
     }
 }

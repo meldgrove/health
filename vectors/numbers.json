@@ -1,6 +1,7 @@
 {
  "sources": {
   "given": [
+   "zepp-export",
    "b.app",
    "io.github.meldgrove.health",
    "nodomain.freeyourgadget.gadgetbridge",
@@ -18,7 +19,8 @@
    "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5",
    "a.app",
    "a.app//manual",
-   "b.app"
+   "b.app",
+   "zepp-export"
   ]
  },
  "orders": [
