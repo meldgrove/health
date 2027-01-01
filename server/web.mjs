@@ -2,7 +2,7 @@
 // proxy in front decides who gets in.
 import { createServer } from "node:http"
 import { readFile } from "node:fs/promises"
-import { zoneTimes } from "./public/numbers.mjs"
+import { CHOSEN_SPORTS, zoneTimes } from "./public/numbers.mjs"
 
 const FILES = {
   "/": ["index.html", "text/html"], "/app.mjs": ["app.mjs", "text/javascript"], "/charts.mjs": ["charts.mjs", "text/javascript"],
@@ -15,23 +15,32 @@ const HEADERS = {
 const ACTIVITIES = 100
 /** What the page shows per day. The other types are only stored. */
 const SHOWN = [
-  "steps", "resting_heart_rate", "hrv", "weight", "waist", "chest", "hips", "right_upper_arm", "left_upper_arm", "right_thigh", "left_thigh", "body_fat", "muscle"
+  "steps", "resting_heart_rate", "hrv", "hrv_sdnn", "vo2_max", "weight", "waist", "chest", "hips", "right_upper_arm", "left_upper_arm", "right_thigh", "left_thigh", "body_fat", "muscle"
 ]
+
+/** The same, but only during the night. */
+const ASLEEP = ["respiratory_rate", "oxygen_saturation", "skin_temperature"]
 
 /** Everything the page shows, except the heart rate of single days. */
 function summary(store, status) {
   const highest = store.meta("highest") ?? 190
-  const activities = store.workouts(), chosen = store.chosenSports()
+  const activities = store.workouts(), chosen = store.chosenSports(), nights = [...store.nights().values()]
   return {
     status: status(), highest,
-    days: Object.fromEntries(SHOWN.map((type) => [type, store.days(type)])),
-    nights: [...store.nights().values()],
+    days: {
+      ...Object.fromEntries(SHOWN.map((type) => [type, store.days(type)])),
+      ...Object.fromEntries(ASLEEP.map((type) => [type, store.asleep(type, nights)])),
+      mindfulness: store.mindfulness()
+    },
+    bloodPressure: store.bloodPressure(), nights,
     // The first recording gets the best heart rate, the others only their own.
     activities: activities.slice(0, ACTIVITIES).map((recordings) => {
       const sport = recordings.map((r) => chosen.get(`${r.start} ${r.end}`)).find(Boolean)
       const [first, ...others] = recordings.map(({ source, start, end, offset, title }, i) => {
         const { heartSource, heart } = store.heartDuring({ source, start, end }, i > 0)
-        return { source, start, end, offset, title, chosen: sport, heartSource, heart, zones: heart.length ? zoneTimes(heart, end, highest) : null }
+        return {
+          source, start, end, offset, title, chosen: CHOSEN_SPORTS[sport], heartSource, heart, zones: heart.length ? zoneTimes(heart, end, highest) : null, ...store.details(i ? [recordings[i]] : recordings, sport)
+        }
       })
       return { ...first, others }
     }),

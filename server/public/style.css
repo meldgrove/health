@@ -23,7 +23,8 @@ main { margin-top: 1.25rem; }
 .head .soft { text-align: right; font-variant-numeric: tabular-nums; }
 .value { font-size: 1.05rem; } .value b { font-size: 1.65rem; font-weight: 600; } .value.big b { font-size: 2.6rem; } .value.big { font-size: 1.4rem; line-height: 1.2; }
 .none { color: var(--soft); font-size: 1.15rem; padding: .3rem 0; }
-.tile { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.tile { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; }
+.tile > div:first-child { flex: 1 1 7rem; min-width: 0; }
 .tile > div:last-child { width: 8rem; text-align: center; flex: none; font-variant-numeric: tabular-nums; }
 .dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .45rem; background: var(--c); }
 .dot.square { width: .75rem; height: .75rem; border-radius: 3px; }
@@ -38,11 +39,13 @@ button:disabled { opacity: .5; cursor: default; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th { font-weight: 400; color: var(--soft); font-size: .9rem; } th, td { padding: .4rem 0; text-align: right; border-top: 1px solid var(--hair); } thead th { border: 0; }
 th:first-child, td:first-child { text-align: left; }
-.scroll { overflow-x: auto; } .scroll table { min-width: 44rem; }
+.scroll { overflow-x: auto; } .scroll td { white-space: nowrap; } .scroll :is(th, td) + :is(th, td) { padding-left: 1rem; }
 .stages { margin-top: .6rem; } .stages td { border: 0; padding: .2rem 0; } .stages td:nth-child(2) { font-weight: 600; } .stages td:last-child { color: var(--soft); font-size: .9rem; width: 7.5rem; }
 .item { display: block; width: 100%; text-align: left; background: none; border-radius: 0; border-top: 1px solid var(--hair); padding: .7rem 0; }
 .item:first-child { border: 0; } .item[aria-pressed=true] h3 { text-decoration: underline; text-underline-offset: 4px; }
 .zones { display: flex; gap: 2px; height: 8px; margin-top: .5rem; } .zones i { border-radius: 3px; min-width: 2px; }
 .keys { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-top: .5rem; }
-.facts { display: flex; gap: 3rem; margin: .5rem 0 .75rem; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .6rem 1rem; margin: .5rem 0 .75rem; }
+.card > svg + .head, .keys + .head { margin-top: 1rem; }
+.note { margin: .25rem 0 .5rem; }
 summary { cursor: pointer; padding: .6rem 0; font-weight: 600; }

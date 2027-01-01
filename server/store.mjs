@@ -1,7 +1,9 @@
 // The copy on the server: every sheet as the phone last sent it.
 import { renameSync, rmSync, statSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
-import { bestSource, CHOSEN_SPORTS, decodeStages, DETAILS, heartRateSource, HOUR, inOrder, meant, nights, ownHeartRateSource, TYPED, workouts } from "./public/numbers.mjs"
+import {
+  againstUsual, appOf, bestSource, combined, decodeStages, DETAILS, heartRateSource, HOUR, inOrder, meant, nights, ownHeartRateSource, pickPressure, pickSource, timePerDay, TYPED, workouts
+} from "./public/numbers.mjs"
 
 // Every type the phone sends: vectors/types.json. A package with any other is refused as a whole.
 export const SAMPLES = [
@@ -14,6 +16,8 @@ export const SAMPLES = [
   "sleep_rating", "readiness", "unusual_night"
 ]
 export const SESSIONS = ["sleep", "activity", "mindfulness"]
+
+const AT_NIGHT = ["hrv", "hrv_sdnn"]
 
 const isNumber = Number.isFinite
 const isTime = Number.isSafeInteger
@@ -111,27 +115,46 @@ export class Store {
 
   /** One value per day, from the best source: [day, value, source]. Steps added up, HRV averaged, otherwise the last value. */
   days(type) {
-    const value = type === "steps" ? "sum(value)" : type === "hrv" ? "avg(value)" : "value"
+    const value = type === "steps" ? "sum(value)" : AT_NIGHT.includes(type) ? "avg(value)" : "value"
     // HRV is measured at night: what comes after 18:00 belongs to the next day.
-    const shift = type === "hrv" ? 6 * HOUR / 1000 : 0
+    const shift = AT_NIGHT.includes(type) ? 6 * HOUR / 1000 : 0
     const rows = this.db.prepare(`SELECT (start / 1000 + offset_s + ${shift}) / 86400 AS on_day, source, ${value} AS value, max(start) FROM sample WHERE type = ? GROUP BY on_day, source`).all(type)
-    const by = this.order(type)
-    return [...Map.groupBy(rows, (r) => r.on_day)].map(([day, same]) => {
-      const best = bestSource(same.map((r) => r.source), by)
-      return [day, same.find((r) => r.source === best).value, best]
-    }).sort((a, b) => a[0] - b[0])
+    return pickSource(rows.map((r) => [r.on_day, r.value, r.source]), this.order(type))
   }
+
+  /** The same for what is measured all day, but only tells something at rest: the average during each night, without the time between two sessions. */
+  asleep(type, nights) {
+    const times = nights.flatMap((night) => night.parts.map(([start, end]) => [night.day, start, end]))
+    // CROSS JOIN keeps SQLite to this order: one look into the index per session. DISTINCT, because sessions can overlap.
+    const rows = this.db.prepare(`
+      WITH night AS (SELECT value ->> 0 AS on_day, value ->> 1 AS first, value ->> 2 AS last FROM json_each(?))
+      SELECT on_day, source, avg(value) AS value FROM (
+        SELECT DISTINCT on_day, start, source, sample.value FROM night CROSS JOIN sample ON type = ? AND start BETWEEN first AND last
+      ) GROUP BY on_day, source`).all(JSON.stringify(times), type).map((r) => [r.on_day, r.value, r.source])
+    return pickSource(type === "skin_temperature" ? againstUsual(rows) : rows, this.order(type))
+  }
+
+  /** Newest first. Only whole readings: one half says nothing. */
+  bloodPressure() {
+    const readings = this.db.prepare(`
+      SELECT upper.source, upper.start AS time, upper.offset_s AS offset, upper.value AS upper, lower.value AS lower FROM sample AS upper
+      JOIN sample AS lower ON lower.type = 'diastolic' AND lower.start = upper.start AND lower.source = upper.source
+      WHERE upper.type = 'systolic' ORDER BY upper.start DESC`).all()
+    return pickPressure(readings, this.order("systolic"))
+  }
+
+  mindfulness() { return pickSource(timePerDay(this.sessions("mindfulness")), this.order("mindfulness")) }
 
   sessions(type) {
     return this.db.prepare("SELECT source, start, end, offset_s AS offset, title, stages FROM session WHERE type = ? ORDER BY start").all(type)
       .map((s) => ({ ...s, stages: decodeStages(s.stages, s.start) }))
   }
 
-  /** What the person says an activity was, by its start and end. */
+  /** What the person says an activity was, as the number of a sport by its start and end. */
   chosenSports() {
     const at = this.db.prepare("SELECT end FROM session WHERE type = 'activity' AND start = ?")
     return new Map(this.db.prepare("SELECT start, end, value FROM sample WHERE type = 'sport' AND source = ?").all(TYPED)
-      .map((r) => [`${r.start} ${meant(r.end, at.all(r.start).map((s) => s.end)) ?? r.end}`, CHOSEN_SPORTS[r.value]]))
+      .map((r) => [`${r.start} ${meant(r.end, at.all(r.start).map((s) => s.end)) ?? r.end}`, r.value]))
   }
 
   nights() { return nights(this.sessions("sleep"), this.order("sleep")) }
@@ -159,6 +182,27 @@ export class Store {
   /** The sources with an activity of their own during a time. What they measured belongs to that. */
   recorders(from, to) {
     return this.db.prepare("SELECT DISTINCT source FROM session WHERE type = 'activity' AND start < ? AND end > ?").all(to, from).map((r) => r.source)
+  }
+
+  /** What a source measured during a session, then what other devices of the same app did. */
+  measured({ source, start, end }) {
+    const types = [...Object.values(DETAILS).flat(), "sport"], app = appOf(source)
+    const rows = this.db.prepare(`SELECT source, type, start, end, value FROM sample WHERE type IN (${types.map(() => "?")})
+      AND start >= ? AND start < ? AND end <= ? AND (source = ? OR substr(source, 1, ?) = ?) ORDER BY start`).all(...types, start, end, end, app, app.length + 1, `${app}/`)
+    const all = Map.groupBy(rows, (r) => r.source)
+    return [source, ...[...all.keys()].filter((s) => s !== source).sort()].map((s) => ({ source: s, start, end, samples: Object.groupBy(all.get(s) ?? [], (r) => r.type) }))
+  }
+
+  /**
+   * The details of an activity. The first recording leads, and the others only add what that did
+   * not measure. Last come devices of the same apps, unless they have a recording of their own
+   * during that time. No other app: it may have counted something else. sport: what the person chose.
+   */
+  details(recordings, sport) {
+    const all = recordings.map((r) => this.measured(r))
+    const recorders = this.recorders(Math.min(...recordings.map((r) => r.start)), Math.max(...recordings.map((r) => r.end)))
+    const rest = all.flatMap((own) => own.slice(1)).filter((r) => !recorders.includes(r.source))
+    return combined([...all.map((own) => own[0]), ...rest], sport ?? all[0][0].samples.sport?.[0].value ?? 0)
   }
 
   /** What an activity shows, and where it comes from. alone: only what belongs to this recording. */

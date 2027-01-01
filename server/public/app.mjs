@@ -1,7 +1,6 @@
 import { chart, el, scale } from "./charts.mjs"
-import { DAY, HOUR, MINUTE, PERIODS, TYPED, ZEPP, bestSource, dayOf, runs, total, trend, usual } from "./numbers.mjs"
+import { DAY, HOUR, MINUTE, PERIODS, TYPED, ZEPP, bestSource, dayOf, number, runs, speedText, speedTitle, total, trend, usual } from "./numbers.mjs"
 
-const number = (value, digits = 0) => value.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits })
 const time = (millis) => {
   const minutes = Math.round(millis / MINUTE)
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
@@ -11,14 +10,28 @@ const shortTime = (millis) => {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`
 }
 const plain = (unit, digits) => ({ text: (v) => number(v, digits) + unit, short: (v) => number(v, digits), change: (v) => number(v, digits) })
+const signed = (v) => { const amount = number(Math.abs(v), 1); return amount === number(0, 1) ? amount : (v > 0 ? "+" : "−") + amount }
+const pair = ([upper, lower]) => `${number(upper)}/${number(lower)}`
 // lasting: hardly changes from day to day, so the newest value still tells something. tape: measured once a week or less.
-// optional: left out until its first value. scale: only estimated by most scales, so not among the tiles.
+// against: already a difference, so it has no change of its own.
+// sessions: the time of what somebody does on some days. pair: two numbers, never shown alone. Both have no usual range.
+// optional: left out until its first value. note: what the name does not tell. scale: only estimated by most scales, so not among the tiles.
 const tape = (title) => ({ title, color: "--body", lasting: true, tape: true, optional: true, ...plain(" cm", 1) })
 const MEASURES = {
   sleep: { title: "Sleep", color: "--sleep", text: time, short: shortTime, change: time },
+  respiratory_rate: { title: "Breathing rate", color: "--sleep", optional: true, note: "The average during sleep", ...plain(" per min", 1) },
+  oxygen_saturation: { title: "Blood oxygen", color: "--sleep", optional: true, note: "The average during sleep", ...plain(" %", 1) },
+  skin_temperature: {
+    title: "Skin temperature vs. usual", color: "--sleep", optional: true, against: true, note: "Calculated: the average during sleep minus what was usual in the 60 nights before",
+    ...plain(" °C", 1), text: (v) => `${signed(v)} °C`, short: signed
+  },
   hrv: { title: "HRV (RMSSD)", color: "--heart", ...plain(" ms", 0) },
+  hrv_sdnn: { title: "HRV (SDNN)", color: "--heart", optional: true, note: "Calculated in another way than RMSSD. The two can't be compared", ...plain(" ms", 0) },
   resting_heart_rate: { title: "Resting heart rate", color: "--heart", ...plain(" bpm", 0) },
+  blood_pressure: { title: "Blood pressure", color: "--heart", optional: true, pair: true, note: "Upper and lower, as the average of each day", text: (v) => `${pair(v)} mmHg` },
+  vo2_max: { title: "VO₂ max", color: "--heart", optional: true, note: "Most devices estimate it from pulse and pace", ...plain(" ml/kg/min", 1) },
   steps: { title: "Steps", color: "--steps", running: true, ...plain("", 0), short: (v) => (v >= 1000 ? `${number(v / 1000, 1)}k` : number(v)) },
+  mindfulness: { title: "Mindfulness", color: "--steps", running: true, sessions: true, optional: true, note: "The average of days with a session", text: time, short: shortTime, change: time },
   weight: { title: "Weight", color: "--body", lasting: true, ...plain(" kg", 1) },
   waist: tape("Waist"), chest: tape("Chest"), hips: tape("Hips"),
   right_upper_arm: tape("Right upper arm"), left_upper_arm: tape("Left upper arm"), right_thigh: tape("Right thigh"), left_thigh: tape("Left thigh"),
@@ -30,6 +43,8 @@ const LANES = ["A", "R", "L", "D"]
 const SOURCES = { "nodomain.freeyourgadget.gadgetbridge": "Gadgetbridge", "com.health.openscale": "openScale", [ZEPP]: "Zepp export", [TYPED]: "your own entries" }
 
 const color = (name) => `var(${name})`
+/** "sleep, HRV and steps" */
+const listed = (names) => names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
 /** "Amazfit Helio Strap, through Gadgetbridge". An app without a known name is left out if there is a device. */
 function sourceName(source) {
   const [app, device, kind] = source.split("/")
@@ -61,9 +76,9 @@ let shownRecording = null
 const card = (...children) => el("section", { class: "card" }, ...children)
 const dot = (name, square) => el("i", { class: square ? "dot square" : "dot", style: `--c:var(${name})` })
 
-/** "7 h 12 min" with large digits. */
+/** "7 h 12 min" with large digits, but "/500 m" is a unit. */
 function value(text, { after = "", big = false } = {}) {
-  const parts = text.split(/([\d.,]+)/).filter(Boolean).map((part) => (/^[\d.,]+$/.test(part) ? el("b", {}, part) : part))
+  const parts = text.split(/((?<! \/\d*)[+−]?\d[\d.,:]*)/).filter(Boolean).map((part) => (/^[+−]?\d/.test(part) ? el("b", {}, part) : part))
   return el("p", { class: big ? "value big" : "value" }, ...parts, after)
 }
 
@@ -73,8 +88,8 @@ function head(title, text = "", level = "h3") {
   return { node: el("div", { class: "head" }, el(level, {}, title), right), show: (now) => { right.textContent = now ?? text } }
 }
 
-function closest(split, t) {
-  const run = split.find((r) => t >= r[0][0] - 5 * MINUTE && t <= r.at(-1)[0] + 5 * MINUTE)
+function closest(split, t, away = 5 * MINUTE) {
+  const run = split.find((r) => t >= r[0][0] - away && t <= r.at(-1)[0] + away)
   return run?.reduce((a, b) => (Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a))
 }
 const bpm = (split, t) => { const found = closest(split, t); return found ? `${number(found[1])} bpm` : "no value" }
@@ -91,16 +106,21 @@ function meter(measure, v, u) {
 // ---- today -------------------------------------------------------------------
 
 function tile(name) {
-  const measure = MEASURES[name], values = data.values[name], now = values.get(today()), u = usual(values, today())
-  const last = Math.max(...values.keys())
-  if (now === undefined && measure.lasting && values.size) return el("section", { class: "card tile" },
+  const measure = MEASURES[name], newest = data.bloodPressure.find((r) => dayOf(r.time, r.offset) <= today())
+  // Of blood pressure the newest reading, not the average of the day.
+  const values = measure.pair && newest ? new Map([...data.values[name], [dayOf(newest.time, newest.offset), [newest.upper, newest.lower]]]) : data.values[name]
+  const now = values.get(today()), u = measure.pair || measure.sessions ? null : usual(values, today())
+  // What was measured this evening can belong to tomorrow.
+  const last = Math.max(...[...values.keys()].filter((d) => d <= today()))
+  if (now === undefined && measure.lasting && values.has(last)) return el("section", { class: "card tile" },
     el("div", {}, el("h3", { class: "soft" }, dot(measure.color), measure.title), value(measure.text(values.get(last)))), el("div", { class: "soft" }, `on ${day(last)}`))
   return el("section", { class: "card tile" },
     el("div", {}, el("h3", { class: "soft" }, dot(measure.color), measure.title),
       now === undefined ? el("p", { class: "none" }, "No value today") : value(measure.text(now), { after: measure.running ? " so far" : "" })),
     el("div", { class: "soft" }, now === undefined
-      ? values.size ? [day(last), el("br"), measure.text(values.get(last))] : "none so far"
-      : u ? [meter(measure, now, u), range(measure, u)] : "Usual range after a week"))
+      ? values.has(last) ? [day(last), el("br"), measure.text(values.get(last))] : "none so far"
+      : u ? [meter(measure, now, u), range(measure, u)]
+      : measure.pair ? `at ${clock(newest.time, newest.offset)}` : measure.sessions ? "" : "Usual range after a week"))
 }
 
 function heartToday() {
@@ -141,20 +161,23 @@ function heartToday() {
 // ---- trends ------------------------------------------------------------------
 
 function trendCard(name) {
-  const measure = MEASURES[name], p = PERIODS[period], t = trend(data.values[name], p, today(), measure.running, measure.tape ? 1 : undefined)
-  const amount = t.change === null ? null : measure.change(Math.abs(t.change))
+  const measure = MEASURES[name], p = PERIODS[period], of = (values) => trend(values, p, today(), measure.running, measure.tape ? 1 : undefined)
+  // The first one stands for both halves of a pair: they always come together.
+  const both = measure.pair && [0, 1].map((i) => of(new Map([...data.values[name]].map(([d, v]) => [d, v[i]])))), t = both ? both[0] : of(data.values[name])
+  const each = (get) => both ? both.map(get) : get(t)
+  const amount = t.change === null || both || measure.against ? null : measure.change(Math.abs(t.change))
   const change = amount === null ? "" : amount === measure.change(0) ? `same as ${p.before}` : `${t.change > 0 ? "+" : "−"}${amount} vs. ${p.before}`
   const title = head(measure.title, change)
   if (t.average === null) return card(title.node, el("p", { class: "none" }, "No values in this period"))
-  const label = p.step > 1 ? "month" : "day"
-  return card(title.node, value(measure.text(t.average), { after: " average" }), chart({
-    label: `${measure.title}, ${p.title}: average ${measure.text(t.average)}. ${change}`, height: 80,
+  const label = p.step > 1 ? "month" : "day", average = measure.text(each((one) => one.average))
+  return card(title.node, value(average, { after: " average" }), measure.note && el("p", { class: "soft note" }, `${measure.note}.`), chart({
+    label: `${measure.title}, ${p.title}: average ${average}. ${change}`, height: 80,
     onPoint(at) {
-      const point = at === null ? null : t.points[Math.min(Math.floor(at * t.points.length), t.points.length - 1)]
-      title.show(point && `${point.from === point.to ? "" : "week to "}${day(point.to)} · ${point.value === null ? "no value" : measure.text(point.value)}`)
+      const i = at === null ? null : Math.min(Math.floor(at * t.points.length), t.points.length - 1), point = i === null ? null : t.points[i]
+      title.show(point && `${point.from === point.to ? "" : "week to "}${day(point.to)} · ${point.value === null ? "no value" : measure.text(each((one) => one.points[i].value))}`)
     },
     draw({ wide, height, grid, line, bar, add, axis }) {
-      const values = t.points.map((q) => q.value).filter((v) => v !== null), slot = wide / t.points.length
+      const lines = both || [t], values = lines.flatMap((one) => one.points.map((q) => q.value)).filter((v) => v !== null), slot = wide / t.points.length
       const x = (i) => (i + 0.5) * slot
       if (measure.running) {
         grid(height)
@@ -163,15 +186,17 @@ function trendCard(name) {
       } else {
         const pad = (Math.max(...values) - Math.min(...values)) * 0.1 || 1
         const y = scale(Math.min(...values) - pad, Math.max(...values) + pad, height, 6)
-        grid(y(t.average))
-        let run = []
-        t.points.forEach((q, i) => {
-          if (q.value !== null) run.push([x(i), y(q.value)])
-          // What hardly changes is measured now and then, so its line goes on to the next value.
-          if ((q.value === null && !measure.lasting || i === t.points.length - 1) && run.length) { line(run, color(measure.color)); run = [] }
-        })
-        const last = t.points.findLastIndex((q) => q.value !== null)
-        add("circle", { cx: x(last), cy: y(t.points[last].value), r: 5, fill: color(measure.color), stroke: "var(--card)", "stroke-width": 2 })
+        for (const one of lines) {
+          grid(y(one.average))
+          let run = []
+          one.points.forEach((q, i) => {
+            if (q.value !== null) run.push([x(i), y(q.value)])
+            // What hardly changes is measured now and then, so its line goes on to the next value.
+            if ((q.value === null && !measure.lasting || i === one.points.length - 1) && run.length) { line(run, color(measure.color)); run = [] }
+          })
+          const last = one.points.findLastIndex((q) => q.value !== null)
+          add("circle", { cx: x(last), cy: y(one.points[last].value), r: 5, fill: color(measure.color), stroke: "var(--card)", "stroke-width": 2 })
+        }
       }
       axis([[0, day(t.points[0].from, label)], [wide / 2, day(t.points[t.points.length >> 1].from, label)], [wide, day(t.points.at(-1).to, label)]])
     }
@@ -301,30 +326,53 @@ const shortName = (source) => { const [app, device, kind] = source.split("/"); r
 const nameAmong = (source, all, name) => new Set(all.filter((s) => name(s) === name(source))).size < 2 ? name(source)
   : `${shortName(source)}, through ${SOURCES[source.split("/")[0]] ?? source.split("/")[0]}`
 
-/** The first recording has the best heart rate, and each of the others only its own. */
-function detail(workout, show) {
-  const all = recordings(workout), a = all.find((r) => keyOf(r) === shownRecording) ?? workout
-  const sources = [...all.map((r) => r.source), a.heartSource].filter(Boolean)
-  const parts = [head(nameOf(a), when(a)).node, all.length > 1 && el("p", { class: "soft" }, `Recorded by ${all.length} sources`),
-    all.length > 1 && el("div", { class: "switch", role: "group", "aria-label": "Recording" }, all.map((r) =>
-      el("button", { "aria-pressed": String(r === a), onclick: () => show(r) }, nameAmong(r.source, sources, shortName)))), el("div", { class: "facts" },
-    el("div", {}, value(time(a.end - a.start)), el("p", { class: "soft" }, "Time")),
-    el("div", {}, value(a.heart.length ? `${average(a)} bpm` : "none"), el("p", { class: "soft" }, "Average heart rate")))]
-  const from = `From ${nameAmong(a.source, sources, sourceName)}${a.chosen ? `, which calls it “${a.title}”. You chose the type` : ""}.`
-  if (!a.heart.length) return card(...parts, el("p", { class: "soft" }, `No heart rate for this activity. ${from}`))
-  const low = Math.min(...a.heart.map((r) => r[1])), high = Math.max(...a.heart.map((r) => r[1])), length = a.end - a.start, split = runs(a.heart)
-  const title = head("Heart rate", `highest ${number(high)} bpm`)
-  return card(...parts, title.node, chart({
-    label: `Heart rate during the activity, highest ${number(high)} bpm`, height: 150, right: 34,
-    onPoint: (at) => title.show(at === null ? null : `${time(at * length)} · ${bpm(split, a.start + at * length)}`),
+/** Readings during an activity, all on the same time axis. lines: drawn across with their number. */
+function curve({ title, a, readings, stroke, text, top = "highest", lines = [], shortest, height = 90 }) {
+  const values = readings.map((r) => r[1]), low = Math.min(...values), high = Math.max(...values), length = a.end - a.start, split = runs(readings, shortest)
+  const highest = `${top} ${text(high)}`, above = head(title, highest)
+  return [above.node, chart({
+    label: `${title} during the activity, ${highest}`, height, right: 34,
+    onPoint(at) {
+      const found = at === null ? null : closest(split, a.start + at * length, shortest && shortest / 4)
+      above.show(at === null ? null : `${time(at * length)} · ${found ? text(found[1]) : "no value"}`)
+    },
     draw({ wide, height, grid, line, axis }) {
-      const y = scale(low - 5, high + 5, height)
-      for (let v = 40; v <= 220; v += high - low > 60 ? 30 : 20) if (v > low && v < high) grid(y(v), String(v))
-      for (const run of split) line(run.map(([t, v]) => [(t - a.start) / length * wide, y(v)]), "var(--heart)")
+      const air = (high - low) * 0.1 || 1, y = scale(low - air, high + air, height)
+      for (const v of lines) if (v > low && v < high) grid(y(v), String(v))
+      for (const run of split) line(run.map(([t, v]) => [(t - a.start) / length * wide, y(v)]), stroke)
       axis([[0, "0 min"], [wide / 2, time(length / 2)], [wide, time(length)]])
     }
-  }), zoneBar(a.zones), el("div", { class: "keys soft" }, a.zones.map((z, i) => z > 0 && el("span", {}, dot(`--zone${i + 1}`, true), `Zone ${i + 1}: ${time(z)}`))),
-  el("p", { class: "soft" }, `${from} ${a.heartSource !== a.source ? `Heart rate from ${nameAmong(a.heartSource, sources, sourceName)}. ` : ""}Zones for a highest heart rate of ${data.highest}.`))
+  })]
+}
+
+/** Rows and strides come every few seconds, so a longer pause is a rest. */
+const REST = MINUTE / 6
+const capital = (text) => text[0].toUpperCase() + text.slice(1)
+
+/** The first recording has the best heart rate and is filled up from the others, and each of these has only its own. */
+function detail(workout, show) {
+  const all = recordings(workout), a = all.find((r) => keyOf(r) === shownRecording) ?? workout
+  const sources = [...all.map((r) => r.source), a.heartSource, ...a.borrowed.map(([source]) => source)].filter(Boolean)
+  const fact = (text, name) => el("div", {}, value(text), el("p", { class: "soft" }, name))
+  const speed = speedTitle(a.sport), { heart, curves } = a
+  const beats = heart.map((r) => r[1]), step = Math.max(...beats) - Math.min(...beats) > 60 ? 30 : 20
+  const elsewhere = Map.groupBy([...(a.heartSource && a.heartSource !== a.source ? [[a.heartSource, "heart rate"]] : []), ...a.borrowed], ([source]) => source)
+  return card(head(nameOf(a), when(a)).node, all.length > 1 && el("p", { class: "soft" }, `Recorded by ${all.length} sources`),
+    all.length > 1 && el("div", { class: "switch", role: "group", "aria-label": "Recording" }, all.map((r) =>
+      el("button", { "aria-pressed": String(r === a), onclick: () => show(r) }, nameAmong(r.source, sources, shortName)))),
+    el("div", { class: "facts" }, fact(time(a.end - a.start), "Time"), fact(heart.length ? `${average(a)} bpm` : "none", "Average heart rate"), a.facts.map(([name, text]) => fact(text, name))),
+    a.divided !== null && el("p", { class: "soft note" }, `Average ${speed}: distance divided by ${a.divided ? `the ${time(a.divided)} of its recording` : "time"}, breaks included.`),
+    heart.length ? [
+      curve({ title: "Heart rate", a, readings: heart, stroke: "var(--heart)", text: (v) => `${number(v)} bpm`, lines: Array.from({ length: 10 }, (_, i) => 40 + i * step).filter((v) => v <= 220), height: 150 }),
+      zoneBar(a.zones), el("div", { class: "keys soft" }, a.zones.map((z, i) => z > 0 && el("span", {}, dot(`--zone${i + 1}`, true), `Zone ${i + 1}: ${time(z)}`)))
+    ].flat() : el("p", { class: "soft" }, "No heart rate for this activity."),
+    curves.speed && curve({ title: capital(speed), a, readings: curves.speed, stroke: "var(--steps)", text: (v) => speedText(a.sport, v), top: "fastest", shortest: REST }),
+    curves.power && curve({ title: "Power", a, readings: curves.power, stroke: "var(--steps)", text: (v) => `${number(v)} W`, shortest: REST }),
+    el("p", { class: "soft note" }, [
+      `From ${nameAmong(a.source, sources, sourceName)}${a.chosen ? `, which calls it “${a.title}”. You chose the type` : ""}.`,
+      ...[...elsewhere].map(([source, own]) => `${capital(listed(own.map(([, what]) => what)))} from ${nameAmong(source, sources, sourceName)}.`),
+      heart.length && `Zones for a highest heart rate of ${data.highest}.`
+    ].filter(Boolean).join(" ")))
 }
 
 function activities() {
@@ -346,9 +394,9 @@ function activities() {
 
 function table() {
   const days = Array.from({ length: 60 }, (_, i) => today() - i)
-  const sources = [...new Set(Object.values(data.days).flat().map(([, , s]) => s))].sort((a, b) => (bestSource([a, b]) === a ? -1 : 1)).map(sourceName)
+  const sources = [...new Set([...Object.values(data.days).flat().map(([, , s]) => s), ...data.bloodPressure.map((r) => r.source)])].sort((a, b) => (bestSource([a, b]) === a ? -1 : 1)).map(sourceName)
   return el("details", { class: "card", style: "margin-top:2.25rem" }, el("summary", {}, "The last 60 days as a table"), el("div", { class: "scroll" }, el("table", {},
-    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Day"), shown().map((name) => el("th", { scope: "col" }, MEASURES[name].title)))),
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Day"), shown().map((name) => el("th", { scope: "col" }, MEASURES[name].title, MEASURES[name].pair && ", average")))),
     el("tbody", {}, days.map((d) => el("tr", {}, el("td", {}, day(d, "week")), shown().map((name) => {
       const v = data.values[name].get(d)
       return v === undefined ? el("td", { class: "soft" }, "none") : el("td", {}, MEASURES[name].text(v))
@@ -393,9 +441,11 @@ async function load() {
   version = now
   const values = Object.fromEntries(Object.entries(next.days).map(([name, all]) => [name, new Map(all.map(([d, v]) => [d, v]))]))
   values.sleep = new Map(next.nights.map((n) => [n.day, n.asleep]))
+  const mean = (all) => all.reduce((a, b) => a + b, 0) / all.length
+  values.blood_pressure = new Map([...Map.groupBy(next.bloodPressure, (r) => dayOf(r.time, r.offset))].map(([d, all]) => [d, [mean(all.map((r) => r.upper)), mean(all.map((r) => r.lower))]]))
   data = { ...next, values, nights: new Map(next.nights.map((n) => [n.day, n])) }
   const main = document.getElementById("main")
-  if (!next.nights.length && !next.activities.length && Object.values(next.days).every((all) => !all.length)) {
+  if (!next.nights.length && !next.activities.length && !next.bloodPressure.length && Object.values(next.days).every((all) => !all.length)) {
     return main.replaceChildren(card(el("p", {}, "No data yet. Connect the phone with the link from ", el("code", {}, "node health.mjs link"), ".")))
   }
   main.replaceChildren(heartToday(), el("div", { class: "grid", style: "margin-top:.9rem" }, shown().filter((name) => !MEASURES[name].scale).map(tile)),

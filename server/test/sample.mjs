@@ -3,7 +3,7 @@
 import { seal, writeToken } from "../crypto.mjs"
 import { DAY, MINUTE } from "../public/numbers.mjs"
 
-const BAND = "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap", STRAP = "io.github.example.rowing/Polar H10/strap", ROWER = "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5", SCALE = "com.health.openscale", HAND = "io.github.meldgrove.health"
+const BAND = "nodomain.freeyourgadget.gadgetbridge/Amazfit Helio Strap", STRAP = "io.github.example.rowing/Polar H10/strap", ROWER = "nodomain.freeyourgadget.gadgetbridge/Concept2 PM5", SCALE = "com.health.openscale", HAND = "io.github.meldgrove.health", CUFF = "io.github.example.pressure/Upper arm monitor", CALM = "io.github.example.calm"
 
 /** The same numbers in every run. */
 function random(seed) {
@@ -27,6 +27,11 @@ function sheetsOf(day, ago, now) {
     add("sleep", BAND, [[at(start), at(end), offset, "", stages.join(",")]])
     add("hrv", BAND, Array.from({ length: 8 }, (_, i) => [at(i * 45), at(i * 45), offset, 35 + r(30)]))
     add("resting_heart_rate", BAND, [[at(420), at(420), offset, 50 + r(8)]])
+    const asleep = (type, every, value) => add(type, BAND, Array.from({ length: Math.trunc((end - start) / every) }, (_, i) => [at(start + i * every), at(start + i * every), offset, value()]))
+    asleep("respiratory_rate", 30, () => 13.5 + r(20) / 10)
+    asleep("oxygen_saturation", 60, () => 95 + r(4))
+    asleep("skin_temperature", 20, () => 33.8 + r(8) / 10 + (day % 9) / 20)
+    if (ago % 3 === 0) add("vo2_max", BAND, [[at(770), at(770), offset, 44 + r(20) / 10]])
     const nextStart = 1440 - 60 + random(day + 1)(40)
     add("heart_rate", BAND, Array.from({ length: 1440 }, (_, m) => {
       const wave = Math.sin(m / 37 + day) + Math.sin(m / 11)
@@ -40,7 +45,15 @@ function sheetsOf(day, ago, now) {
   if (ago < 45) add("muscle", SCALE, [[at(430), at(430), offset, 41 + r(15) / 10]])
   if (ago % 7 === 2) add("waist", HAND, [[at(435), at(435), offset, 84 + Math.round(ago / 10) / 2 + r(10) / 10]])
   if (ago % 28 === 2) for (const [type, size] of [["chest", 101], ["hips", 97], ["right_upper_arm", 33], ["right_thigh", 56]]) add(type, HAND, [[at(435), at(435), offset, size + r(10) / 10]])
+  if (ago % 4 === 1) for (const time of [440, 1260]) for (const [type, low, range] of [["systolic", 116, 12], ["diastolic", 74, 9]]) add(type, CUFF, [[at(time), at(time), offset, low + r(range)]])
+  if (ago % 2 === 1) add("mindfulness", CALM, [[at(1290), at(1300 + r(8)), offset, "", ""]])
   if (rows) {
+    const rowing = (every, value) => Array.from({ length: 32 * 60 / every }, (_, i) => i * every / 60).filter((m) => m % 11 < 10).map((m) => [at(730) + Math.round(m * MINUTE), at(730) + Math.round(m * MINUTE), offset, value()])
+    add("speed", ROWER, rowing(5, () => 3.7 + r(40) / 100))
+    add("power", ROWER, rowing(5, () => 140 + r(50)))
+    add("total_calories", ROWER, [[at(730), at(762), offset, 380 + r(40)]])
+    add("sport", ROWER, [[at(730), at(762), offset, 9]])
+    if (ago !== 4) add("step_cadence", BAND, rowing(60, () => 23 + r(5)))
     add("activity", ROWER, [[at(730), at(762), offset, "Rowing", ""]])
     add("distance", ROWER, [[at(730), at(762), offset, 7000 + r(500)]])
     // The band recorded it too, and a chest strap measured the heart rate.

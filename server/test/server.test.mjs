@@ -34,7 +34,7 @@ test("opens what the phone sealed, and nothing else", () => {
 })
 
 test("counts like the app", () => {
-  const { nights, usual, trends, zones, sources, orders, heartRateSources, workouts, meant } = vectors("numbers.json")
+  const { nights, usual, trends, zones, sources, orders, heartRateSources, workouts, meant, againstUsual, timePerDay, pressure, sports, details } = vectors("numbers.json")
   assert.deepEqual([...sources.given].sort(Numbers.inOrder()), sources.sorted)
   for (const { list, given, sorted } of orders) assert.deepEqual([...given].sort(Numbers.inOrder(list)), sorted)
   for (const { recorder, times, others, expected } of heartRateSources) {
@@ -55,6 +55,18 @@ test("counts like the app", () => {
   for (const { period, running, enough, values: own, average, change, points } of trends) {
     const t = Numbers.trend(own ? new Map(own) : values, Numbers.PERIODS[period], usual.today, running, enough)
     assert.deepEqual([t.average, t.change, t.points.map((p) => p.value)].flat().map((v) => v && Number(v.toFixed(6))), [average, change, ...points])
+  }
+  const rounded = (v) => Number(v.toFixed(6)), sorted = (all) => all.map(([day, value, source]) => [day, rounded(value), source]).sort((a, b) => a[0] - b[0] || (a[2] < b[2] ? -1 : 1))
+  assert.deepEqual(sorted(Numbers.againstUsual(againstUsual.values)), againstUsual.expected)
+  assert.deepEqual(sorted(Numbers.timePerDay(timePerDay.sessions)), timePerDay.expected)
+  assert.deepEqual(Numbers.pickPressure(pressure.readings).map((r) => r.time), pressure.expected)
+  for (const [id, expected] of Object.entries(sports)) {
+    assert.deepEqual([Numbers.speedTitle(id), Numbers.speedText(id, 3.21), Numbers.speedText(id, 0.2), Numbers.distanceText(id, 950.4), Numbers.distanceText(id, 12345.6)], expected)
+  }
+  for (const { recordings, sport, expected } of details) {
+    const given = recordings.map((r) => ({ ...r, samples: Object.fromEntries(Object.entries(r.samples).map(([type, rows]) => [type, rows.map(([start, end, value]) => ({ start, end, value }))])) }))
+    const { facts, curves, borrowed, divided } = Numbers.combined(given, sport ?? given[0].samples.sport?.[0].value ?? 0)
+    assert.deepEqual({ facts, divided, borrowed: Object.fromEntries([...Map.groupBy(borrowed, (b) => b[0])].map(([source, own]) => [source, own.map((b) => b[1])])), ...Object.fromEntries(["speed", "power"].map((type) => [type, (curves[type] ?? []).map((r) => r[1])])) }, expected)
   }
   for (const { readings, end, highest, expected } of zones) assert.deepEqual(Numbers.zoneTimes(readings, end, highest), expected)
 })
@@ -128,9 +140,9 @@ test("the kind of an activity comes from the person, not from another app", () =
   const store = newStore()
   const sport = (source, ...rows) => ({ type: "sport", source, day: 0, rows })
   send(store, 1, sport("a.band", [1000, 2000, 0, 2], [5000, 6000, 0, 2]), sport(Numbers.TYPED, [1000, 2000, 0, 63]))
-  assert.deepEqual([...store.chosenSports()], [["1000 2000", "Powerlifting"]])
+  assert.deepEqual([...store.chosenSports()], [["1000 2000", 63]])
   send(store, 2, { type: "activity", source: "a.band", day: 0, rows: [[1000, 1300, 0, "", ""], [1000, 2100, 0, "", ""]] })
-  assert.deepEqual([...store.chosenSports()], [["1000 2100", "Powerlifting"]], "not the short one with the same start")
+  assert.deepEqual([...store.chosenSports()], [["1000 2100", 63]], "not the short one with the same start")
   send(store, 3, sport(Numbers.TYPED))
   assert.equal(store.chosenSports().size, 0)
 })
@@ -154,6 +166,30 @@ test("HRV after 18:00 belongs to the next day, on the clock of the phone", () =>
   const H = 3_600_000
   send(store, 1, { type: "hrv", source: "a", day: 0, rows: [[16 * H, 16 * H, 0, 30], [17 * H, 17 * H, 3600, 40], [23 * H, 23 * H, 3600, 60]] })
   assert.deepEqual(store.days("hrv"), [[0, 30, "a"], [1, 50, "a"]])
+})
+
+test("breathing counts during sleep only, and blood pressure only as a pair", () => {
+  const store = newStore(), H = 3_600_000
+  const sleep = (start, end) => [start * H, end * H, 0, "", ""]
+  const at = (type, ...rows) => ({ type, source: "a", day: 0, rows: rows.map(([hour, value]) => [hour * H, hour * H, 0, value]) })
+  send(store, 1, { type: "sleep", source: "a", day: 0, rows: [sleep(1, 4), sleep(3, 5), sleep(6, 8)] },
+    at("respiratory_rate", [0.5, 30], [2, 14], [3.5, 16], [5.5, 30], [7, 15], [12, 30]), at("systolic", [9, 120], [10, 130]), at("diastolic", [9, 80], [11, 90]))
+  assert.deepEqual(store.asleep("respiratory_rate", [...store.nights().values()]), [[0, 15, "a"]])
+  assert.deepEqual(store.bloodPressure().map((r) => [r.time, r.upper, r.lower]), [[9 * H, 120, 80]])
+})
+
+test("an activity is filled up from others, but not from another app's devices", () => {
+  const store = newStore(), M = 60_000
+  const during = (type, source, value) => ({ type, source, day: 0, rows: [[0, 30 * M, 0, value]] })
+  const activity = (source) => ({ type: "activity", source, day: 0, rows: [[0, 30 * M, 0, "", ""]] })
+  const rower = { source: "app/Rower", start: 0, end: 30 * M }, band = { ...rower, source: "app/Band" }
+  send(store, 1, activity(rower.source), activity(band.source), during("sport", rower.source, 1), during("distance", rower.source, 6000), during("distance", band.source, 5000),
+    during("active_calories", band.source, 300), during("power", "app/Meter", 150), during("elevation_gained", "other", 9))
+  const { facts, borrowed } = store.details([rower, band])
+  assert.deepEqual(facts, [["Distance", "6,000 m"], ["Average pace", "2:30 /500 m"], ["Average power", "150 W"], ["Active calories", "300 kcal"]])
+  assert.deepEqual(borrowed, [["app/Meter", "power"], ["app/Band", "calories"]])
+  assert.deepEqual(store.details([band]).facts.map(([name]) => name), ["Distance", "Average speed", "Average power", "Active calories"])
+  assert.equal(store.details([rower, band], 5).facts[1][1], "12.0 km/h")
 })
 
 test("the copy for the backup is complete, and renewed when it is old", t => {
@@ -196,6 +232,8 @@ test("the dashboard answers its owner only", async () => {
     assert.equal(summary.days.weight.length > 60, true)
     assert.equal(summary.days.heart_rate, undefined)
     assert.deepEqual([summary.days.waist.length, summary.days.right_thigh.length, summary.days.left_thigh], [10, 3, []])
+    assert.deepEqual(["respiratory_rate", "oxygen_saturation", "skin_temperature", "mindfulness"].map((type) => summary.days[type].length), [69, 69, 62, 35])
+    assert.equal(summary.bloodPressure.length, 36)
     const [{ start, end, heart, zones, title, source, heartSource, others }] = summary.activities
     assert.equal(heart.length, 384)
     assert.deepEqual([title, source, heartSource, ...others.flatMap((r) => [r.source, r.heartSource])].map((s) => s.split("/")[1] ?? s), ["Rowing", "Concept2 PM5", "Polar H10", "Amazfit Helio Strap", "Amazfit Helio Strap"])
