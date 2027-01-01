@@ -12,12 +12,15 @@ import android.os.PowerManager
 import androidx.core.content.edit
 import io.github.meldgrove.health.core.Box
 import io.github.meldgrove.health.core.HOUR
+import io.github.meldgrove.health.core.FileProblem
 import io.github.meldgrove.health.core.Mailbox
 import io.github.meldgrove.health.core.Order
+import io.github.meldgrove.health.core.Restore
 import io.github.meldgrove.health.core.packageText
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.random.Random
 import kotlinx.coroutines.Job
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -71,7 +74,7 @@ class Sync(private val context: Context, private val store: Store) {
     }
 
     /** Sends until nothing is left. What fails stays on the list for the next time. */
-    fun send(highestHeartRate: Int, order: Order, onProgress: () -> Unit) {
+    fun send(highestHeartRate: Int?, order: Order, onProgress: () -> Unit) {
         val mailbox = mailbox?.takeIf { networkAllowed } ?: return
         val box = Box(mailbox.key)
         // A new mailbox, or an update has replaced the format and the server could not read what was on its way.
@@ -80,13 +83,15 @@ class Sync(private val context: Context, private val store: Store) {
             saved.edit(commit = true) { putInt("format", Box.FORMAT) }
         }
         // The same package without its number and sheets. A change of the order alone has to arrive too.
-        val settings = packageText(0, highestHeartRate, order, emptyList())
+        val settings = packageText(0, null, highestHeartRate, order, emptyList())
         val error = try {
             var fetched = call(mailbox, box, "status", null)
             while (true) {
+                // Before the sheets: under the number of a file, they may only go out after it was read.
+                val phone = phone
                 val sheets = store.waiting(PACKAGE)
                 if (sheets.isEmpty() && saved.getString("settings", null) == settings) break
-                val sealed = box.seal(packageText(nextNumber(), highestHeartRate, order, sheets.map { it.sheet.json() }))
+                val sealed = box.seal(packageText(nextNumber(), phone, highestHeartRate, order, sheets.map { it.sheet.json() }))
                 // Turned off or moved to another mailbox meanwhile: nothing more goes to this one.
                 if (this.mailbox != mailbox) return
                 fetched = call(mailbox, box, "packages", sealed)
@@ -103,6 +108,31 @@ class Sync(private val context: Context, private val store: Store) {
             "The mailbox could not be reached. The app tries again later."
         }
         if (this.mailbox == mailbox) saved.edit { putString("error", error) }
+    }
+
+    /**
+     * Tells phones apart. After a history was restored, the number that came with it. Null if this
+     * phone already sent before there were such numbers: the server then knows it has everything.
+     */
+    private val phone: Long?
+        get() {
+            if ("phone" !in saved && "number" !in saved) saved.edit(commit = true) { putLong("phone", Random.nextLong(1, 1L shl 53)) }
+            return saved.getLong("phone", 0).takeIf { it > 0 }
+        }
+
+    /**
+     * Stores what the person's server had, and tells it everything once more, now as the phone
+     * that has all of it. Returns how many values are new here.
+     */
+    fun restore(file: ByteArray): Pair<Int, Int?> {
+        val restore = Restore.open(file, mailbox?.key ?: throw FileProblem("Connect this phone to your server first."))
+        var count = 0
+        store.together { restore.read { count += store.restore(it) } }
+        if (count > 0 || phone != restore.phone) {
+            store.sendAll()
+            saved.edit(commit = true) { putLong("phone", restore.phone) }
+        }
+        return count to restore.highestHeartRate
     }
 
     /** Later than every number before, also after the app was installed again. */

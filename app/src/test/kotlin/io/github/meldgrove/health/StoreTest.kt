@@ -14,6 +14,7 @@ import io.github.meldgrove.health.core.Record
 import io.github.meldgrove.health.core.Sample
 import io.github.meldgrove.health.core.Session
 import io.github.meldgrove.health.core.SessionType
+import io.github.meldgrove.health.core.Sheet
 import io.github.meldgrove.health.core.SlotValue
 import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.Stage
@@ -617,6 +618,92 @@ class StoreTest {
         assertEquals(listOf(ZEPP to 0), store.waiting(1_000_000).map { it.sheet.source to it.sheet.rows.size })
         store.put(listOf(beats("a", 0..9, ZEPP)))
         assertEquals("the same file again", 15, count(Metric.HEART_RATE))
+    }
+
+    /** All that [store] would send. */
+    private fun sheets(store: Store = this.store) = store.apply { sendAll() }.waiting(10_000_000).map { it.sheet }.filter { it.rows.isNotEmpty() }.toSet()
+
+    @Test
+    fun `a new phone gets everything back, and the same file again changes nothing`() {
+        val night = Session(SessionType.SLEEP, 23 * HOUR, 30 * HOUR, 3600, stages = listOf(Stage(StageKind.DEEP, 23 * HOUR, 24 * HOUR)))
+        store.put(listOf(
+            beats("a", 0..9), Record(OPEN_SCALE, "s", listOf(one(Metric.WEIGHT, HOUR, 75.5), one(Metric.BODY_FAT, HOUR, 18.0))), Record(GADGETBRIDGE, "n", sessions = listOf(night)),
+            Record("cuff", "p", listOf(one(Metric.SYSTOLIC, HOUR, 120.0), one(Metric.DIASTOLIC, HOUR, 80.0))),
+            Record(GADGETBRIDGE, "t", listOf(Sample(Metric.STEPS, 0, HOUR, 0, 100.0), Sample(Metric.STEPS, 0, 2 * HOUR, 0, 50.0).copy(start = HOUR))),
+            Record(GADGETBRIDGE, "w", sessions = listOf(Session(SessionType.ACTIVITY, 5 * HOUR, 6 * HOUR, 0, "Row"))),
+        ))
+        store.type(LocalDate.ofEpochDay(1), 36 * HOUR, 0, mapOf(Metric.WAIST to 84.0, Metric.ALCOHOL to 0.0))
+        store.choose(store.sessions(SessionType.ACTIVITY, 0).map { it.second }, Sport.ROWING)
+        val all = sheets()
+        val phone = Store(ApplicationProvider.getApplicationContext(), null)
+        assertEquals(all.sumOf { it.rows.size }, phone.restore(all.toList()))
+        assertEquals(all, sheets(phone))
+        assertEquals(0, phone.restore(all.toList()))
+        assertEquals(all, sheets(phone))
+        assertEquals("what was typed can be changed", 85.0, phone.apply { type(LocalDate.ofEpochDay(1), 40 * HOUR, 0, mapOf(Metric.WAIST to 85.0)) }.days(Metric.WAIST, 0).single().value, 0.0)
+        assertEquals(mapOf((5 * HOUR to 6 * HOUR) to Sport.ROWING), phone.chosen())
+        // Deleted here, it does not come back with the same file.
+        phone.delete(phone.measurements(LocalDate.ofEpochDay(0)).first { it.source == OPEN_SCALE })
+        phone.delete(phone.bloodPressure(0).single())
+        assertEquals(0, phone.restore(all.toList()))
+        assertEquals(emptyList<BloodPressure>(), phone.bloodPressure(0))
+        phone.close()
+    }
+
+    @Test
+    fun `what was deleted after a restore stays away when its source delivers it`() {
+        val row = Session(SessionType.ACTIVITY, 5 * HOUR, 6 * HOUR, 0, "Row")
+        val all = listOf(
+            Record(OPEN_SCALE, "s", listOf(one(Metric.WEIGHT, HOUR, 75.5), one(Metric.BODY_FAT, HOUR, 18.0))),
+            Record(GADGETBRIDGE, "n", sessions = listOf(Session(SessionType.SLEEP, 1 * HOUR, 4 * HOUR, 0))),
+            Record(GADGETBRIDGE, "w", listOf(Sample(Metric.SPORT, row.start, row.end, 0, Sport.ROWING.id.toDouble())), listOf(row)),
+        )
+        store.put(all)
+        val file = sheets().toList()
+        val phone = Store(ApplicationProvider.getApplicationContext(), null)
+        phone.restore(file)
+        phone.delete(phone.measurements(LocalDate.ofEpochDay(0)).single())
+        phone.delete(GADGETBRIDGE, phone.sessions(SessionType.SLEEP, 0).map { it.second })
+        phone.delete(GADGETBRIDGE, listOf(row))
+        assertEquals("also the kind of activity", emptySet<Sheet>(), sheets(phone))
+        phone.put(all)
+        phone.put(all)
+        assertEquals(emptySet<Sheet>(), sheets(phone))
+        phone.close()
+    }
+
+    @Test
+    fun `the server learns that a day of the file is empty here`() {
+        fun steps(id: String, from: Long, to: Long) = listOf(Record(GADGETBRIDGE, id, listOf(Sample(Metric.STEPS, from, to, 0, 100.0))))
+        store.put(steps("a", 24 * HOUR - 10 * MINUTE, 24 * HOUR + 10 * MINUTE))
+        val phone = Store(ApplicationProvider.getApplicationContext(), null)
+        phone.put(steps("b", 24 * HOUR, 24 * HOUR + 5 * MINUTE))
+        assertEquals("the same time", 0, phone.restore(sheets().toList()))
+        phone.sendAll()
+        assertEquals(mapOf(0L to 0, 1L to 1), phone.waiting(10_000).associate { it.sheet.day to it.sheet.rows.size })
+        phone.close()
+    }
+
+    @Test
+    fun `what is here and in the file counts once, whichever comes first`() {
+        fun steps(id: String, vararg hours: Pair<Int, Int>) = Record(GADGETBRIDGE, id, hours.map { (from, to) -> Sample(Metric.STEPS, from * HOUR, to * HOUR, 0, 100.0) })
+        fun night(id: String, from: Int, to: Int) = Record(GADGETBRIDGE, id, sessions = listOf(Session(SessionType.SLEEP, from * HOUR, to * HOUR, 0)))
+        store.put(listOf(beats("a", 0..9), steps("s1", 8 to 9, 9 to 10), night("n1", 1, 7)))
+        val file = sheets().toList()
+        for (first in listOf(true, false)) {
+            val phone = Store(ApplicationProvider.getApplicationContext(), null)
+            // The same hour in two records, the night a bit longer, and new values.
+            val here = listOf(beats("x", 5..14), Record(GADGETBRIDGE, "y", listOf(Sample(Metric.STEPS, 9 * HOUR, 9 * HOUR + 30 * MINUTE, 0, 60.0), Sample(Metric.STEPS, 9 * HOUR + 30 * MINUTE, 10 * HOUR, 0, 50.0), Sample(Metric.STEPS, 12 * HOUR, 13 * HOUR, 0, 10.0))), night("z", 1, 8))
+            if (first) phone.put(here)
+            phone.restore(file)
+            if (!first) phone.put(here)
+            assertEquals(15, phone.heartRate(0, HOUR, by).size)
+            assertEquals(listOf(100.0, 60.0, 50.0, 10.0), phone.steps(0).map { it.second }.sortedBy { it.start }.map { it.value })
+            assertEquals(listOf(1 * HOUR to 8 * HOUR), phone.sessions(SessionType.SLEEP, 0).map { it.second.start to it.second.end })
+            phone.restore(file)
+            assertEquals(220.0, phone.steps(0).sumOf { it.second.value }, 0.0)
+            phone.close()
+        }
     }
 
     @Test

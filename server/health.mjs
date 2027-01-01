@@ -3,7 +3,7 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { hash, newKey, readToken, writeToken } from "./crypto.mjs"
+import { hash, newKey, readToken, sealAll, writeToken } from "./crypto.mjs"
 import { fetchPackages, retryUnreadable, Unreachable } from "./mailbox.mjs"
 
 const HELP = `Usage: node health.mjs <command>
@@ -11,6 +11,7 @@ const HELP = `Usage: node health.mjs <command>
   secrets FILE      makes the key if there is none, and writes what the mailbox needs to know to FILE
   mailbox ADDRESS   remembers the mailbox, such as https://health-mailbox.NAME.workers.dev, and tries it
   link              shows the code and the link that connect the phone. Keep them secret
+  restore FILE      writes everything stored here to FILE, encrypted, for a new phone
   fetch             fetches once
   run               fetches every minute, serves the dashboard, and keeps backup.db in the folder,
                     a copy for backup programs that is at most six hours old
@@ -87,6 +88,19 @@ const commands = {
       console.log(`\x1b[30;107m${line}\x1b[0m`)
     }
     console.log(`\n${link}\n\nWhoever has this can read your health data. Scan the code with the phone's camera,\nor copy the link and paste it in Health > Settings > Sources and encrypted copy.`)
+  },
+
+  async restore(file) {
+    if (!file) throw new Problem("Name a file, such as ~/health.restore.")
+    const config = connected()
+    const store = await openStore()
+    // What the old phone sent last has to be in the file.
+    await fetchPackages(config, store, folder)
+    const texts = store.restore()
+    store.close()
+    if (!texts.length) throw new Problem("Nothing is stored here yet.")
+    writeSecret(file, sealAll(config.key, texts))
+    console.log(`Written to ${file}. Connect the new phone with the link first, then bring the file there and choose it in\nHealth > Settings > Sources and encrypted copy > Restore from a file. Only a phone with the link can read it.`)
   },
 
   async fetch() {

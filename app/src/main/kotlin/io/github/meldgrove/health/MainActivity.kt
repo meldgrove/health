@@ -88,6 +88,8 @@ class MainActivity : ComponentActivity() {
 
     private val picker = registerForActivityResult(OpenDocument()) { uri -> uri?.let(app.zepp::open) }
 
+    private val restorePicker = registerForActivityResult(OpenDocument()) { uri -> uri?.let(app.restore::open) }
+
     private fun ask(permissions: List<String>) {
         val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         asksAgain = missing.any(::shouldShowRequestPermissionRationale)
@@ -164,6 +166,7 @@ class MainActivity : ComponentActivity() {
                 onOpenSettings = ::openSettings,
                 // Some apps hand over a ZIP without saying that it is one.
                 onPickZepp = { picker.launch(arrayOf("*/*")) },
+                onPickRestore = { restorePicker.launch(arrayOf("*/*")) },
                 offered = app.offered, pasteProblem = pasteProblem, onPaste = ::paste,
                 onAnswer = { yes ->
                     app.offered?.takeIf { yes }?.let {

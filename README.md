@@ -155,6 +155,19 @@ and the data **not encrypted** in `health.db`. A backup program should take
 `backup.db`, a complete copy that is at most six hours old, not `health.db`, which
 changes while it is read.
 
+### A new phone
+
+1. Update the server first: one older than the app lets the new phone replace full days.
+   Then install Health and connect it with the link, as in step 3 above. What the new phone
+   has is added to the copy and replaces nothing there.
+2. Once the old phone has sent for the last time, run on the server, in `server/`:
+   `node health.mjs restore ~/health.restore`. The file is encrypted.
+3. Bring it to the phone in any way, and choose it under Settings > Sources and encrypted
+   copy > Restore from a file. Then delete it in both places.
+
+Everything the server has comes back with its sources, also what you typed. The look of Today, which
+questions the journal asks and the other settings do not. Choosing the file again changes nothing.
+
 ## Privacy
 
 - **Internet:** the app connects to nothing until you accept the link of your own
@@ -171,8 +184,7 @@ changes while it is read.
   storage. It is left out of backups and deleted with the app. There is no
   export yet.
 - **Typed values and the answers in the journal exist only in this app.** With the encrypted copy they are also
-  on your server, but the way back to a phone is not built yet
-  ([#5](https://github.com/meldgrove/health/issues/5)).
+  on your server, and can come [back to a new phone](#a-new-phone).
 - **Kept until you delete it:** values stay when Gadgetbridge, openScale or
   Health Connect deletes them. You can delete a night, an activity, a
   measurement or a blood pressure reading in this app.

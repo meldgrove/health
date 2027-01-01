@@ -45,6 +45,8 @@
   [How it works](sync.md).
 - **One direction only.** The phone has the original, the server a copy. That needs
   no rules for conflicts.
+- **The way back is a file,** made on the server and chosen in the app. The mailbox stays
+  as it is, and nobody who gets into the server can change a phone. [How it works](sync.md#the-way-back).
 - **The link has its own scheme** (`meldgrove-health:`), so no website ever sees the
   key in it. Any website or app can offer such a link, so the app asks first.
 - **The app asks for the network on GrapheneOS.** There it is a permission, and an update

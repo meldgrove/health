@@ -4,7 +4,8 @@
 phone > encrypts > mailbox (Cloudflare) > server fetches, decrypts, stores > dashboard
 ```
 
-One direction only: nothing on the server changes the phone.
+One direction only: nothing on the server changes the phone, unless the person brings a
+file from there to [a new phone](#the-way-back).
 
 ## The key
 
@@ -40,7 +41,7 @@ type `sport` with the source `io.github.meldgrove.health`.
 A **package** holds many sheets as JSON:
 
 ```json
-{"version":1,"number":1800000000000,"highestHeartRate":190,"order":{"weight":["com.health.openscale"]},"sheets":[
+{"version":1,"number":1800000000000,"phone":4503599627370495,"highestHeartRate":190,"order":{"weight":["com.health.openscale"]},"sheets":[
   {"type":"weight","source":"com.health.openscale","day":20833,"rows":[[1800000000000,1800000000000,3600,75.5]]},
   {"type":"sleep","source":"example","day":20833,"rows":[[1800000000000,1800003600000,3600,"","L0-1800,D1800-3600"]]}]}
 ```
@@ -51,12 +52,32 @@ A **package** holds many sheets as JSON:
   When only this or `highestHeartRate` has changed, a package without sheets is sent.
 - `number` always grows. The server ignores a sheet with a lower number than the one
   it has, so an old package cannot bring back old values.
+- `phone` is a random number of each installation, or null if it sent before there were such
+  numbers: see [the way back](#the-way-back).
+- `highestHeartRate` is null until the person sets it. The server then keeps the one it has.
 - Encrypted: the format (one byte, 2), 12 bytes nonce, the encrypted text, 16 bytes
   tag; the additional data is `meldgrove-health package 2`. The text is its zipped length (4 bytes), the zipped
   JSON, and zeros up to a multiple of 4096 bytes, which hides the exact amount.
 
 `vectors/sealed.json` is an example. The database remembers which days changed and a
 hash of what was sent, so values that were only read again are not sent again.
+
+## The way back
+
+`node health.mjs restore FILE` writes everything the server has as packages like those of
+the phone, encrypted with the same key, each after its length in 4 bytes. Each says which part
+of how many it is, so a file that is not complete is refused. The app reads all of it or nothing.
+
+- **On the phone,** restored values are stored like those their source has deleted: they
+  stay until the source delivers the same again, which then takes their place. So nothing
+  counts twice, whichever comes first. What is already on the phone stays as it is, and so does
+  what was deleted there after an earlier restore.
+- **On the server,** a new phone often has only a part of a day. So a sheet replaces only
+  what the same phone sent before, and what it has for the same time; the rest of the day
+  stays. Only one phone replaces whole sheets: the one the
+  server had first, and after a restore the one that
+  has read the file. It knows its new `phone` number from there, and sends everything once more.
+- An old file also brings back what was deleted after it was made.
 
 ## Another algorithm
 
