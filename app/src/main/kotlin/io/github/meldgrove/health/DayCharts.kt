@@ -1,11 +1,14 @@
 package io.github.meldgrove.health
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.meldgrove.health.core.BloodPressure
@@ -99,13 +102,13 @@ fun PulseChart(data: Snapshot, height: Dp, touch: Touch?, usual: List<Usual?>? =
     }
 }
 
-/** The heart rate under the finger, and what happened then. */
-fun Snapshot.reading(touch: Offset): String {
+/** The chosen time with what happened then, and the heart rate. */
+fun Snapshot.pulseAt(touch: Offset): Pair<String, String?> {
     val time = chartFrom + (touch.x * (at(24) - chartFrom)).toLong()
-    if (time > System.currentTimeMillis()) return "${clock(time)} · later today"
+    if (time > System.currentTimeMillis()) return "${clock(time)} · later today" to null
     val during = activities.find { time >= it.session.start && time < it.session.end }?.name
         ?: nights[today]?.stages?.find { time >= it.start && time < it.end }?.kind?.title
-    return listOfNotNull(clock(time), closest(runs(heartRate), time)?.let { number(it.value) + " bpm" } ?: "no value", during).joinToString(" · ")
+    return listOfNotNull(clock(time), during).joinToString(" · ") to closest(runs(heartRate), time)?.let { Measure.HEART_RATE.text(it.value) }
 }
 
 private const val FIRST_HOUR = 5
@@ -133,7 +136,7 @@ fun StepsChart(data: Snapshot, height: Dp, touch: Touch?) {
     }
 }
 
-/** The number of steps at the finger. */
+/** The number of steps at the chosen time. */
 fun Snapshot.stepReading(touch: Offset): String {
     val minute = FIRST_HOUR * 60 + (touch.x * (24 - FIRST_HOUR) * 60).toInt() / 10 * 10
     val time = "%02d:%02d".format(minute / 60 % 24, minute % 60)
@@ -141,6 +144,10 @@ fun Snapshot.stepReading(touch: Offset): String {
     return "$time · " + (if (minute > steps.until) "no value yet" else Measure.STEPS.text(steps.at(today, minute) ?: 0.0)) + (steps.usual(minute)?.let { ", usually ${Measure.STEPS.range(it)}" } ?: "")
 }
 
-/** A heading that gives way to the value under the finger. */
+/** A line above a chart that gives way to what is chosen on it. */
 @Composable
-fun Reading(text: String?, otherwise: String, modifier: Modifier = Modifier) = Soft(text ?: otherwise, modifier.padding(bottom = 8.dp))
+fun Reading(touch: Touch, text: String?, otherwise: String, modifier: Modifier = Modifier) = Box(modifier.padding(bottom = 8.dp)) {
+    // Keeps its height, or the chart would move under the finger.
+    Soft(otherwise, if (text == null) Modifier else Modifier.alpha(0f).clearAndSetSemantics {})
+    if (text != null) Chosen(text, touch)
+}

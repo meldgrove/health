@@ -266,7 +266,7 @@ private fun OfEffort(data: Snapshot, medicine: Boolean, onSettings: () -> Unit, 
     Card {
         val touch = rememberTouch(data)
         Heading("Heart rate")
-        Reading(touch.value?.let(data::reading), "Since the evening before")
+        Reading(touch, touch.value?.let(data::pulseAt)?.let { (time, pulse) -> "$time · ${pulse ?: "no value"}" }, "Since the evening before")
         PulseChart(data, 130.dp, touch)
         Link("Activities", onActivities)
     }

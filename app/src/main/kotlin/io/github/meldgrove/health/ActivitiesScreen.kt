@@ -247,7 +247,7 @@ private fun Curve(
         val time = (at.x * length).toLong()
         "${time(time)} · ${closest(runs, session.start + time, shortestGap / 4)?.let { format(it.value) } ?: "no value"}"
     } ?: highest
-    Head(name, text, Modifier.padding(bottom = 4.dp))
+    Head(name, text, Modifier.padding(bottom = 4.dp), touch)
     Chart("$name during the activity, $highest", 96.dp, touch, right = 32.dp) {
         val air = maxOf((high - low) * .1, if (high == low) 1.0 else 0.0)
         val scale = Scale(low - air, high + air, plot, 0f)

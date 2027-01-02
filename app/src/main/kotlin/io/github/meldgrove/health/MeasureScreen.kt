@@ -87,7 +87,7 @@ fun MeasureScreen(
     if (measure == Measure.STEPS && data.steps != null) Card {
         val touch = rememberTouch(data)
         Heading("Through the day")
-        Reading(touch.value?.let(data::stepReading), "Band: what is usual at each time")
+        Reading(touch, touch.value?.let(data::stepReading), "Band: what is usual at each time")
         StepsChart(data, 130.dp, touch)
     }
     PeriodBar(period, onPeriod)
@@ -164,9 +164,10 @@ private fun PulseToday(data: Snapshot, app: HealthApp) = Card {
     }
     val touch = rememberTouch(data)
     val pulse = data.pulse
-    if (pulse == null) Missing() else Value(Measure.HEART_RATE.text(pulse.value), size = 46)
+    val chosen = touch.value?.let(data::pulseAt)
+    if (chosen != null) Value(chosen.second ?: NONE, size = 46) else if (pulse == null) Missing() else Value(Measure.HEART_RATE.text(pulse.value), size = 46)
     val now = if (pulse == null) data.last(Measure.HEART_RATE) else "at ${clock(pulse.start, pulse.offset)}"
-    Reading(touch.value?.let(data::reading), now + if (usual?.any { it != null } == true) ". Band: what is usual at each time" else "")
+    Reading(touch, chosen?.first, now + if (usual?.any { it != null } == true) ". Band: what is usual at each time" else "")
     PulseChart(data, 170.dp, touch, usual)
     Box(Modifier.padding(top = 12.dp)) { PinButton(Measure.HEART_RATE, app.tiles, app::arrange) }
 }
@@ -230,30 +231,43 @@ private fun TrendCard(data: Snapshot, measure: Measure, period: Period, end: Loc
     val trend = remember(data, measure, period, end) { data.trend(measure, period, end) }
     val touch = rememberTouch(trend)
     val average = trend.average
+    val chosen = touch.value?.let(trend::at)
     if (average == null) {
         Label(if (end != data.today || data.check.value(measure) == null) "No values in this period" else "Only today so far", 18, color = palette.soft)
         return@Card
     }
     if (period == Period.ALL) {
-        Soft(when (measure) { Measure.HEART_RATE -> "Average of each month, whole days"; Measure.MINDFULNESS -> "Average of each month, days with a session"; else -> "Average of each month" })
+        Soft(if (chosen != null) "Average of ${trend.time(chosen)}" else when (measure) { Measure.HEART_RATE -> "Average of each month, whole days"; Measure.MINDFULNESS -> "Average of each month, days with a session"; else -> "Average of each month" })
         val months = trend.points.mapNotNull { it.value }
-        Value(listOf(measure.text(months.min()), measure.text(months.max())).distinct().let { if (it.size == 1) it[0] else "${measure.short(months.min())} to ${it[1]}" }, size = 30)
-        Reading(touch.value?.let { trend.reading(it, measure) }, "Lowest to highest month")
+        val all = listOf(measure.text(months.min()), measure.text(months.max())).distinct().let { if (it.size == 1) it[0] else "${measure.short(months.min())} to ${it[1]}" }
+        Value(if (chosen == null) all else trend.points[chosen].value?.let(measure::text) ?: NONE, size = 30)
+        Reading(touch, chosen?.let { "All months: $all" }, "Lowest to highest month")
         TrendChart(trend, measure, 150.dp, touch)
         Soft(listOfNotNull("A point is the average of a month", DEVICES.takeIf { trend.devices.isNotEmpty() }, gapNote(measure, trend)).joinToString(". "), Modifier.padding(top = 6.dp), 13)
         return@Card
     }
-    Soft(when (measure) { Measure.HEART_RATE -> "Average of whole days"; Measure.MINDFULNESS -> "Average of days with a session"; else -> "Average" })
-    Value(measure.text(average), size = 34)
+    Soft(
+        when {
+            // A day that is not over is no low one.
+            chosen != null -> trend.time(chosen) + if (measure.running && trend.points[chosen].let { it.from == it.to && it.to == data.today }) ", so far" else ""
+            measure == Measure.HEART_RATE -> "Average of whole days"
+            measure == Measure.MINDFULNESS -> "Average of days with a session"
+            else -> "Average"
+        },
+    )
+    Value(if (chosen == null) measure.text(average) else trend.points[chosen].value?.let(measure::text) ?: NONE, size = 34)
     val before = when {
         // It is a difference already.
         measure == Measure.SKIN -> "Each night next to the 60 before it"
         else -> trend.change?.let { measure.change(it, "the ${period.before}").replaceFirstChar(Char::uppercase) } ?: "Nothing to compare with before"
     }
-    Reading(touch.value?.let { trend.reading(it, measure) }, before)
+    Reading(touch, chosen?.let { "Average: ${measure.text(average)}" }, before)
     TrendChart(trend, measure, 150.dp, touch, today = end == data.today)
     Legend(period, gapNote(measure, trend))
 }
+
+/** In the place of a chosen value. */
+private const val NONE = "No value"
 
 private const val DEVICES = "Dashed line: another device from here on, so the two sides can't be compared"
 
@@ -279,9 +293,10 @@ private fun PressureTrend(data: Snapshot, period: Period, end: LocalDate) = Card
         Label("No values in this period", 18, color = palette.soft)
         return@Card
     }
-    Soft("Average")
-    Value(average, size = 34)
-    Reading(touch.value?.let { at -> upper.reading(at) { pressure(upper.points[it].value, lower.points[it].value) } }, "Upper and lower, as the average of each ${if (period == Period.ALL) "month" else "day"}")
+    val chosen = touch.value?.let(upper::at)
+    Soft(if (chosen == null) "Average" else upper.time(chosen))
+    Value(if (chosen == null) average else pressure(upper.points[chosen].value, lower.points[chosen].value) ?: NONE, size = 34)
+    Reading(touch, chosen?.let { "Average: $average" }, "Upper and lower, as the average of each ${if (period == Period.ALL) "month" else "day"}")
     PressureChart(data, period, 150.dp, touch, end)
     if (period != Period.ALL) Legend(period) else if (upper.devices.isNotEmpty()) Soft(DEVICES, Modifier.padding(top = 6.dp), 13)
 }

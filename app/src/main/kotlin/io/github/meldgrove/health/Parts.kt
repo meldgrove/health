@@ -252,10 +252,19 @@ fun Heading(text: String, modifier: Modifier = Modifier) = Label(text, 19, modif
 
 /** A name on the left, a short text on the right. */
 @Composable
-fun Head(name: String, right: String, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+fun Head(name: String, right: String, modifier: Modifier = Modifier, touch: Touch? = null) = Row(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
     Label(name, 16, Modifier.weight(1f), FontWeight.SemiBold)
     // A share of its own, or a long text leaves the name no room when the text is large.
-    if (right.isNotEmpty()) Soft(right, Modifier.weight(1.2f), align = TextAlign.End)
+    if (touch?.value != null && right.isNotEmpty()) Chosen(right, touch, Modifier.weight(1.2f), Arrangement.End) else if (right.isNotEmpty()) Soft(right, Modifier.weight(1.2f), align = TextAlign.End)
+}
+
+/** What is chosen on a chart, with a cross. A tap on it goes back to everything. */
+@Composable
+fun Chosen(text: String, touch: Touch, modifier: Modifier = Modifier, side: Arrangement.Horizontal = Arrangement.Start, size: Int = 14) = Row(
+    modifier.clickable(onClickLabel = "Choose nothing", role = Role.Button) { touch.value = null }, side, Alignment.CenterVertically,
+) {
+    Soft(text, Modifier.weight(1f, fill = false).padding(end = 6.dp), size)
+    Icon(Sign.CLOSE, palette.soft, 14.dp)
 }
 
 @Composable

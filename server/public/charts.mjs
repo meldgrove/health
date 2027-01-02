@@ -1,4 +1,4 @@
-// Charts as SVG. Every chart shows single values under the pointer.
+// Charts as SVG. Every chart shows single values under the pointer, and most keep the one that was clicked.
 const NS = "http://www.w3.org/2000/svg"
 
 /** An SVG or HTML element. children: elements or texts. */
@@ -16,13 +16,25 @@ export function el(name, attributes = {}, ...children) {
 
 /**
  * draw(plot) draws again whenever the width changes. onPoint gets the place
- * from 0 to 1 along the plot, or null. right: room for labels beside it.
+ * from 0 to 1 along the plot, or null, and if one was clicked, what lets go of it.
+ * right: room for labels beside it. slots: so many values stand side by side, and
+ * the line goes through their middle. keep: whether a click keeps a place.
  */
-export function chart({ label, height, axis = 22, right = 0, draw, onPoint }) {
+export function chart({ label, height, axis = 22, right = 0, slots, keep = true, draw, onPoint }) {
   const svg = el("svg", { role: "img", "aria-label": label, height: height + axis })
   let width = 0
   let cross = null
+  let shown = null, kept = null
   const wide = () => width - right
+  const mark = () => {
+    if (shown !== null) for (const x of ["x1", "x2"]) cross.setAttribute(x, (slots ? (Math.min(Math.floor(shown * slots), slots - 1) + 0.5) / slots : shown) * wide())
+    cross.setAttribute("visibility", shown === null ? "hidden" : "visible")
+  }
+  const point = (at) => {
+    shown = at
+    mark()
+    onPoint(at, kept === null ? undefined : () => { kept = null; point(null) })
+  }
   const render = () => {
     svg.replaceChildren()
     cross = el("line", { y1: 0, y2: height, stroke: "var(--soft)", visibility: "hidden" })
@@ -54,19 +66,18 @@ export function chart({ label, height, axis = 22, right = 0, draw, onPoint }) {
       }
     })
     svg.append(cross)
+    mark()
   }
   new ResizeObserver(([entry]) => {
     const now = Math.floor(entry.contentRect.width)
     if (now && now !== width) { width = now; render() }
   }).observe(svg)
   if (onPoint) {
-    svg.addEventListener("pointermove", (event) => {
-      const at = Math.min(Math.max((event.clientX - svg.getBoundingClientRect().left) / wide(), 0), 1)
-      for (const x of ["x1", "x2"]) cross.setAttribute(x, at * wide())
-      cross.setAttribute("visibility", "visible")
-      onPoint(at)
-    })
-    for (const end of ["pointerleave", "pointercancel"]) svg.addEventListener(end, () => { cross.setAttribute("visibility", "hidden"); onPoint(null) })
+    const place = (event) => Math.min(Math.max((event.clientX - svg.getBoundingClientRect().left) / wide(), 0), 1)
+    svg.addEventListener("pointermove", (event) => point(place(event)))
+    // Scrolling with a finger ends with pointercancel instead, so it keeps nothing.
+    if (keep) svg.addEventListener("pointerup", (event) => { if (event.button === 0) point(kept = place(event)) })
+    for (const end of ["pointerleave", "pointercancel"]) svg.addEventListener(end, () => point(kept))
   }
   return svg
 }

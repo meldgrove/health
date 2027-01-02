@@ -118,7 +118,7 @@ private fun NightCard(night: Night, check: DayCheck) = Card {
     val touch = rememberTouch(night)
     val length = night.end - night.start
     Reading(
-        touch.value?.let { at ->
+        touch, touch.value?.let { at ->
             val time = night.start + (at.x * length).toLong()
             "${clock(time, night.offsetAt(time))} · ${night.stages.find { time >= it.start && time < it.end }?.kind?.title ?: "no value"}"
         }, whole, Modifier.padding(top = 14.dp),
@@ -236,7 +236,7 @@ private fun PulseCard(night: Night, store: Store, order: Order) {
         val length = night.end - night.start
         fun x(time: Long) = (time - night.start).toFloat() / length
         Reading(
-            touch.value?.let { at ->
+            touch, touch.value?.let { at ->
                 val time = night.start + (at.x * length).toLong()
                 "${clock(time, night.offsetAt(time))} · ${closest(runs, time)?.let { number(it.value) + " bpm" } ?: "no value"}"
             }, lowest.replaceFirstChar { it.uppercase() },
@@ -259,15 +259,16 @@ fun NightsCard(data: Snapshot, count: Int, title: String = "Falling asleep and w
     val touch = rememberTouch(data, end)
     Heading(title)
     top()
+    val chosen = touch.value?.let { days[(it.x * count).toInt().coerceAtMost(count - 1)] }
     Reading(
-        touch.value?.let { days[(it.x * count).toInt().coerceAtMost(count - 1)] }?.let { day ->
+        touch, chosen?.let { day ->
             "${day.format(DAY_MONTH)} · " + (asleep[day]?.let { "${Measure.FELL_ASLEEP.text(it)} to ${Measure.WOKE_UP.text(awake.getValue(day))}" } ?: "no value")
         }, if (end == data.today) "Last $count nights. Bands: your usual times" else "$count nights to ${end.format(DAY_MONTH_YEAR)}. Bands: what was usual",
     )
     val shown = days.filter { it in asleep }
     val first = minOf(-HOUR.toDouble(), shown.minOfOrNull { asleep.getValue(it) } ?: 0.0) - HOUR / 4
     val bottom = maxOf(8.0 * HOUR, shown.maxOfOrNull { awake.getValue(it) } ?: 0.0) + HOUR / 4
-    Chart("Falling asleep and waking in the $count nights to ${end.format(DAY_MONTH_YEAR)}", 150.dp, touch, right = 40.dp) {
+    Chart("Falling asleep and waking in the $count nights to ${end.format(DAY_MONTH_YEAR)}", 150.dp, touch, right = 40.dp, line = false) {
         fun y(time: Double) = ((time - first) / (bottom - first) * plot).toFloat()
         for ((values, usual) in listOf(asleep, awake).map { it to Usual.of(it, end, sources = data.sources[Measure.SLEEP]) }) if (usual != null && values.isNotEmpty()) {
             bar(0f, y(usual.low), wide, maxOf(2.dp.toPx(), y(usual.high) - y(usual.low)), colors.sleep.copy(alpha = .15f))
@@ -275,10 +276,11 @@ fun NightsCard(data: Snapshot, count: Int, title: String = "Falling asleep and w
         for (hour in -12..20 step 4) if (hour * HOUR >= first && hour * HOUR <= bottom) grid(y(hour.toDouble() * HOUR), "%02d:00".format((hour + 24) % 24))
         val slot = wide / count
         val thick = minOf(12.dp.toPx(), slot - 2.dp.toPx())
+        if (chosen != null) cursor((days.indexOf(chosen) + .5f) * slot)
         days.forEachIndexed { i, day ->
             val from = asleep[day]
             if (from == null) write("–", (i + .5f) * slot, y(3.0 * HOUR))
-            else bar((i + .5f) * slot - thick / 2, y(from), thick, y(awake.getValue(day)) - y(from), colors.sleep.copy(alpha = if (day == data.today) 1f else .55f), 6.dp)
+            else bar((i + .5f) * slot - thick / 2, y(from), thick, y(awake.getValue(day)) - y(from), colors.sleep.copy(alpha = if (day == (chosen ?: data.today)) 1f else .55f), 6.dp)
         }
         axis(listOf(0f to days.first().format(DAY_MONTH), wide to if (end == data.today) "today" else end.format(DAY_MONTH)))
     }

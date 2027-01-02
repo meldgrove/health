@@ -78,12 +78,13 @@ private fun Nights(data: Snapshot, compared: Finding.Compared, color: Color) = C
     val begin = data.today.minusDays(Finding.DAYS - 1)
     fun ago(night: Finding.Counted) = ChronoUnit.DAYS.between(begin, night.day) / (Finding.DAYS - 1f)
     Heading("Night by night")
+    val chosen = touch.value?.let { at -> compared.nights.minBy { abs(ago(it) - at.x) } }
     Reading(
-        touch.value?.let { at -> compared.nights.minBy { abs(ago(it) - at.x) } }?.let { "${it.day.format(DAY_MONTH)} · ${if (it.more) compared.moreName else compared.lessName} · ${outcome.text(it.value)}" },
+        touch, chosen?.let { "${it.day.format(DAY_MONTH)} · ${if (it.more) compared.moreName else compared.lessName} · ${outcome.text(it.value)}" },
         "The lines are the middle of each kind, in the older and the newer half",
     )
-    Chart("${outcome.title} on ${compared.nights.size} nights, each with its kind", 140.dp, touch, right = 40.dp) {
-        // The same place as the finger looks for.
+    Chart("${outcome.title} on ${compared.nights.size} nights, each with its kind", 140.dp, touch, right = 40.dp, line = false) {
+        // The same place as a tap looks for.
         fun x(night: Finding.Counted) = wide * ago(night)
         val measure = outcome.measure
         val (low, high) = measure?.scale(compared.nights.map { it.value }) ?: (Rating.SCALE.first.toDouble() to Rating.SCALE.last.toDouble())
@@ -93,6 +94,10 @@ private fun Nights(data: Snapshot, compared: Finding.Compared, color: Color) = C
         for (half in compared.halves) for (more in listOf(false, true)) {
             val middle = median(half.filter { it.more == more }.map { it.value }) ?: continue
             drawLine(if (more) colors.ink else colors.soft, Offset(x(half.first()), scale.y(middle)), Offset(x(half.last()), scale.y(middle)), 2.5.dp.toPx())
+        }
+        if (chosen != null) {
+            cursor(x(chosen))
+            end(Offset(x(chosen), scale.y(chosen.value)), colors.ink)
         }
         axis(listOf(0f to begin.format(DAY_MONTH), wide / 2 to begin.plusDays(Finding.DAYS / 2).format(DAY_MONTH), wide to "today"))
     }

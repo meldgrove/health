@@ -57,7 +57,7 @@ private fun Values(data: Snapshot, marks: List<Marks>) = Card {
         if (mark != null) mark.days.count { it >= begin }.let { Soft("${mark.after}${mark.detail?.let { ", $it" }.orEmpty()}: $it ${if (it == 1) "night" else "nights"}, marked on the morning after", Modifier.padding(top = 8.dp), 13) }
     }
     val shown = DayCheck.MAIN.filter { it.name in names }
-    // One finger reads all of them.
+    // One tap reads all of them.
     val touch = rememberTouch(data, period)
     if (shown.isEmpty()) Soft("Choose at least one value.", Modifier.padding(top = 14.dp))
     val trends = remember(data, chosen, period) { shown.map { data.trend(it, period) } }
@@ -65,10 +65,11 @@ private fun Values(data: Snapshot, marks: List<Marks>) = Card {
         val trend = trends[i]
         Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Name(measure, Modifier.weight(1f))
-            Soft(touch.value?.let { trend.reading(it, measure) } ?: trend.average?.let { "average ${measure.text(it)}" } ?: "no values", size = 13)
+            val at = touch.value
+            if (at != null) Chosen(trend.reading(at, measure), touch, size = 13) else Soft(trend.average?.let { "average ${measure.text(it)}" } ?: "no values", size = 13)
         }
         TrendChart(trend, measure, 64.dp, touch, dates = i == shown.lastIndex, marks = mark?.days.orEmpty())
     }
     val gaps = shown.zip(trends).firstNotNullOfOrNull { (measure, trend) -> gapNote(measure, trend) }
-    if (shown.isNotEmpty()) Soft(listOfNotNull(gaps, "Hold a finger on a chart to read the same day in all of them.").joinToString(". "), Modifier.padding(top = 8.dp), 13)
+    if (shown.isNotEmpty()) Soft(listOfNotNull(gaps, "Tap a chart to read the same day in all of them.").joinToString(". "), Modifier.padding(top = 8.dp), 13)
 }

@@ -24,9 +24,10 @@ The pictures show invented data.
 | Journal | Off until you start it. Each morning it asks how you feel, how well you slept and how ready you are, from 1 to 10, whether something unusual disturbed the night, such as noise, and what the day before was like, such as alcohol, the last caffeine or stress. You choose from 29 questions. Until you save or skip, Today does not show your values, so that they don't change your answer. You can answer or correct any day later: the page Journal lists the last two weeks. |
 | Settings | At the top of each page. Sources: one line for each app and import, with what it may read and what has arrived, and which device counts first for each type. Encrypted copy: on or off, and restoring on a new phone. Profile: birthday, sex, height, sleep you need, highest heart rate for effort and zones, heart rate medicine and dominant hand, all optional. Also the questions of the journal, and how often you are asked to measure. |
 
-Hold a finger on a chart to see single values. A missing value is shown as
-missing, never as 0. In trends of daily values, such days are grey. The app gives no
-advice.
+Tap a chart, or drag sideways, to see a single value. It stays until you tap the
+cross. On the dashboard, point at a chart, or click to keep a value. A missing value
+is shown as missing, never as 0. In trends of daily values, such days are grey. The
+app gives no advice.
 
 ### Worked out from height and tape
 
