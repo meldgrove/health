@@ -189,14 +189,10 @@ fun History(data: Snapshot, app: HealthApp, measure: Measure, period: Period, en
     BackToToday(data, if (period == Period.ALL) data.today else end, onEnd)
 }
 
-/**
- * Shows [content] once all values are read that it needs: also the period that it is compared with and the calendar below,
- * and before these what was usual, which skin temperature and scores are worked out from.
- */
+/** Shows [content] once all values are read that it needs; see [Snapshot.reads]. */
 @Composable
 fun Older(data: Snapshot, app: HealthApp, measure: Measure, period: Period, end: LocalDate, content: @Composable () -> Unit) {
-    // Today is as far as it always was: nothing waits there.
-    val there = data.since == null || period != Period.ALL && (end == data.today || data.begins(measure, end) && data.reaches(minOf(period.start(end).minusDays(period.days.toLong()), end.minusDays(CALENDAR)).minusDays(Usual.DAYS)))
+    val there = data.reads(measure, end, period)
     LaunchedEffect(there) { if (!there) app.readAll() }
     if (there) content() else Card { Soft("Reading older values …") }
 }

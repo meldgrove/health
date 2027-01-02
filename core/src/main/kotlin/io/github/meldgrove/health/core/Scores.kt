@@ -83,6 +83,9 @@ data class SleepParts(
         const val NEED = 8 * HOUR
         val NEEDS = 6 * HOUR..10 * HOUR
 
+        /** How long the person needs to sleep. */
+        fun need(profile: Profile): Long = (profile.sleepNeed ?: NEED).coerceIn(NEEDS)
+
         /** From this share on, sleep counts as good (National Sleep Foundation, 2017). */
         const val WELL = .85
         private const val LONGEST_CATCH_UP = HOUR
