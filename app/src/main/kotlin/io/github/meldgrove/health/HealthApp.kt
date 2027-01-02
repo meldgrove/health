@@ -381,6 +381,8 @@ class HealthApp : Application() {
      * permission of its own.
      */
     fun read(background: Boolean = false): Job {
+        // While the last one is only sending, nothing else counts up.
+        if (work?.isActive == true && !reading) again++
         changes.value++
         work?.takeIf { it.isActive }?.let { return it }
         reading = true
