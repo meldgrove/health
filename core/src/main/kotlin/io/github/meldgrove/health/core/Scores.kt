@@ -148,14 +148,18 @@ class EffortTimes(private val today: LocalDate, private val by: Comparator<Strin
             if (worn.isNotEmpty() && it.start <= worn.last()[1]) worn.last()[1] = maxOf(worn.last()[1], end) else worn += longArrayOf(it.start, end)
         }
         // Of a reading that lasts into the time of the strap only what is before and after it counts, or that time would count twice.
-        val rest = sources.getValue(main).withLengths().flatMap { (it, length) ->
+        val rest = ArrayList<Pair<Sample, Double>>(sources.getValue(main).size)
+        for ((it, length) in sources.getValue(main).withLengths()) {
             val end = minOf(it.start + (length * MINUTE).toLong(), it.midnight)
-            val during = worn.filter { (from, to) -> from < end && to > it.start }
-            val starts = listOf(it.start) + during.map { (_, to) -> to }
-            val ends = during.map { (from, _) -> from } + end
-            starts.zip(ends).filter { (from, to) -> to > from }.map { (from, to) -> it.copy(start = from) to (to - from).toDouble() / MINUTE }
+            var from = it.start
+            fun add(to: Long) { if (to > from) rest += (if (from == it.start) it else it.copy(start = from)) to (to - from).toDouble() / MINUTE }
+            for ((begun, ended) in worn) if (begun < end && ended > it.start) {
+                add(begun)
+                from = ended
+            }
+            add(end)
         }
-        val counted = (strap.withLengths() + rest).sortedBy { (it, _) -> it.start }
+        val counted = if (strap.isEmpty()) rest else (strap.withLengths() + rest).sortedBy { (it, _) -> it.start }
         val points = DoubleArray(DAY + 1)
         val measured = DoubleArray(DAY + 1)
         // So many minutes have passed since midnight: an hour more or less than the clock says after it was changed.
@@ -248,7 +252,8 @@ data class Agreement(val mornings: Int, private val together: Double?) {
             val a = ranks(both.map(scores::getValue))
             val b = ranks(both.map(rated::getValue))
             val width = if (both.isEmpty()) 0.0 else spread(a) * spread(b)
-            val together = if (width == 0.0) null else a.zip(b).map { (x, y) -> (x - a.average()) * (y - b.average()) }.average() / width
+            val middle = a.average() to b.average()
+            val together = if (width == 0.0) null else a.zip(b).map { (x, y) -> (x - middle.first) * (y - middle.second) }.average() / width
             return Agreement(both.size, together)
         }
     }

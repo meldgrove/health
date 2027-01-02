@@ -21,11 +21,13 @@ fun runs(readings: List<Sample>, shortest: Long = 20 * MINUTE): List<List<Sample
  */
 fun lengths(readings: List<Sample>, end: Long? = null, shortest: Long = 2 * MINUTE): List<Long> {
     var before = Long.MAX_VALUE
-    return readings.mapIndexed { i, it ->
-        val distance = ((if (i < readings.lastIndex) readings[i + 1].start else end) ?: Long.MAX_VALUE) - it.start
-        val length = if (distance <= shortest || !readings.isGap(i, distance)) distance.coerceAtLeast(0) else minOf(before, readings.usualDistance(i).coerceAtLeast(1))
-        length.also { before = it }
+    val lengths = LongArray(readings.size)
+    for (i in readings.indices) {
+        val distance = (if (i < readings.lastIndex) readings[i + 1].start else end ?: Long.MAX_VALUE) - readings[i].start
+        before = if (distance <= shortest || !readings.isGap(i, distance)) distance.coerceAtLeast(0) else minOf(before, readings.usualDistance(i).coerceAtLeast(1))
+        lengths[i] = before
     }
+    return lengths.asList()
 }
 
 /** The average over time: a device may measure every minute and then every second, and each minute counts the same. */

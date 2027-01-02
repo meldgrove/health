@@ -257,4 +257,18 @@ class DaysTest {
         assertEquals("or the chart would be empty", LocalDate.of(2024, 1, 2), end(LocalDate.of(2024, 1, 2)))
         assertEquals("not over yet", today, end(today))
     }
+
+    @Test
+    fun `a reading counts once for a night, also if its stretches overlap`() {
+        fun beat(hour: Int, value: Double) = Sample(Metric.HRV, at(10, hour), at(10, hour), 0, value)
+        val nights = Night.of(listOf("a" to sleep(at(10, 0), at(10, 7)))).values
+        val readings = mapOf("a" to listOf(beat(1, 10.0), beat(2, 20.0), beat(3, 30.0), beat(5, 50.0), beat(6, 60.0)), "b" to listOf(beat(4, 40.0)))
+        val day = LocalDate.of(2026, 1, 10)
+        // The end is not part of a stretch, and they can come in any order.
+        assertEquals(listOf(DayValue(day, "a", 27.5) to 4), during(readings, nights) { listOf(at(10, 5) to at(10, 6), at(10, 2) to at(10, 4), at(10, 1) to at(10, 3)) })
+        assertEquals(setOf("a"), often(during(readings, nights) { it.sleep }))
+        assertEquals("nothing is no 0", emptyList<Any>(), during(readings, nights) { listOf(at(10, 8) to at(10, 9)) })
+        val breaths = mapOf("a" to listOf(beat(1, 15.0), beat(2, 15.0), beat(3, 15.3), beat(4, 15.3)))
+        assertEquals("nothing gets lost, or it would show as 15.1", 15.15, during(breaths, nights) { it.sleep }.single().first.value, 0.0)
+    }
 }

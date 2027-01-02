@@ -26,11 +26,17 @@ A SQLite database in the app's private storage. The code is
 | `sample` | one number at one time, or for a stretch of time. The types and their units are in [`Data.kt`](../core/src/main/kotlin/io/github/meldgrove/health/core/Data.kt) |
 | `session` | something with a beginning and an end: sleep with its stages, an activity, or mindfulness |
 | `progress` | where reading goes on for one type, and what went wrong last time; also that the activities were read again after more kinds were added |
+| `packed` | the readings of one type, day and source together, a second time, for the types with many of them such as heart rate |
+| `packed_until` | the first day of a type that is not packed yet |
 | `waiting` | a day of one type and source that changed since it was last sent; triggers fill it |
 | `sent` | a hash of what was last sent for such a day |
 
 `waiting` and `sent` belong to the [encrypted copy](sync.md).
 
+- **Packed days** are only there to be read fast, and say exactly the same as `sample`, which
+  counts. Days before today are packed after the screens have their values. When a value of a packed day is
+  added or deleted, a trigger removes the packed days from there on, so what is deleted is gone in both. Then the
+  single values are read until the days are packed again. Whoever writes to `sample` needs nothing else for that.
 - **Heart rate** is stored per reading, not per record. Gadgetbridge writes many
   readings into one record without a stable id. If it groups them differently next
   time, the readings still have the same times. The same goes for skin temperature,

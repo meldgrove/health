@@ -25,8 +25,10 @@ import io.github.meldgrove.health.core.TYPED
 import io.github.meldgrove.health.core.ZEPP
 import io.github.meldgrove.health.core.pickSource
 import java.time.LocalDate
+import kotlin.random.Random
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -902,5 +904,123 @@ class StoreTest {
         assertEquals(
             mapOf((5 * HOUR + MINUTE to 6 * HOUR + 30 * MINUTE) to Sport.POWERLIFTING, (9 * HOUR to 9 * HOUR + 30 * MINUTE) to Sport.YOGA), store.chosen(),
         )
+    }
+
+    @Test
+    fun `packed days say the same as single values, whatever changes afterwards`() {
+        val today = LocalDate.now()
+        val midnight = today.toEpochDay() * 24 * HOUR
+        val sources = listOf("a", "a/Watch", "b//manual")
+        val metrics = listOf(Metric.HEART_RATE, Metric.STEPS, Metric.HRV, Metric.SKIN_TEMPERATURE)
+        for (seed in 1..6) Store(ApplicationProvider.getApplicationContext(), null).use { packed ->
+            Store(ApplicationProvider.getApplicationContext(), null).use { plain ->
+                val random = Random(seed)
+                fun both(change: Store.() -> Unit) { packed.change(); plain.change() }
+                repeat(12) { round ->
+                    // Trips, clocks that were changed, a day with hardly anything, steps over midnight and into each other.
+                    val records = List(25) {
+                        val metric = metrics.random(random)
+                        val offset = listOf(3600, 7200, -43_200, 50_400, 20_700, -64_800, 64_800).random(random)
+                        val start = midnight - random.nextLong(50 * 24 * 60) * MINUTE + random.nextLong(3) * 1000
+                        val every = listOf(1, 5, 15).random(random) * MINUTE
+                        Record(sources.random(random), "${random.nextInt(150)}", List(if (metric == Metric.STEPS) 4 else random.nextInt(0, 120)) {
+                            val from = start + it * every
+                            Sample(metric, from, if (metric == Metric.STEPS) from + random.nextLong(40 * 60) * MINUTE else from, offset, if (random.nextBoolean()) random.nextInt(40, 180).toDouble() else random.nextDouble(200.0))
+                        }.distinctBy { it.start })
+                    }
+                    both { put(records) }
+                    val ids = List(5) { "${random.nextInt(150)}" }
+                    if (round % 3 == 1) both { gone(ids); corrected(ids) }
+                    if (round == 7) both { remove("b") }
+                    // Also while the clock of the phone is ahead or behind.
+                    if (round % 4 != 3) packed.pack(today.plusDays(random.nextLong(-3, 2)))
+                    val sleep = (0L..50).flatMap { ago -> listOf("a" to Session(SessionType.SLEEP, midnight - ago * 24 * HOUR - HOUR, midnight - ago * 24 * HOUR + 7 * HOUR, 3600, stages = listOf(Stage(StageKind.AWAKE, midnight - ago * 24 * HOUR + HOUR, midnight - ago * 24 * HOUR + 2 * HOUR)))) }
+                    val nights = Night.of(sleep)
+                    for (since in listOf(0, midnight - 20 * 24 * HOUR - 3 * HOUR - 1, midnight - HOUR)) {
+                        val to = since + random.nextLong(60 * 24) * HOUR
+                        val some = nights.filterKeys { it >= LocalDate.ofEpochDay(since / (24 * HOUR)) }.values
+                        fun Store.all() = listOf(
+                            averageHeartRates(since, today).sortedBy { "$it" }, heartRates(since, to).toSortedMap(), steps(since).sortedBy { "$it" }, days(Metric.STEPS, since).sortedBy { "$it" }, begins(since),
+                            heartRateByTime(since, 20).sortedBy { "$it" }, order(since).lists, asleep(Metric.HRV, some, since, nights.values).sortedBy { "$it" }, asleep(Metric.SKIN_TEMPERATURE, some, all = nights.values).sortedBy { "$it" },
+                            metrics.map { delivered(it).map { it.toString() }.sorted() }, span { it != "a" }, since { true },
+                        )
+                        plain.all().zip(packed.all()).forEachIndexed { i, (expected, actual) -> assertEquals("$seed, $round, $since, $i", expected, actual) }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `only a change counts as one`() {
+        val weight = Record(OPEN_SCALE, "w", listOf(one(Metric.WEIGHT, HOUR, 75.0), one(Metric.BODY_FAT, HOUR, 20.0)))
+        fun changes(work: Store.() -> Unit): Boolean = store.version.let { before -> store.work(); store.version != before }
+        assertEquals(true, changes { put(listOf(weight)) })
+        assertEquals("the same list again", false, changes { put(listOf(weight)); put(emptyList()); gone(emptyList()); corrected(emptyList()) })
+        assertEquals(false, changes { sendAll(); sent(waiting(1000)); pack(LocalDate.now()); save("x", Progress(null, 0, false, null)) })
+        assertEquals(true, changes { put(listOf(weight.copy(samples = weight.samples.take(1)))) })
+        assertEquals(listOf(0), listOf(count(Metric.BODY_FAT)))
+        assertEquals(true, changes { setPerson(Person(1, "Ada"), emptyList()) })
+        assertEquals(false, changes { setPerson(Person(1, "Ada"), listOf(Person(1, "Ada"))) })
+        assertEquals("a whole import, once others see it", true, changes { together { put(listOf(weight)) } })
+    }
+
+    @Test
+    fun `many changes together count once, and none if they fail`() {
+        val before = store.version
+        store.together { store.put(listOf(beats("a", 0..3))); store.put(listOf(beats("b", 5..8))) }
+        assertEquals(before + 1, store.version)
+        assertThrows(IllegalStateException::class.java) { store.together { store.put(listOf(beats("c", 10..12))); error("stop") } }
+        assertEquals(before + 1, store.version)
+    }
+
+    @Test
+    fun `of two records at the same time the same one counts each time`() {
+        val both = listOf(Record("x", "a", listOf(one(Metric.WEIGHT, HOUR, 60.0))), Record("x", "b", listOf(one(Metric.WEIGHT, HOUR, 90.0))))
+        repeat(3) {
+            store.put(both)
+            assertEquals(listOf(90.0), store.days(Metric.WEIGHT, 0).map { it.value })
+        }
+    }
+
+    @Test
+    fun `what is deleted does not stay in the packed days`() {
+        fun packed() = store.readableDatabase.rawQuery("SELECT count(*) FROM packed", null).use { it.moveToFirst(); it.getInt(0) }
+        store.put(listOf(beats("a", 0..9)))
+        store.pack(LocalDate.now())
+        assertEquals(1, packed())
+        store.remove("x")
+        assertEquals(1, packed())
+        store.remove(beats("a", 0..9).source)
+        assertEquals(0, packed())
+    }
+
+    @Test
+    fun `also the first days of all are packed`() {
+        store.put(listOf(Record("x", "a", listOf(Sample(Metric.HEART_RATE, 0, 0, -3600, 60.0), Sample(Metric.HEART_RATE, -50 * HOUR, -50 * HOUR, -64_800, 70.0), Sample(Metric.HEART_RATE, 36 * HOUR + 1, 36 * HOUR + 1, -46_800, 80.0)))))
+        fun all() = store.delivered(Metric.HEART_RATE) to store.heartRates(-100 * HOUR, 100 * HOUR)
+        val before = all()
+        assertEquals(3, before.first.single().count)
+        store.pack(LocalDate.now())
+        assertEquals(before, all())
+        store.put(listOf(Record("x", "b", listOf(Sample(Metric.HEART_RATE, -65 * HOUR, -65 * HOUR, -64_800, 90.0)))))
+        assertEquals(4, all().second.getValue("x").size)
+    }
+
+    @Test
+    fun `what is still to come is known`() {
+        store.put(listOf(beats("a", 0..9)))
+        assertEquals(listOf(true, false), listOf(8, 9).map { store.ahead(it * MINUTE) })
+    }
+
+    @Test
+    fun `nights keep their order, or averages would round differently`() {
+        fun night(source: String, day: Long) = source to Session(SessionType.SLEEP, day * 24 * HOUR, day * 24 * HOUR + 8 * HOUR, 0)
+        val nights = Night.of(listOf(night("b", 103), night("b", 104), night("a", 101), night("a", 102))).values
+        store.put((101L..104).flatMap { day -> listOf("b", "a").map { source -> Record(source, "$day", List(5) { one(Metric.RESPIRATORY_RATE, day * 24 * HOUR + it * HOUR, 14.0 + it) }) } })
+        val before = store.asleep(Metric.RESPIRATORY_RATE, nights)
+        assertEquals((101L..104).flatMap { day -> listOf(day to "b", day to "a") }, before.map { it.day.toEpochDay() to it.source })
+        store.pack(LocalDate.now())
+        assertEquals(before, store.asleep(Metric.RESPIRATORY_RATE, nights))
     }
 }

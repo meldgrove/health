@@ -215,7 +215,7 @@ private fun Pulse(activity: Activity, zones: Zones, touch: Touch) {
     val high = readings.maxOf { it.value }
     val lines = (40..220 step if (high - low > 60) 30 else 20).filter { it > low && it < high }
     Curve("Heart rate", activity.session, readings, palette.heart, touch, lines = lines) { number(it) + " bpm" }
-    val times = zones.times(readings, activity.session.end)
+    val times = remember(activity, zones) { zones.times(readings, activity.session.end) }
     ZoneBar(times, activity.session)
     FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(14.dp), Arrangement.spacedBy(4.dp)) {
         times.forEachIndexed { i, it ->
@@ -273,7 +273,7 @@ private fun Item(activity: Activity, zones: Zones, today: LocalDate, onOpen: () 
         val average = remember(activity) { average(activity.heartRate, activity.session.end) }
         if (average == null) Soft("No heart rate", size = 16, align = TextAlign.End) else Label(number(average) + " bpm", 16)
     }
-    if (activity.heartRate.isNotEmpty()) ZoneBar(zones.times(activity.heartRate, activity.session.end), activity.session)
+    if (activity.heartRate.isNotEmpty()) ZoneBar(remember(activity, zones) { zones.times(activity.heartRate, activity.session.end) }, activity.session)
 }
 
 @Composable
