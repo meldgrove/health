@@ -207,17 +207,15 @@ class HealthApp : Application() {
         sync.restoreJob()
         scope.launch {
             var shown: Any? = null
-            var ahead = false
             // One after the other: what is worked out is shown, also if something has changed meanwhile.
             changes.collect {
                 val basis = basis()
-                if (basis == shown && !ahead) return@collect
+                if (basis == shown) return@collect
                 // Before the first screen, which waits with the values until the journal is answered.
                 answers = withContext(Dispatchers.IO) { store.answers() }
                 // Two years of heart rate take a moment until they are packed, and Today does not need them.
                 val quick = snapshot != null || withContext(Dispatchers.IO) { store.packed(LocalDate.now()) }
                 if (!quick) snapshot = withContext(Dispatchers.IO) { load(RECENT, EFFORT, answers) }
-                val now = System.currentTimeMillis()
                 val all = withContext(Dispatchers.IO) { load(null, Finding.DAYS + 1, answers) }
                 if (snapshot == null) snapshot = all
                 val found = withContext(Dispatchers.Default) { Insights(Finding.of(all.days, answers, all.today), Change.of(all.days, all.today), Marks.of(all.days, answers, all.today)) }
@@ -225,7 +223,6 @@ class HealthApp : Application() {
                 snapshot = all
                 insights = found
                 shown = basis
-                ahead = withContext(Dispatchers.IO) { store.ahead(now) }
                 pack(all.today)
             }
         }
@@ -246,10 +243,13 @@ class HealthApp : Application() {
         }
     }
 
-    /** All that the [snapshot] is worked out from. As long as it is the same, the screens are right, unless something in there is still to come; see [Store.ahead]. */
+    /** All that the [snapshot] is worked out from. As long as it is the same, the screens are right. */
     private fun basis() = listOf(store.version, again, LocalDate.now(), ZoneId.systemDefault(), everything, zones, profile, orders.all)
 
-    /** Counts up when a setting is changed, which can also be back while the other one was in use. */
+    /**
+     * Counts up when a setting is changed, which can also be back while the other one was in use, and when reading is done: by then
+     * it is later, which some texts and values of today depend on.
+     */
     private var again = 0
 
     /** Whether somebody wants to see older values than those of [ALL]. */
@@ -391,6 +391,7 @@ class HealthApp : Application() {
                     if (!background || healthConnect.allowed(HealthConnect.BACKGROUND)) healthConnect.read { changes.value++ }
                 }
                 reading = false
+                again++
                 changes.value++
                 withContext(Dispatchers.IO) { copied { bpm, profile, order -> sync.send(bpm, profile, order) { changes.value++ } } }
             } finally {

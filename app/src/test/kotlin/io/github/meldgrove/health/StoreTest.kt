@@ -940,10 +940,11 @@ class StoreTest {
                         val to = since + random.nextLong(60 * 24) * HOUR
                         val some = nights.filterKeys { it >= LocalDate.ofEpochDay(since / (24 * HOUR)) }.values
                         fun Store.all() = listOf(
-                            averageHeartRates(since, today).sortedBy { "$it" }, heartRates(since, to).toSortedMap(), steps(since).sortedBy { "$it" }, days(Metric.STEPS, since).sortedBy { "$it" }, begins(since),
+                            averageHeartRates(since, today).sortedBy { "$it" }, heartRates(since, to).toSortedMap(), steps(since), days(Metric.STEPS, since), begins(since),
                             heartRateByTime(since, 20).sortedBy { "$it" }, order(since).lists, asleep(Metric.HRV, some, since, nights.values).sortedBy { "$it" }, asleep(Metric.SKIN_TEMPERATURE, some, all = nights.values).sortedBy { "$it" },
                             metrics.map { delivered(it).map { it.toString() }.sorted() }, span { it != "a" }, since { true },
                         )
+                        assertEquals(packed.steps(since).map { it.second.start }.sorted(), packed.steps(since).map { it.second.start })
                         plain.all().zip(packed.all()).forEachIndexed { i, (expected, actual) -> assertEquals("$seed, $round, $since, $i", expected, actual) }
                     }
                 }
@@ -1005,12 +1006,6 @@ class StoreTest {
         assertEquals(before, all())
         store.put(listOf(Record("x", "b", listOf(Sample(Metric.HEART_RATE, -65 * HOUR, -65 * HOUR, -64_800, 90.0)))))
         assertEquals(4, all().second.getValue("x").size)
-    }
-
-    @Test
-    fun `what is still to come is known`() {
-        store.put(listOf(beats("a", 0..9)))
-        assertEquals(listOf(true, false), listOf(8, 9).map { store.ahead(it * MINUTE) })
     }
 
     @Test

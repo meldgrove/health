@@ -517,7 +517,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
 
     /** One value per day and source: steps added up, HRV averaged, otherwise the last value of the day. Not for the heart rate: see [averageHeartRates]. */
     fun days(metric: Metric, since: Long): List<DayValue> {
-        if (metric == Metric.STEPS) return StepSums().apply { for ((source, it) in steps(since)) add(source, it) }.days
+        if (metric == Metric.STEPS) return StepSums().apply { eachStep(since, ::add) }.days
         return days(metric, since, names())
     }
 
@@ -559,7 +559,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         // Averages are added up in this order, and another one can round differently.
         val place = some.withIndex().associate { (i, it) -> it.day to i / 100 }
         val number = names().values.withIndex().associate { (i, it) -> it to i }
-        return some.sortedBy { it.start }.chunked(20).flatMap { its -> during(readings(metric, its.first().start, its.maxOf { it.end } + 1, of), its, stretches) }
+        return some.groupBy { it.start / (20 * DAY) }.values.flatMap { its -> during(readings(metric, its.minOf { it.start }, its.maxOf { it.end } + 1, of), its, stretches) }
             .sortedWith(compareBy({ (it, _) -> place[it.day] }, { (it, _) -> it.day }, { (it, _) -> number[it.source] }))
     }
 
@@ -619,8 +619,23 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     }
 
     /** Every record of steps since a time, with its source, in the order in which they begin. */
-    fun steps(since: Long): List<Pair<String, Sample>> = readings(Metric.STEPS, since).let { all ->
-        names().values.flatMap { source -> all[source].orEmpty().map { source to it } }.sortedBy { it.second.start }
+    fun steps(since: Long): List<Pair<String, Sample>> = buildList { eachStep(since) { source, it -> add(source to it) } }
+
+    private fun eachStep(since: Long, use: (String, Sample) -> Unit) = atOnce {
+        val number = names().values.withIndex().associate { (i, it) -> it to i }
+        // Days share some time if somebody was in another time zone: what begins before the next one can begin is complete.
+        val open = mutableListOf<Pair<String, Sample>>()
+        fun done(before: Long) {
+            val (ready, rest) = open.partition { it.second.start < before }
+            for ((source, it) in ready.sortedWith(compareBy({ it.second.start }, { number[it.first] }))) use(source, it)
+            open.clear()
+            open += rest
+        }
+        eachDay(Metric.STEPS, since) { day, sources ->
+            done(begin(day.toEpochDay()))
+            for ((source, its) in sources) its.readings.mapTo(open) { source to it }
+        }
+        done(Long.MAX_VALUE)
     }
 
     /** The minute of each day at which a source began to measure the heart rate. A device does so even while nobody walks. */
@@ -634,11 +649,6 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         // What began before that time can reach into it.
         since - 24 * HOUR, since, source,
     ) { if (isNull(0)) null else getLong(0) }.single()
-
-    /** Whether there are steps or heart rate from after [now], by a clock that is ahead. They are not shown until it is that time here. */
-    fun ahead(now: Long): Boolean = readableDatabase.rows(
-        "SELECT 1 FROM sample WHERE type IN (${Metric.STEPS.id}, ${Metric.HEART_RATE.id}) AND start > ? AND end > ? LIMIT 1", now - 24 * HOUR, now,
-    ) { true }.isNotEmpty()
 
     /** The average heart rate in each stretch of so many [minutes] of a day. */
     fun heartRateByTime(since: Long, minutes: Int): List<SlotValue> =
