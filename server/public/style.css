@@ -20,7 +20,7 @@ main { margin-top: 1.25rem; }
 .stack { display: grid; gap: .9rem; }
 .card { background: var(--card); border-radius: 1rem; padding: 1rem 1.15rem; min-width: 0; }
 .head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; min-height: 1.4rem; }
-.head .soft { text-align: right; font-variant-numeric: tabular-nums; }
+.head .soft { text-align: right; font-variant-numeric: tabular-nums; } .rooms { display: grid; } .rooms > * { grid-area: 1 / 1; } .room { visibility: hidden; }
 .value { font-size: 1.05rem; } .value b { font-size: 1.65rem; font-weight: 600; } .value.big b { font-size: 2.6rem; } .value.big { font-size: 1.4rem; line-height: 1.2; }
 .none { color: var(--soft); font-size: 1.15rem; padding: .3rem 0; }
 .tile { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; }
@@ -33,6 +33,7 @@ svg text { fill: var(--soft); font-size: 12px; font-variant-numeric: tabular-num
 button { font: inherit; color: inherit; border: 0; border-radius: .7rem; padding: .55rem 1rem; min-height: 2.75rem; cursor: pointer; background: var(--band); }
 button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 2px solid var(--sleep); outline-offset: 2px; }
+.clear { min-height: 0; padding: .3rem .5rem; margin: -.3rem -.3rem -.3rem .15rem; line-height: 1; background: none; color: inherit; }
 .round { border-radius: 50%; width: 2.75rem; padding: 0; background: var(--card); font-size: 1.3rem; }
 .switch { display: flex; flex-wrap: wrap; background: var(--band); border-radius: .75rem; padding: 3px; }
 .switch button { background: none; min-height: 2.4rem; padding: .3rem 1rem; } .switch [aria-pressed=true] { background: var(--card); font-weight: 600; }

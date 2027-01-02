@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -57,6 +58,7 @@ import io.github.meldgrove.health.core.state
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 
 val DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 val DAY_MONTH_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
@@ -127,6 +129,9 @@ class Plot(private val scope: DrawScope, private val measurer: TextMeasurer, val
         drawCircle(colors.ink, 3.dp.toPx(), Offset(x, 3.dp.toPx()))
     }
 
+    /** What is chosen: a line over the whole height. */
+    fun cursor(x: Float) = drawLine(colors.ink, Offset(x, 0f), Offset(x, plot), 1.dp.toPx())
+
     /** From here on another device measured. */
     fun device(x: Float) = drawLine(colors.soft, Offset(x, 0f), Offset(x, plot), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
 
@@ -169,13 +174,14 @@ class Plot(private val scope: DrawScope, private val measurer: TextMeasurer, val
 private const val BAND = .15f
 private const val GAP = .13f
 
-/** Where the finger is on a chart, from 0 to 1 in both directions. Null without one. Charts that share it are read together. */
+/** What is chosen on a chart, as a place from 0 to 1 in both directions. Null if nothing is. Charts that share it are read together. */
 typealias Touch = MutableState<Offset?>
 
 /**
- * A chart. With a [touch] it shows single values while a finger is on it;
+ * A chart. With a [touch], a tap or dragging sideways chooses a place, which stays chosen;
  * dragging up or down still scrolls the page. Without, it is only a picture.
  * [edge]: so much is left free beside the first and the last value.
+ * [line]: at the place itself. A chart of single values draws it where the value is.
  */
 @Composable
 fun Chart(description: String, height: Dp, touch: Touch?, axis: Dp = 20.dp, right: Dp = 0.dp, edge: Dp = 0.dp, line: Boolean = true, draw: Plot.() -> Unit) {
@@ -189,20 +195,26 @@ fun Chart(description: String, height: Dp, touch: Touch?, axis: Dp = 20.dp, righ
         Modifier.fillMaxWidth().height(height + below).semantics { contentDescription = description }.then(
             if (touch == null) Modifier else Modifier.pointerInput(touch, beside) {
                 val wide = size.width - beside.toPx()
-                fun show(at: Offset?) { touch.value = at?.let { Offset(((it.x - edge.toPx()) / (wide - 2 * edge.toPx())).coerceIn(0f, 1f), (it.y / height.toPx()).coerceIn(0f, 1f)) } }
+                fun show(at: Offset) { touch.value = Offset(((at.x - edge.toPx()) / (wide - 2 * edge.toPx())).coerceIn(0f, 1f), (at.y / height.toPx()).coerceIn(0f, 1f)) }
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    show(down.position)
-                    val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume(); show(change.position) }
+                    // A slanted swipe that goes more up or down than sideways is for the page, to its end: the chart then moves along with the finger.
+                    var scrolls = false
+                    val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
+                        val (x, y) = change.position - down.position
+                        if (abs(y) > abs(x)) scrolls = true
+                        if (!scrolls) { change.consume(); show(change.position) }
+                    }
                     if (drag != null) horizontalDrag(drag.id) { it.consume(); show(it.position) }
-                    show(null)
+                    // Scrolling the page ends here too, but without lifting the finger.
+                    else if (!scrolls && currentEvent.changes.any { it.id == down.id && it.changedToUp() }) show(down.position)
                 }
             },
         ),
     ) {
         val plot = Plot(this, measurer, colors, height.toPx(), size.width - beside.toPx())
         plot.draw()
-        if (line) touch?.value?.let { at -> (edge.toPx() + at.x * (plot.wide - 2 * edge.toPx())).let { drawLine(colors.soft, Offset(it, 0f), Offset(it, plot.plot), 1.dp.toPx()) } }
+        if (line) touch?.value?.let { at -> plot.cursor(edge.toPx() + at.x * (plot.wide - 2 * edge.toPx())) }
     }
 }
 
@@ -221,15 +233,14 @@ class Scale(private val low: Double, private val high: Double, private val heigh
     fun y(value: Double): Float = air + (height - 2 * air) * (1 - (value - low) / (high - low)).toFloat()
 }
 
-/** The value under the finger, such as "12 Dec · 48 ms", or "March 2021 · 51 ms" where a point is a month. */
-fun Trend.reading(touch: Offset, text: (Int) -> String?): String {
-    val i = (touch.x * points.lastIndex + .5f).toInt()
-    val point = points[i]
-    val time = if (period == Period.ALL) point.to.format(WHOLE_MONTH) else (if (point.from == point.to) "" else "Week to ") + point.to.format(DAY_MONTH)
-    return time + " · " + (text(i) ?: "no value")
-}
+/** Which point is chosen. */
+fun Trend.at(touch: Offset): Int = (touch.x * points.lastIndex + .5f).toInt()
 
-fun Trend.reading(touch: Offset, measure: Measure): String = reading(touch) { points[it].value?.let(measure::text) }
+/** "12 Dec", "Week to 12 Dec", or "March 2021" where a point is a month. */
+fun Trend.time(i: Int): String = points[i].let { if (period == Period.ALL) it.to.format(WHOLE_MONTH) else (if (it.from == it.to) "" else "Week to ") + it.to.format(DAY_MONTH) }
+
+/** The chosen value, such as "12 Dec · 48 ms". */
+fun Trend.reading(touch: Offset, measure: Measure): String = at(touch).let { "${time(it)} · ${points[it].value?.let(measure::text) ?: "no value"}" }
 
 /** Values over time in front of what was usual on each day. What differed has a ring. A [second] trend shares the scale. [today]: the trend ends today. */
 @Composable
@@ -241,7 +252,7 @@ fun TrendChart(
     val color = palette.of(measure)
     val weeks = points.first().from != points.first().to
     val title = "${measure.title}, ${points.first().from.format(DAY_MONTH_YEAR)} to ${points.last().to.format(DAY_MONTH_YEAR)}: " + (average?.let { "average $it" } ?: "no values")
-    Chart(title, height, touch, axis = if (dates) 20.dp else 0.dp, right = 40.dp, edge = EDGE) {
+    Chart(title, height, touch, axis = if (dates) 20.dp else 0.dp, right = 40.dp, edge = EDGE, line = false) {
         val trends = listOfNotNull(trend, second)
         val values = trends.flatMap { it.points }.flatMap { listOf(it.value, it.usual?.low, it.usual?.high) }.filterNotNull()
         val edge = EDGE.toPx()
@@ -250,6 +261,8 @@ fun TrendChart(
         if (measure.daily) for (it in trend.gaps) gap((x(it.first) - half).coerceAtLeast(0f), (x(it.last) + half).coerceAtMost(wide))
         if (!weeks) points.forEachIndexed { i, it -> if (it.to in marks) mark(x(i)) }
         for (i in trend.devices) device(x(i) - half)
+        val chosen = touch?.value?.let(trend::at)
+        if (chosen != null) cursor(x(chosen))
         if (values.isEmpty()) return@Chart
         val (low, high) = measure.scale(values)
         val scale = Scale(low, high, plot, 5.dp.toPx())
@@ -266,6 +279,7 @@ fun TrendChart(
                 if (it.value != null && usual != null && usual.state(measure, it.value!!) != State.USUAL && !(open && i == points.lastIndex)) ring(places[i]!!, color)
             }
             (if (measure.lasting) places.lastOrNull { it != null } else places.last())?.let { if (open) ring(it, colors.soft) else end(it, color) }
+            if (chosen != null) places[chosen]?.let { end(it, colors.ink) }
         }
         if (dates) axis(
             listOf(0f to points.first().from, wide / 2 to points[points.size / 2].from).map { (x, day) -> x to day.format(if (weeks) MONTH_YEAR else DAY_MONTH) } + (wide to if (today) "today" else points.last().to.format(if (weeks) MONTH_YEAR else DAY_MONTH)),
@@ -368,10 +382,10 @@ fun YearCard(values: Map<LocalDate, Double>, measure: Measure, today: LocalDate,
     val low = shown[(shown.lastIndex * .04).toInt()]
     val high = shown[(shown.lastIndex * .96).toInt()]
     val touch = rememberTouch(values, end)
-    val text = touch.value?.let { first.plusDays((it.x * WEEKS).toInt().coerceAtMost(WEEKS - 1) * 7L + (it.y * 7).toInt().coerceAtMost(6)) }?.takeIf { it <= end }
-        ?.let { "${it.format(DAY_MONTH)} · ${values[it]?.let(measure::text) ?: "no value"}${if (it == open && it in values) " so far" else ""}" }
+    val chosen = touch.value?.let { first.plusDays((it.x * WEEKS).toInt().coerceAtMost(WEEKS - 1) * 7L + (it.y * 7).toInt().coerceAtMost(6)) }?.takeIf { it <= end }
+    val text = chosen?.let { "${it.format(DAY_MONTH)} · ${values[it]?.let(measure::text) ?: "no value"}${if (it == open && it in values) " so far" else ""}" }
     Card {
-        Head(if (measure.group == Group.SLEEP) "Every night of the year" else "Every day of the year", text ?: "", Modifier.padding(bottom = 10.dp))
+        Heading(if (measure.group == Group.SLEEP) "Every night of the year" else "Every day of the year", Modifier.padding(bottom = 10.dp))
         BoxWithConstraints {
             val cell = maxWidth / WEEKS
             Chart("${measure.title} on ${shown.size} days of the year to ${end.format(DAY_MONTH_YEAR)}, from ${measure.text(shown.first())} to ${measure.text(shown.last())}", cell * 7, touch, line = false) {
@@ -388,6 +402,7 @@ fun YearCard(values: Map<LocalDate, Double>, measure: Measure, today: LocalDate,
                         color.copy(alpha = .12f + .88f * (if (high > low) (value - low) / (high - low) else 1.0).coerceIn(0.0, 1.0).toFloat()),
                         at + Offset(gap / 2, gap / 2), Size(side - gap, side - gap), CornerRadius(gap),
                     )
+                    if (day == chosen) drawRect(colors.ink, at - Offset(gap / 2, gap / 2), Size(side + gap, side + gap), style = Stroke(1.5.dp.toPx()))
                     if (i % 7 == 0 && day.month != month) {
                         month = day.month
                         if (month.value % 2 == 1) write(day.format(MONTH), at.x, plot + 4.dp.toPx(), Plot.Align.START)
@@ -396,7 +411,9 @@ fun YearCard(values: Map<LocalDate, Double>, measure: Measure, today: LocalDate,
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        // Below, because a long one wraps when the text is large, and the days must not move under the finger.
+        Reading(touch, text, if (measure.group == Group.SLEEP) "Tap a night for its value" else "Tap a day for its value", Modifier.padding(top = 6.dp))
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Soft(measure.text(low), size = 13)
             Box(Modifier.width(56.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Brush.horizontalGradient(listOf(color.copy(alpha = .12f), color))))
             Soft(measure.text(high), size = 13)

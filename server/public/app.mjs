@@ -57,7 +57,7 @@ function sourceName(source) {
   return name ? [name, SOURCES[app]].filter(Boolean).join(", through ") : SOURCES[app] ?? app
 }
 const utc = (options) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options })
-const formats = { day: utc({ day: "numeric", month: "short" }), long: utc({ weekday: "long", day: "numeric", month: "long" }), week: utc({ weekday: "short", day: "numeric", month: "short" }), month: utc({ month: "short", year: "2-digit" }), full: utc({ day: "numeric", month: "short", year: "numeric" }), whole: utc({ month: "long", year: "numeric" }), clock: utc({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) }
+const formats = { day: utc({ day: "numeric", month: "short" }), long: utc({ weekday: "long", day: "numeric", month: "long" }), week: utc({ weekday: "short", day: "numeric", month: "short" }), month: utc({ month: "short", year: "2-digit" }), full: utc({ day: "numeric", month: "short", year: "numeric" }), whole: utc({ month: "short", year: "numeric" }), clock: utc({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) }
 const day = (d, kind = "day") => formats[kind].format(d * DAY)
 /** The clock at a time where the phone was. */
 const clock = (t, offset) => formats.clock.format(t + offset * 1000)
@@ -88,10 +88,15 @@ function value(text, { after = "", big = false } = {}) {
   return el("p", { class: big ? "value big" : "value" }, ...parts, after)
 }
 
-/** A title with a text beside it that a chart can change. */
-function head(title, text = "", level = "h3") {
-  const right = el("span", { class: "soft" }, text)
-  return { node: el("div", { class: "head" }, el(level, {}, title), right), show: (now) => { right.textContent = now ?? text } }
+/**
+ * A title with a text beside it that a chart can change. clear: lets go of what was clicked there.
+ * other: a longer text that can follow. Its room is kept, or the chart would move under the pointer.
+ */
+function head(title, text = "", other = null) {
+  const content = (now, clear) => [now, clear ? el("button", { class: "clear", "aria-label": "Choose nothing", onclick: clear }, "×") : ""]
+  // The room comes first, because the title stands on the line of the first one, and a text can be empty.
+  const live = el("span", {}, text), room = other === null ? [] : [content(other, () => {}), text].map((it) => el("span", { class: "room" }, it))
+  return { node: el("div", { class: "head" }, el("h3", {}, title), el("span", { class: "soft rooms" }, room, live)), show: (now, clear) => live.replaceChildren(...content(now ?? text, clear)) }
 }
 
 function closest(split, t, away = 5 * MINUTE) {
@@ -143,7 +148,7 @@ function heartToday() {
     box.append(chart({
       label: readings.length ? `Heart rate since ${local(from)}, last value ${readings.at(-1)[1]} at ${local(readings.at(-1)[0])}` : "No heart rate yet",
       height: 190, axis: 44,
-      onPoint: (at) => title.show(at === null ? null : ((t) => `${local(t)} · ${t > now ? "later today" : bpm(split, t)}`)(from + at * (until - from))),
+      onPoint: (at, clear) => title.show(at === null ? null : ((t) => `${local(t)} · ${t > now ? "later today" : bpm(split, t)}`)(from + at * (until - from)), clear),
       draw({ wide, height, grid, line, text, bar, add }) {
         const x = (t) => (t - from) / (until - from) * wide
         const y = scale(Math.min(40, ...readings.map((r) => r[1] - 5)), Math.max(160, ...readings.map((r) => r[1] + 5)), height)
@@ -176,16 +181,25 @@ function trendCard(name) {
   const each = (get) => both ? both.map(get) : get(t)
   const amount = t.change === null || both || measure.against ? null : measure.change(Math.abs(t.change))
   const change = amount === null ? "" : amount === measure.change(0) ? `same as ${p.before}` : `${t.change > 0 ? "+" : "−"}${amount} vs. ${p.before}`
-  const title = head(measure.title, change)
-  if (t.average === null) return card(title.node, el("p", { class: "none" }, end === today() && data.values[name].has(today()) ? "Only today so far" : "No values in this period"))
+  if (t.average === null) return card(head(measure.title, change).node, el("p", { class: "none" }, end === today() && data.values[name].has(today()) ? "Only today so far" : "No values in this period"))
   const label = all || p.step > 1 ? "month" : "day", average = measure.text(each((one) => one.average))
+  const title = head(measure.title, change, `average ${average}`)
   // A day without what nobody measures every day is no gap.
   const missing = measure.lasting || measure.pair || measure.sessions || measure.seldom ? [] : gaps(t.points)
-  return card(title.node, value(average, { after: " average" }), measure.note && el("p", { class: "soft note" }, `${measure.note}.`), chart({
-    label: `${measure.title}, ${p.title}: average ${average}. ${change}`, height: 80,
-    onPoint(at) {
-      const i = at === null ? null : Math.min(Math.floor(at * t.points.length), t.points.length - 1), point = i === null ? null : t.points[i]
-      title.show(point && `${all ? day(point.to, "whole") : `${point.from === point.to ? "" : "week to "}${day(point.to)}`} · ${point.value === null ? "no value" : measure.text(each((one) => one.points[i].value))}`)
+  const mean = () => value(average, { after: " average" })
+  const single = (i) => {
+    const { from, to, value: found } = t.points[i]
+    // A day that is not over is no low one.
+    const after = all ? ` in ${day(to, "whole")}` : from !== to ? ` week to ${day(to)}` : measure.running && to === today() ? " so far today" : ` on ${day(to)}`
+    return found === null ? el("p", { class: "value" }, el("b", {}, "No value"), after) : value(measure.text(each((one) => one.points[i].value)), { after })
+  }
+  // The room of the tallest one is kept here too. Which one wraps depends on the width, so all of them are there.
+  const live = el("div", {}, mean()), large = el("div", { class: "rooms" }, [mean(), ...t.points.map((_, i) => single(i))].map((it) => el("div", { class: "room" }, it)), live)
+  return card(title.node, large, measure.note && el("p", { class: "soft note" }, `${measure.note}.`), chart({
+    label: `${measure.title}, ${p.title}: average ${average}. ${change}`, height: 80, slots: t.points.length,
+    onPoint(at, clear) {
+      title.show(at === null ? null : `average ${average}`, clear)
+      live.replaceChildren(at === null ? mean() : single(Math.min(Math.floor(at * t.points.length), t.points.length - 1)))
     },
     draw({ wide, height, grid, line, bar, add, axis }) {
       const lines = both || [t], values = lines.flatMap((one) => one.points.map((q) => q.value)).filter((v) => v !== null), slot = wide / t.points.length
@@ -261,7 +275,7 @@ function nightCard(night) {
   const reported = (n, kind) => total(n, kind) > 0 || (n.stages.some((s) => !"AS".includes(s.kind)) && known(kind, n.source))
   return card(...parts, el("br"), title.node, chart({
     label: `Sleep stages from ${whole}`, height: lane * 4,
-    onPoint: (place) => title.show(place === null ? null : `${clockOf(night, at(place))} · ${STAGES[night.stages.find((s) => at(place) >= s.start && at(place) < s.end)?.kind]?.[0] ?? "no value"}`),
+    onPoint: (place, clear) => title.show(place === null ? null : `${clockOf(night, at(place))} · ${STAGES[night.stages.find((s) => at(place) >= s.start && at(place) < s.end)?.kind]?.[0] ?? "no value"}`, clear),
     draw({ wide, grid, bar, axis }) {
       LANES.forEach((_, i) => grid((i + 1) * lane))
       for (const s of night.stages.filter((s) => LANES.includes(s.kind))) {
@@ -285,7 +299,7 @@ function heartAsleep(night) {
     title.show(found)
     box.append(chart({
       label: `Heart rate during the night, ${found}`, height: 90,
-      onPoint: (at) => title.show(at === null ? found : `${clockOf(night, night.start + at * length)} · ${bpm(split, night.start + at * length)}`),
+      onPoint: (at, clear) => title.show(at === null ? found : `${clockOf(night, night.start + at * length)} · ${bpm(split, night.start + at * length)}`, clear),
       draw({ wide, height, line, axis }) {
         const y = scale(low - 1, high + 1, height, 2)
         for (const run of split) line(run.map(([t, v]) => [(t - night.start) / length * wide, y(v)]), "var(--heart)")
@@ -303,7 +317,7 @@ function lastNights() {
   const shown = days.map((d) => data.nights.get(d)).filter(Boolean)
   const top = Math.min(-1, ...shown.map((n) => hour(ends(n)[0], n))), bottom = Math.max(8, ...shown.map((n) => hour(ends(n)[1], n)))
   const svg = chart({
-    label: `Sleep times of the last ${COUNT} nights`, height: 170, right: 44,
+    label: `Sleep times of the last ${COUNT} nights`, height: 170, right: 44, slots: COUNT, keep: false, // A click opens the night.
     onPoint(at) {
       const d = at === null ? null : days[Math.min(Math.floor(at * COUNT), COUNT - 1)], n = data.nights.get(d)
       title.show(d && `${day(d)} · ${n ? ends(n).map((t) => clockOf(n, t)).join(" to ") : "no value"}`)
@@ -367,9 +381,9 @@ function curve({ title, a, readings, stroke, text, top = "highest", lines = [], 
   const highest = `${top} ${text(high)}`, above = head(title, highest)
   return [above.node, chart({
     label: `${title} during the activity, ${highest}`, height, right: 34,
-    onPoint(at) {
+    onPoint(at, clear) {
       const found = at === null ? null : closest(split, a.start + at * length, shortest / 4)
-      above.show(at === null ? null : `${time(at * length)} · ${found ? text(found[1]) : "no value"}`)
+      above.show(at === null ? null : `${time(at * length)} · ${found ? text(found[1]) : "no value"}`, clear)
     },
     draw({ wide, height, grid, line, axis }) {
       const air = (high - low) * 0.1 || 1, y = scale(low - air, high + air, height)
