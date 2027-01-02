@@ -34,6 +34,7 @@ import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.StepTimes
 import io.github.meldgrove.health.core.Tiles
 import io.github.meldgrove.health.core.Trend
+import io.github.meldgrove.health.core.Usual
 import io.github.meldgrove.health.core.Vital
 import io.github.meldgrove.health.core.Zones
 import io.github.meldgrove.health.core.dayOf
@@ -110,11 +111,21 @@ class Snapshot(
     /** The first day with a value, as far as it is read. */
     fun first(measure: Measure): LocalDate? = if (measure == Measure.BLOOD_PRESSURE) bloodPressure.minOfOrNull { it.day } else values.getValue(measure).keys.minOrNull()
 
-    /** Whether a value up to this [day] is read. If not, only the older ones tell whether there is any. */
-    fun begins(measure: Measure, day: LocalDate) = first(measure)?.let { it <= day } == true
-
-    /** Whether everything from a [day] on is read. */
-    fun reaches(day: LocalDate) = since == null || day >= since
+    /**
+     * Whether all values are read that a [period] up to [end] needs, or the single night of [end] without a period. If not, see [HealthApp.readAll].
+     * That is also the period that it is compared with and the calendar below, and before these what was usual, which skin temperature
+     * and scores are worked out from.
+     */
+    fun reads(measure: Measure, end: LocalDate, period: Period? = null): Boolean {
+        if (since == null) return true
+        if (period == Period.ALL) return false
+        // Today is as far as it always was: nothing waits there.
+        if (end == today) return true
+        // Without a value up to this day, only the older ones tell whether there is any.
+        if (first(measure)?.let { it <= end } != true) return false
+        val shown = if (period == null) end.minusDays(Usual.DAYS) else minOf(period.start(end).minusDays(period.days.toLong()), end.minusDays(CALENDAR))
+        return shown.minusDays(Usual.DAYS) >= since
+    }
 
     /** How many of the last [days] nights are left out of these. */
     fun unusual(days: Long) = answers.unusual.count { it > today.minusDays(days) && it <= today }

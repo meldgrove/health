@@ -6,6 +6,7 @@ import io.github.meldgrove.health.core.HOUR
 import io.github.meldgrove.health.core.MINUTE
 import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Metric
+import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.Profile
 import io.github.meldgrove.health.core.Record
 import io.github.meldgrove.health.core.Sample
@@ -17,6 +18,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -162,5 +164,29 @@ class SnapshotsTest {
         assertEquals(listOf(at(3, 1080)), data.activities.map { it.session.start })
         assertEquals(3, data.workouts.size)
         assertEquals(3, Snapshots(store).activities(data.workouts).size)
+    }
+
+    @Test
+    fun `a period waits for older values until all that it needs is read`() {
+        for (ago in 0L..900) night(ago)
+        put("scale", Metric.WEIGHT, 850, 400..400, 75.0)
+        put("scale", Metric.WEIGHT, 10, 400..400, 75.0)
+        val data = snapshot()
+        val since = data.since!!
+        fun ends(period: Period?) = generateSequence(since) { it.plusDays(1) }.first { data.reads(Measure.SLEEP, it, period) }
+
+        // Each time 60 days for what was usual, and before them the longer one of the period before and the calendar.
+        assertEquals(since.plusDays(60 + 2 * 364 - 1), ends(Period.YEAR))
+        assertEquals(since.plusDays(60 + CALENDAR), ends(Period.MONTH))
+        assertEquals("a night needs what was usual before it, and what that is worked out from", since.plusDays(120), ends(null))
+
+        for (period in Period.entries) assertEquals(period.title, period != Period.ALL, data.reads(Measure.SLEEP, today, period))
+        assertTrue(data.reads(Measure.SLEEP, today))
+        assertTrue("nothing waits on today, also without any value", data.reads(Measure.RESTING, today, Period.MONTH))
+        assertTrue(data.reads(Measure.WEIGHT, today.minusDays(5), Period.MONTH))
+        assertFalse("an older value may be the last one before that day", data.reads(Measure.WEIGHT, today.minusDays(20), Period.MONTH))
+
+        val all = snapshot(basis.copy(everything = true))
+        for (period in Period.entries + null) assertTrue(all.reads(Measure.WEIGHT, today.minusDays(895), period))
     }
 }
