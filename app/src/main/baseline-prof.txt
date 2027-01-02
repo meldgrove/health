@@ -1,0 +1,4 @@
+# Android translates this code when it installs the app, instead of while it is used. R8 has already left out what nobody calls.
+HSPLio/github/meldgrove/health/**->**(**)**
+HSPLkotlin/collections/**->**(**)**
+Lio/github/meldgrove/health/**;

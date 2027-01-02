@@ -2,6 +2,7 @@ package io.github.meldgrove.health
 
 import android.app.Application
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,6 +27,7 @@ import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Metric
 import io.github.meldgrove.health.core.Night
 import io.github.meldgrove.health.core.Order
+import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.Profile
 import io.github.meldgrove.health.core.Recovery
 import io.github.meldgrove.health.core.Sample
@@ -37,6 +39,7 @@ import io.github.meldgrove.health.core.Sport
 import io.github.meldgrove.health.core.State
 import io.github.meldgrove.health.core.StepTimes
 import io.github.meldgrove.health.core.Tiles
+import io.github.meldgrove.health.core.Trend
 import io.github.meldgrove.health.core.Usual
 import io.github.meldgrove.health.core.Vital
 import io.github.meldgrove.health.core.Zones
@@ -47,6 +50,7 @@ import io.github.meldgrove.health.core.median
 import io.github.meldgrove.health.core.ownHeartRateSource
 import io.github.meldgrove.health.core.nightValues
 import io.github.meldgrove.health.core.pickSource
+import io.github.meldgrove.health.core.runs
 import io.github.meldgrove.health.core.state
 import io.github.meldgrove.health.core.timeActive
 import io.github.meldgrove.health.core.timePerDay
@@ -59,7 +63,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -130,6 +133,16 @@ class Snapshot(
     /** How many of the last [days] nights are left out of these. */
     fun unusual(days: Long) = answers.unusual.count { it > today.minusDays(days) && it <= today }
 
+    /** [heartRate] without lines across its gaps. */
+    val heartRateRuns by lazy { runs(heartRate) }
+
+    private val trends = mutableMapOf<Triple<Measure, Period, LocalDate>, Trend>()
+
+    /** Each is worked out once, also if several parts of a page show it. */
+    fun trend(measure: Measure, period: Period, end: LocalDate = today): Trend = trends.getOrPut(Triple(measure, period, end)) {
+        Trend.of(values.getValue(measure), period, today, measure.running, measure.enough(period), sources[measure], end)
+    }
+
     /** The newest heart rate of today, not one from the evening before. */
     val pulse = heartRate.lastOrNull()?.takeIf { dayOf(it.start, it.offset) == today }
 }
@@ -193,19 +206,51 @@ class HealthApp : Application() {
         journalDone = settings.getLong("journal_done", 0).takeIf { it > 0 }?.let(LocalDate::ofEpochDay)
         sync.restoreJob()
         scope.launch {
-            changes.collectLatest {
+            var shown: Any? = null
+            // One after the other: what is worked out is shown, also if something has changed meanwhile.
+            changes.collect {
+                val basis = basis()
+                if (basis == shown) return@collect
                 // Before the first screen, which waits with the values until the journal is answered.
                 answers = withContext(Dispatchers.IO) { store.answers() }
-                // Two years of heart rate take a moment, and Today does not need them.
-                if (snapshot == null) snapshot = withContext(Dispatchers.IO) { load(RECENT, EFFORT, answers) }
+                // Two years of heart rate take a moment until they are packed, and Today does not need them.
+                val quick = snapshot != null || withContext(Dispatchers.IO) { store.packed(LocalDate.now()) }
+                if (!quick) snapshot = withContext(Dispatchers.IO) { load(RECENT, EFFORT, answers) }
                 val all = withContext(Dispatchers.IO) { load(null, Finding.DAYS + 1, answers) }
+                if (snapshot == null) snapshot = all
                 val found = withContext(Dispatchers.Default) { Insights(Finding.of(all.days, answers, all.today), Change.of(all.days, all.today), Marks.of(all.days, answers, all.today)) }
                 // Together, so that they never show next to other nights than their own.
                 snapshot = all
                 insights = found
+                shown = basis
+                pack(all.today)
             }
         }
     }
+
+    private var packing: Job? = null
+
+    /** One after the other, because values can arrive while it goes on. Not waited for: an import can keep the database busy for minutes. */
+    private fun pack(today: LocalDate) {
+        val before = packing
+        packing = scope.launch(Dispatchers.IO) {
+            before?.join()
+            try {
+                store.pack(today)
+            } catch (_: SQLiteException) {
+                // Such as no space left. The single values are still there, only slower to read.
+            }
+        }
+    }
+
+    /** All that the [snapshot] is worked out from. As long as it is the same, the screens are right. */
+    private fun basis() = listOf(store.version, again, LocalDate.now(), ZoneId.systemDefault(), everything, zones, profile, orders.all)
+
+    /**
+     * Counts up when a setting is changed, which can also be back while the other one was in use, and when reading is done: by then
+     * it is later, which some texts and values of today depend on.
+     */
+    private var again = 0
 
     /** Whether somebody wants to see older values than those of [ALL]. */
     @Volatile private var everything = false
@@ -308,6 +353,7 @@ class HealthApp : Application() {
         zones = Zones(bpm.coerceIn(120, 230))
         settings.edit { putInt("highest_heart_rate", zones.highest) }
         // The effort of every day depends on it.
+        again++
         changes.value++
     }
 
@@ -318,6 +364,7 @@ class HealthApp : Application() {
         this.profile = profile
         settings.edit { putString("profile", profile.json().toString()) }
         // What is worked out from it changes on all days.
+        again++
         changes.value++
     }
 
@@ -334,6 +381,8 @@ class HealthApp : Application() {
      * permission of its own.
      */
     fun read(background: Boolean = false): Job {
+        // While the last one is only sending, nothing else counts up.
+        if (work?.isActive == true && !reading) again++
         changes.value++
         work?.takeIf { it.isActive }?.let { return it }
         reading = true
@@ -344,6 +393,7 @@ class HealthApp : Application() {
                     if (!background || healthConnect.allowed(HealthConnect.BACKGROUND)) healthConnect.read { changes.value++ }
                 }
                 reading = false
+                again++
                 changes.value++
                 withContext(Dispatchers.IO) { copied { bpm, profile, order -> sync.send(bpm, profile, order) { changes.value++ } } }
             } finally {
@@ -391,12 +441,13 @@ class HealthApp : Application() {
     /** From now on this source counts first for a type, on past days too. Null: the app decides again. */
     fun putFirst(type: String, source: String?) {
         orders.edit { if (source == null) remove(type) else putString(type, JSONArray((listOf(source) + ownOrder(type)).distinct()).toString()) }
+        again++
         // The server gets it with the next package.
         keep {}
     }
 
     /** So many days get their average heart rate, or all that are read, and so many their effort. */
-    private fun load(heartRateDays: Long?, effortDays: Long, answers: Answers): Snapshot {
+    private fun load(heartRateDays: Long?, effortDays: Long, answers: Answers): Snapshot = store.atOnce {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now()
         fun daysAgo(days: Long) = today.minusDays(days).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -431,14 +482,14 @@ class HealthApp : Application() {
             Measure.EFFORT to effort.days,
         )
         val bloodPressure = BloodPressure.pick(store.bloodPressure(since), order.of(Metric.SYSTOLIC))
-        val arrived = Measure.entries.filterTo(mutableSetOf()) { days.getValue(it).isNotEmpty() || it.metric?.let(store::delivered)?.isNotEmpty() == true }
+        val arrived = Measure.entries.filterTo(mutableSetOf()) { days.getValue(it).isNotEmpty() || it.metric?.let(store::has) == true }
         // Also if all of it is older than what is read.
         if (store.sources(Metric.SYSTOLIC).isNotEmpty()) arrived += Measure.BLOOD_PRESSURE
         if (store.sources(SessionType.MINDFULNESS).isNotEmpty()) arrived += Measure.MINDFULNESS
         // From 22:00 the evening before, or earlier for an early night.
         val evening = today.atStartOfDay(zone).toInstant().toEpochMilli() - 2 * HOUR
         val from = minOf(evening, nights[today]?.start ?: evening)
-        return Snapshot(
+        Snapshot(
             today, today.minusDays(ALL).takeIf { older }, nights, days, arrived, bloodPressure, steps(days.getValue(Measure.STEPS), today, zone), sleep, effort,
             // The heart rate of older ones is read when somebody looks at them. Today shows the newest one.
             activities(workouts.take(ACTIVITIES).filterIndexed { i, it -> i == 0 || it.first().second.start >= daysAgo(ALL) }), workouts,

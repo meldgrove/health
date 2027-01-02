@@ -62,10 +62,8 @@ import io.github.meldgrove.health.core.Measure
 import io.github.meldgrove.health.core.Period
 import io.github.meldgrove.health.core.Tile
 import io.github.meldgrove.health.core.Tiles
-import io.github.meldgrove.health.core.Trend
 import io.github.meldgrove.health.core.Zones
 import io.github.meldgrove.health.core.time
-import java.time.LocalDate
 
 /**
  * Two columns. A wide one takes both, and so does a small one without a
@@ -208,7 +206,7 @@ private fun Content(data: Snapshot, tile: Tile, zones: Zones) {
         measure == Measure.ACTIVITIES -> {
             val newest = data.activities.firstOrNull() ?: return Missing("None so far")
             Label(newest.name, 24, weight = FontWeight.SemiBold)
-            if (newest.heartRate.isNotEmpty()) ZoneBar(zones.times(newest.heartRate, newest.session.end), newest.session)
+            if (newest.heartRate.isNotEmpty()) ZoneBar(remember(newest, zones) { zones.times(newest.heartRate, newest.session.end) }, newest.session)
             Soft("${day(newest.session, data.today)}, ${time(newest.session.end - newest.session.start)}", size = 13)
         }
         measure == Measure.BLOOD_PRESSURE -> {
@@ -242,9 +240,6 @@ private fun Content(data: Snapshot, tile: Tile, zones: Zones) {
 
 @Composable
 fun Missing(text: String = "No value today") = Label(text, 17, color = palette.soft)
-
-fun Snapshot.trend(measure: Measure, period: Period, end: LocalDate = today) =
-    Trend.of(values.getValue(measure), period, today, measure.running, measure.enough(period), sources[measure], end)
 
 /** While editing: what the tile shows, and below it a handle, its size, and a button to remove it. */
 @Composable

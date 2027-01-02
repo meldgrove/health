@@ -20,7 +20,6 @@ import io.github.meldgrove.health.core.Trend
 import io.github.meldgrove.health.core.Usual
 import io.github.meldgrove.health.core.closest
 import io.github.meldgrove.health.core.number
-import io.github.meldgrove.health.core.runs
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -72,7 +71,7 @@ const val USUAL_DAY_SLOT = 20
 /** Heart rate since the evening before, with sleep and activities below it. [usual]: what is usual at each time, in slots of [USUAL_DAY_SLOT] minutes. */
 @Composable
 fun PulseChart(data: Snapshot, height: Dp, touch: Touch?, usual: List<Usual?>? = null) {
-    val runs = remember(data) { runs(data.heartRate) }
+    val runs = data.heartRateRuns
     val until = data.at(24)
     val length = until - data.chartFrom
     val night = data.nights[data.today]
@@ -108,7 +107,7 @@ fun Snapshot.pulseAt(touch: Offset): Pair<String, String?> {
     if (time > System.currentTimeMillis()) return "${clock(time)} · later today" to null
     val during = activities.find { time >= it.session.start && time < it.session.end }?.name
         ?: nights[today]?.stages?.find { time >= it.start && time < it.end }?.kind?.title
-    return listOfNotNull(clock(time), during).joinToString(" · ") to closest(runs(heartRate), time)?.let { Measure.HEART_RATE.text(it.value) }
+    return listOfNotNull(clock(time), during).joinToString(" · ") to closest(heartRateRuns, time)?.let { Measure.HEART_RATE.text(it.value) }
 }
 
 private const val FIRST_HOUR = 5

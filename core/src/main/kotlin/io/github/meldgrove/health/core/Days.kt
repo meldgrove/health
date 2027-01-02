@@ -4,6 +4,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 const val MINUTE = 60_000L
@@ -83,9 +84,38 @@ internal fun timeOfAll(sessions: List<Pair<String, Session>>): Map<LocalDate, Da
  * often counts only while asleep. One that sums up a night in a single value may write it at any time.
  */
 fun nightly(asleep: List<DayValue>, inNight: List<Pair<DayValue, Int>>, whole: List<DayValue>): List<DayValue> {
-    val often = inNight.filter { (_, readings) -> readings >= 4 }.mapTo(mutableSetOf()) { (it, _) -> it.source }
+    val often = often(inNight)
     return asleep.filter { it.source in often } + whole.filter { it.source !in often }
 }
+
+/**
+ * The average in some [stretches] of each night per source, and how many readings there are. One counts once, also if stretches
+ * overlap. The [readings] of each source have to come in the order in which they begin.
+ */
+fun during(readings: Map<String, List<Sample>>, nights: Collection<Night>, stretches: (Night) -> List<Pair<Long, Long>>): List<Pair<DayValue, Int>> = nights.flatMap { night ->
+    val ordered = stretches(night).sortedBy { it.first }
+    readings.mapNotNull { (source, all) ->
+        var next = 0
+        var sum = 0.0
+        // What gets lost in the sum, added at the end: 15, 15, 15.3 and 15.3 are 15.15, as in SQLite, and not a bit less, which would show as 15.1.
+        var lost = 0.0
+        var count = 0
+        for ((start, end) in ordered) {
+            next = maxOf(next, all.binarySearch { if (it.start < start) -1 else 1 }.inv())
+            while (next < all.size && all[next].start < end) {
+                val value = all[next++].value
+                val more = sum + value
+                lost += if (abs(sum) > abs(value)) sum - more + value else value - more + sum
+                sum = more
+                count++
+            }
+        }
+        if (count == 0) null else DayValue(night.day, source, (sum + lost) / count) to count
+    }
+}
+
+/** The sources that measure often in any of these nights, by the number of their readings. */
+fun often(nights: List<Pair<DayValue, Int>>): Set<String> = nights.filter { (_, readings) -> readings >= 4 }.mapTo(mutableSetOf()) { (it, _) -> it.source }
 
 /**
  * How far each day is from what was usual before it: the median of the

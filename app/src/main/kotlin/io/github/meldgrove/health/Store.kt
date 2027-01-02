@@ -1,9 +1,9 @@
 package io.github.meldgrove.health
 
 import android.content.Context
-import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.database.sqlite.SQLiteRawStatement
 import io.github.meldgrove.health.core.StepSums
 import io.github.meldgrove.health.core.heartRateByTime
 import io.github.meldgrove.health.core.heartRateOfDay
@@ -11,6 +11,7 @@ import io.github.meldgrove.health.core.Answers
 import io.github.meldgrove.health.core.BloodPressure
 import io.github.meldgrove.health.core.Combined
 import io.github.meldgrove.health.core.DayValue
+import io.github.meldgrove.health.core.Detail
 import io.github.meldgrove.health.core.FileProblem
 import io.github.meldgrove.health.core.Group
 import io.github.meldgrove.health.core.HOUR
@@ -34,15 +35,20 @@ import io.github.meldgrove.health.core.appOf
 import io.github.meldgrove.health.core.covers
 import io.github.meldgrove.health.core.dayOf
 import io.github.meldgrove.health.core.decodeStages
+import io.github.meldgrove.health.core.during
 import io.github.meldgrove.health.core.encode
 import io.github.meldgrove.health.core.meant
 import io.github.meldgrove.health.core.nightly
+import io.github.meldgrove.health.core.often
+import io.github.meldgrove.health.core.packed
+import io.github.meldgrove.health.core.unpacked
 import io.github.meldgrove.health.core.workouts
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Where reading one type continues. [history]: whether data older than 30 days was allowed.
@@ -73,7 +79,7 @@ data class Person(val id: Long, val name: String) {
 class Waiting internal constructor(val sheet: Sheet, internal val mark: Long, internal val kind: Long, internal val type: Long)
 
 /** The database. How and why: docs/storage.md. A null [name] keeps it in memory, for tests. */
-class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(context, name, null, 5) {
+class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(context, name, null, 6) {
     init {
         setWriteAheadLoggingEnabled(true)
     }
@@ -81,6 +87,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     override fun onCreate(db: SQLiteDatabase) {
         db.run(SCHEMA)
         db.prepareSending()
+        db.preparePacking()
     }
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
@@ -110,6 +117,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             // Health Connect knows the time zone at the start of each night, also after a trip.
             db.execSQL("UPDATE progress SET again = 1 WHERE path = 'SLEEP'")
         }
+        if (old < 6) db.preparePacking()
     }
 
     /** For nights that no file or Health Connect brings again: where the clocks were changed at home, the start had another offset. */
@@ -141,14 +149,46 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         }
     }
 
+    /** Triggers here too: a day whose readings change is no longer packed, nor are the ones after it. What is deleted is gone there as well. */
+    private fun SQLiteDatabase.preparePacking() {
+        run(PACKED)
+        for ((event, row) in listOf("INSERT" to "new", "DELETE" to "old")) {
+            // See [earliest]. One less, because SQLite rounds days before 1970 up.
+            val day = "(($row.start - ${ZONES * HOUR}) / $DAY - 1)"
+            execSQL(
+                "CREATE TRIGGER packed_$event AFTER $event ON sample WHEN $row.type IN (${PACKABLE.ids()}) BEGIN " +
+                    "UPDATE packed_until SET day = $day WHERE type = $row.type AND day > $day; DELETE FROM packed WHERE type = $row.type AND day >= $day; END",
+            )
+        }
+    }
+
+    /** Counts up after each change of what the screens show. */
+    val version get() = versions.get()
+    private val versions = AtomicInteger()
+
+    /** Whether the transaction that is open changes it. Only one can write at a time. */
+    private var changed = false
+
     /**
      * Stores records, replacing earlier versions of the same ones, but never a newer one. What was
      * deleted in this app stays away.
      */
-    fun put(records: List<Record>) = inTransaction { db ->
+    fun put(records: List<Record>) {
+        if (records.isNotEmpty()) inTransaction(counts = false) { db ->
+            // openScale hands over all of its list each time.
+            if (records.all { db.has(it) }) return@inTransaction
+            db.put(records)
+            changed = true
+        }
+    }
+
+    private fun SQLiteDatabase.put(records: List<Record>) {
+        val db = this
         val restored = db.rows("SELECT 1 FROM record WHERE record_id > '$RESTORED ' AND record_id < '$RESTORED!' AND state = $GONE LIMIT 1") { true }.any()
         // First the values from before go, of all of these, or they would still seem to cover something.
         val taken = mutableMapOf<Long, Pair<Long, Record>>()
+        // Only for these there is something to compare with. Looking at every stretch of an import takes minutes.
+        val withGone = db.rows("SELECT DISTINCT source FROM record WHERE state = $GONE") { getLong(0) }.toSet()
         for (record in records) {
             val source = db.idOf("SELECT id FROM source WHERE name = ?", "INSERT INTO source (name) VALUES (?)", record.source)
             // Under another device of the same app it is still the same record: also those from before this app knew devices.
@@ -168,8 +208,6 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             db.clear(id)
             taken[id] = source to record
         }
-        // Only for these there is something to compare with. Looking at every stretch of an import takes minutes.
-        val withGone = db.rows("SELECT DISTINCT source FROM record WHERE state = $GONE") { getLong(0) }.toSet()
         val arriving = if (restored) taken.values.groupBy({ it.first }, { it.second }).mapValues { (_, own) -> own.flatMap { it.stretches } } else emptyMap()
         for ((id, its) in taken) {
             val (source, record) = its
@@ -184,6 +222,22 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             )
             if (source in withGone) for (it in db.overlapping(id, GONE)) db.drop(it)
         }
+    }
+
+    /**
+     * Whether storing it would change nothing: it is here exactly like this, or stays away. Only for a few measurements,
+     * what has more is stored again just as fast. One that is also here from the copy, or was deleted by its source, has to be looked at.
+     */
+    private fun SQLiteDatabase.has(record: Record): Boolean {
+        if (record.sessions.isNotEmpty() || record.samples.size !in 1..FEW || record.samples.any { it.metric in STRETCHES }) return false
+        val (id, source, state, version) = rows(
+            "SELECT record.id, source, state, version FROM record JOIN source ON source.id = record.source WHERE record_id = ? AND $SAME_APP", record.recordId, *sameApp(record.source),
+        ) { (0..3).map(::getLong) }.firstOrNull() ?: return false
+        if (state == DELETED.toLong() || version > record.version) return true
+        return state == LIVE.toLong() && version == record.version && rows("SELECT 1 FROM source WHERE id = ? AND name = ?", source, record.source) { true }.any() &&
+            rows("SELECT type, start, end, offset_s, value FROM sample WHERE record = ?", id) { listOf(getInt(0), getLong(1), getLong(2), getInt(3), getDouble(4)) }.toSet() ==
+            record.samples.map { listOf<Any>(it.metric.id, it.start, it.end, it.offset, it.value) }.toSet() &&
+            rows("SELECT 1 FROM session WHERE record = ?", id) { true }.isEmpty()
     }
 
     /**
@@ -332,7 +386,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     }
 
     /** Keeps what the source has deleted; see [corrected]. */
-    fun gone(recordIds: List<String>) = inTransaction { db ->
+    fun gone(recordIds: List<String>) = if (recordIds.isEmpty()) Unit else inTransaction { db ->
         for (it in recordIds) db.execSQL("UPDATE record SET state = $GONE WHERE record_id = ? AND state = $LIVE", arrayOf<Any>(it))
     }
 
@@ -340,7 +394,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
      * Of what the source has deleted, only a record whose time another one from the same
      * source covers goes: that is a correction, and both together would count twice.
      */
-    fun corrected(recordIds: List<String>) = inTransaction { db ->
+    fun corrected(recordIds: List<String>) = if (recordIds.isEmpty()) Unit else inTransaction { db ->
         val ids = recordIds.flatMap { db.rows("SELECT id FROM record WHERE record_id = ? AND state = $GONE", it) { getLong(0) } }
         for (id in ids) if (db.overlapping(id, LIVE).isNotEmpty()) db.drop(id)
     }
@@ -430,7 +484,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
      * are put aside under another source name, which no screen shows, until that
      * person is chosen again.
      */
-    fun setPerson(person: Person, people: List<Person>) = inTransaction { db ->
+    fun setPerson(person: Person, people: List<Person>) = if (person() == person) Unit else inTransaction { db ->
         val before = person()
         // Of those stored, who this can be. The name says more than the number here too.
         val stored = people("true").filter { it.among(people) == person }
@@ -447,8 +501,11 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
 
     fun progress(path: String): Progress? =
         readableDatabase.rows("SELECT token, read_at, history, error, again FROM progress WHERE path = ?", path) {
-            Progress(getString(0), getLong(1), getInt(2) == 1, getString(3), getInt(4) == 1)
+            Progress(getText(0), getLong(1), getInt(2) == 1, getText(3), getInt(4) == 1)
         }.firstOrNull()
+
+    /** Whether something could not be read, of some [paths]. */
+    fun failed(paths: Collection<String>): Boolean = readableDatabase.rows("SELECT path FROM progress WHERE error IS NOT NULL") { getString(0) }.any { it in paths }
 
     fun save(path: String, progress: Progress) = writableDatabase.execSQL(
         "INSERT OR REPLACE INTO progress VALUES (?, ?, ?, ?, ?, ?)",
@@ -461,16 +518,21 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     /** One value per day and source: steps added up, HRV averaged, otherwise the last value of the day. Not for the heart rate: see [averageHeartRates]. */
     fun days(metric: Metric, since: Long): List<DayValue> {
         if (metric == Metric.STEPS) return StepSums().apply { eachStep(since, ::add) }.days
+        return days(metric, since, names())
+    }
+
+    /** Only of some [sources], by their number. */
+    private fun days(metric: Metric, since: Long, sources: Map<Long, String>): List<DayValue> {
         val value = when (metric) {
             in AT_NIGHT -> "avg(value)"
             else -> "value"
         }
         val shift = shift(metric)
         return readableDatabase.rows(
-            "SELECT (start / 1000 + offset_s + $shift) / 86400 AS day, name, $value, max(start) " +
-                "FROM sample $FROM_SOURCE WHERE type = ? AND start >= ? GROUP BY day, source",
+            "SELECT (start / 1000 + offset_s + $shift) / 86400 AS day, source, $value, max(start) " +
+                "FROM sample WHERE type = ? AND start >= ? AND source IN (${sources.keys.joinToString()}) GROUP BY day, source",
             metric.id, since,
-        ) { DayValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getDouble(2)) }
+        ) { DayValue(LocalDate.ofEpochDay(getLong(0)), sources.getValue(getLong(1)), getDouble(2)) }
     }
 
     /**
@@ -478,26 +540,28 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
      * How often a source measures tell [all] nights, or a value would change once older ones are read.
      */
     fun asleep(metric: Metric, nights: Collection<Night>, since: Long = 0, all: Collection<Night> = nights): List<DayValue> {
-        val asleep = during(metric, nights) { it.sleep }.map { it.first }
-        val inNight = during(metric, all) { listOf(it.start to it.end + 1) }
+        val asleep = during(metric, nights) { it.sleep }
+        val from = nights.minOfOrNull { it.start } ?: Long.MAX_VALUE
+        val until = nights.maxOfOrNull { it.end + 1 } ?: from
+        val others = mutableSetOf<String>()
+        eachDay(metric, if (metric in AT_NIGHT) minOf(from, since) else from, if (metric in AT_NIGHT) Long.MAX_VALUE else until) { _, sources -> others += sources.keys }
+        // Mostly the readings while asleep already tell, and the rest need not be read.
+        others -= often(asleep)
+        if (others.isEmpty()) return asleep.map { it.first }
         // A value for the whole night may stand at its very end.
-        val whole = if (metric in AT_NIGHT) days(metric, since) else during(metric, nights) { night -> night.sessions.map { it.start to it.end + 1 } }.map { it.first }
-        return nightly(asleep, inNight, whole)
+        val whole = if (metric in AT_NIGHT) days(metric, since, names().filterValues { it in others }) else during(metric, nights, others) { night -> night.sessions.map { it.start to it.end + 1 } }.map { it.first }
+        return nightly(asleep.map { it.first }, asleep + during(metric, all, others) { listOf(it.start to it.end + 1) }, whole)
     }
 
-    /** The average in some [stretches] of each night, and how many readings there are. */
-    private fun during(metric: Metric, nights: Collection<Night>, stretches: (Night) -> List<Pair<Long, Long>>): List<Pair<DayValue, Int>> = nights
-        .mapNotNull { night -> stretches(night).joinToString { (start, end) -> "(${night.day.toEpochDay()}, $start, $end)" }.ifEmpty { null } }
-        // SQLite reads a million characters at most, and a night can have a hundred stretches.
-        .chunked(100).flatMap { some ->
-            // CROSS JOIN keeps SQLite to this order: one look into the index per stretch.
-            // DISTINCT, because sessions can overlap.
-            readableDatabase.rows(
-                "WITH night (day, first, last) AS (VALUES ${some.joinToString()}) SELECT day, name, avg(value), count(*) FROM " +
-                    "(SELECT DISTINCT day, start, source, value FROM night CROSS JOIN sample ON type = ? AND start >= first AND start < last) $FROM_SOURCE GROUP BY day, source",
-                metric.id,
-            ) { DayValue(LocalDate.ofEpochDay(getLong(0)), getString(1), getDouble(2)) to getInt(3) }
-        }
+    /** The same from what is stored, [of] some sources or all. Some nights at a time: a device can measure every few seconds for years. */
+    private fun during(metric: Metric, nights: Collection<Night>, of: Set<String>? = null, stretches: (Night) -> List<Pair<Long, Long>>): List<Pair<DayValue, Int>> {
+        val some = nights.filter { stretches(it).isNotEmpty() }
+        // Averages are added up in this order, and another one can round differently.
+        val place = some.withIndex().associate { (i, it) -> it.day to i / 100 }
+        val number = names().values.withIndex().associate { (i, it) -> it to i }
+        return some.groupBy { it.start / (20 * DAY) }.values.flatMap { its -> during(readings(metric, its.minOf { it.start }, its.maxOf { it.end } + 1, of), its, stretches) }
+            .sortedWith(compareBy({ (it, _) -> place[it.day] }, { (it, _) -> it.day }, { (it, _) -> number[it.source] }))
+    }
 
     /** Newest first. Only whole readings: one half says nothing. */
     fun bloodPressure(since: Long): List<BloodPressure> = readableDatabase.rows(
@@ -537,20 +601,47 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     }
 
     /** Workouts since a time, each with its recordings; see [workouts]. */
-    fun workouts(since: Long): List<List<Pair<String, Session>>> = workouts(sessions(SessionType.ACTIVITY, since)) { source, it -> measured(source, it).first().details.size }
+    fun workouts(since: Long): List<List<Pair<String, Session>>> = sessions(SessionType.ACTIVITY, since).let { all ->
+        val details by lazy { details(all) }
+        workouts(all) { source, it -> details[source to it] ?: 0 }
+    }
 
-    /** Every record of steps since a time, with its source. */
+    /** How many details the source of each session measured during it, without reading them. */
+    private fun details(sessions: List<Pair<String, Session>>): Map<Pair<String, Session>, Int> {
+        val ids = names().entries.associate { (id, name) -> name to id }
+        val found = mutableMapOf<Pair<String, Session>, MutableSet<Detail>>()
+        for (some in sessions.chunked(500)) readableDatabase.each(
+            "WITH session (place, source, first, last) AS (VALUES ${some.withIndex().joinToString { (i, it) -> "($i, ${ids.getValue(it.first)}, ${it.second.start}, ${it.second.end})" }}), " +
+                "kind (type) AS (VALUES ${Detail.entries.flatMap { it.metrics }.joinToString { "(${it.id})" }}) SELECT place, type FROM session CROSS JOIN kind " +
+                "WHERE EXISTS (SELECT 1 FROM sample WHERE sample.type = kind.type AND start >= first AND start < last AND end <= last AND sample.source = session.source)",
+        ) { found.getOrPut(some[getInt(0)], ::mutableSetOf) += Detail.of(Metric.entries.first { it.id == getInt(1) }) }
+        return found.mapValues { it.value.size }
+    }
+
+    /** Every record of steps since a time, with its source, in the order in which they begin. */
     fun steps(since: Long): List<Pair<String, Sample>> = buildList { eachStep(since) { source, it -> add(source to it) } }
 
-    private fun eachStep(since: Long, use: (String, Sample) -> Unit) = readableDatabase.each(
-        "SELECT name, start, end, offset_s, value FROM sample $FROM_SOURCE WHERE type = ? AND start >= ? ORDER BY start", Metric.STEPS.id, since,
-    ) { use(getString(0), Sample(Metric.STEPS, getLong(1), getLong(2), getInt(3), getDouble(4))) }
+    private fun eachStep(since: Long, use: (String, Sample) -> Unit) = atOnce {
+        val number = names().values.withIndex().associate { (i, it) -> it to i }
+        // Days share some time if somebody was in another time zone: what begins before the next one can begin is complete.
+        val open = mutableListOf<Pair<String, Sample>>()
+        fun done(before: Long) {
+            val (ready, rest) = open.partition { it.second.start < before }
+            for ((source, it) in ready.sortedWith(compareBy({ it.second.start }, { number[it.first] }))) use(source, it)
+            open.clear()
+            open += rest
+        }
+        eachDay(Metric.STEPS, since) { day, sources ->
+            done(begin(day.toEpochDay()))
+            for ((source, its) in sources) its.readings.mapTo(open) { source to it }
+        }
+        done(Long.MAX_VALUE)
+    }
 
     /** The minute of each day at which a source began to measure the heart rate. A device does so even while nobody walks. */
-    fun begins(since: Long): Map<Pair<LocalDate, String>, Int> = readableDatabase.rows(
-        "SELECT (start / 1000 + offset_s) / 86400 AS day, name, min((start / 1000 + offset_s) % 86400) / 60 FROM sample $FROM_SOURCE WHERE type = ? AND start >= ? GROUP BY day, source",
-        Metric.HEART_RATE.id, since,
-    ) { (LocalDate.ofEpochDay(getLong(0)) to getString(1)) to getInt(2) }.toMap()
+    fun begins(since: Long): Map<Pair<LocalDate, String>, Int> = buildMap {
+        eachHeartRateDay(since) { day, sources -> for ((source, readings) in sources) put(day to source, readings.minOf { Math.floorMod(it.start / 1000 + it.offset, 86_400L) }.toInt() / 60) }
+    }
 
     /** Up to when a source has delivered steps or heart rate since a time. A device measures its heart rate even while nobody walks. */
     fun until(source: String, since: Long): Long? = readableDatabase.rows(
@@ -567,43 +658,135 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     fun heartRate(from: Long, to: Long, by: Comparator<String>): List<Sample> = heartRates(from, to).let { all -> all[all.keys.minWithOrNull(by)] }.orEmpty()
 
     /** The same from each source. */
-    fun heartRates(from: Long, to: Long): Map<String, List<Sample>> = readableDatabase.rows(
-        "SELECT name, start, end, offset_s, value FROM sample $FROM_SOURCE WHERE type = ? AND start >= ? AND start < ? ORDER BY start",
-        Metric.HEART_RATE.id, from, to,
-    ) { getString(0) to Sample(Metric.HEART_RATE, getLong(1), getLong(2), getInt(3), getDouble(4)) }
-        .groupBy({ it.first }, { it.second })
+    fun heartRates(from: Long, to: Long): Map<String, List<Sample>> = readings(Metric.HEART_RATE, from, to)
+
+    /** All of a metric in [PACKABLE] during a time per source, in the order in which they begin. [of]: only of these sources. */
+    private fun readings(metric: Metric, from: Long, to: Long = Long.MAX_VALUE, of: Set<String>? = null): Map<String, List<Sample>> {
+        val all = mutableMapOf<String, MutableList<Sample>>()
+        eachDay(metric, from, to) { _, sources -> for ((source, its) in sources) if (of == null || source in of) all.getOrPut(source, ::mutableListOf) += its.readings }
+        // Days can share some time if somebody was in another time zone.
+        for (its in all.values) its.sortBy { it.start }
+        return all
+    }
 
     /** The average heart rate per day and source; see [heartRateOfDay]. */
-    fun averageHeartRates(since: Long, today: LocalDate): List<DayValue> =
-        buildList { eachHeartRateDay(since) { day, sources -> for ((source, readings) in sources) heartRateOfDay(day, readings, today)?.let { add(DayValue(day, source, it)) } } }
+    fun averageHeartRates(since: Long, today: LocalDate): List<DayValue> = buildList {
+        eachDay(Metric.HEART_RATE, since) { day, sources ->
+            for ((source, its) in sources) (if (its.average != null && day < today) its.average.value else heartRateOfDay(day, its.readings, today))?.let { add(DayValue(day, source, it)) }
+        }
+    }
 
     /** The readings of each day per source, one day after the other: years of them do not fit into memory. */
-    fun eachHeartRateDay(since: Long, use: (LocalDate, Map<String, List<Sample>>) -> Unit) {
-        val names = readableDatabase.rows("SELECT id, name FROM source WHERE $SHOWN") { getLong(0) to getString(1) }.toMap()
-        val open = sortedMapOf<LocalDate, MutableMap<String, MutableList<Sample>>>()
-        readableDatabase.each("SELECT source, start, end, offset_s, value FROM sample WHERE type = ? AND start >= ? ORDER BY start", Metric.HEART_RATE.id, since) {
-            val reading = Sample(Metric.HEART_RATE, getLong(1), getLong(2), getInt(3), getDouble(4))
-            val source = names[getLong(0)]
+    fun eachHeartRateDay(since: Long, use: (LocalDate, Map<String, List<Sample>>) -> Unit) = eachDay(Metric.HEART_RATE, since) { day, sources -> use(day, sources.mapValues { it.value.readings }) }
+
+    /** What a source measured on a day, at least one reading. [average]: known already, which can also be that there is none. */
+    private class OfDay(readings: Lazy<List<Sample>>, val average: Average? = null) {
+        val readings by readings
+
+        class Average(val value: Double?)
+    }
+
+    /** All of a metric in [PACKABLE] from a time on, and before another. Days that are over are packed, the others are read one by one; see [pack]. */
+    private fun eachDay(metric: Metric, since: Long, to: Long = Long.MAX_VALUE, use: (LocalDate, Map<String, OfDay>) -> Unit) = atOnce {
+        val names = names()
+        val until = packedUntil(metric)
+        var day = 0L
+        // With the time of their first reading, which gives the order.
+        val sources = mutableListOf<Triple<Long, String, OfDay>>()
+        fun done() {
+            if (sources.isNotEmpty()) use(LocalDate.ofEpochDay(day), sources.sortedBy { it.first }.associate { it.second to it.third })
+            sources.clear()
+        }
+        readableDatabase.each(
+            "SELECT day, source, first, last, average, readings FROM packed WHERE type = ? AND day >= ? AND day <= ? ORDER BY day", metric.id, earliest(since), latest(to),
+        ) {
+            val name = names[getLong(1)]
+            if (name == null || getLong(3) < since || getLong(2) >= to) return@each
+            if (getLong(0) != day) done()
+            day = getLong(0)
+            val bytes = getBlob(5)
+            if (getLong(2) >= since && getLong(3) < to) {
+                sources += Triple(getLong(2), name, OfDay(lazy { unpacked(metric, bytes) }, OfDay.Average(if (isNull(4)) null else getDouble(4))))
+            } else {
+                // Of a part of the day there can be none at all, although it has some before and after.
+                val part = unpacked(metric, bytes).filter { it.start in since until to }
+                if (part.isNotEmpty()) sources += Triple(part.first().start, name, OfDay(lazyOf(part)))
+            }
+        }
+        done()
+        readableDatabase.eachUnpacked(metric, maxOf(since, begin(until)), to) { on, all ->
+            if (on.toEpochDay() >= until) all.mapNotNull { (id, readings) -> names[id]?.let { it to OfDay(lazyOf(readings)) } }.toMap().takeIf { it.isNotEmpty() }?.let { use(on, it) }
+        }
+    }
+
+    /** The same from the single values, per number of the source. */
+    private fun SQLiteDatabase.eachUnpacked(metric: Metric, since: Long, to: Long, use: (LocalDate, Map<Long, List<Sample>>) -> Unit) {
+        val open = sortedMapOf<LocalDate, MutableMap<Long, MutableList<Sample>>>()
+        each("SELECT source, start, end, offset_s, value FROM sample WHERE type = ? AND start >= ? AND start < ? ORDER BY start", metric.id, since, to) {
+            val reading = Sample(metric, getLong(1), getLong(2), getInt(3), getDouble(4))
             // A day is over once it is over in every time zone: a source can have been in another one.
-            while (open.isNotEmpty() && reading.start >= (open.firstKey().toEpochDay() + 1) * 24 * HOUR + 12 * HOUR) open.pollFirstEntry()!!.let { (day, sources) -> use(day, sources) }
-            if (source != null) open.getOrPut(dayOf(reading.start, reading.offset), ::mutableMapOf).getOrPut(source, ::mutableListOf) += reading
+            while (open.isNotEmpty() && reading.start >= (open.firstKey().toEpochDay() + 1) * DAY + ZONES * HOUR) open.pollFirstEntry()!!.let { (day, sources) -> use(day, sources) }
+            open.getOrPut(dayOf(reading.start, reading.offset), ::mutableMapOf).getOrPut(getLong(0), ::mutableListOf) += reading
         }
         open.forEach(use)
     }
 
+    /** The first day whose values are not packed yet, far in the past if none are. */
+    private fun packedUntil(metric: Metric): Long = readableDatabase.rows("SELECT day FROM packed_until WHERE type = ?", metric.id) { getLong(0) }.firstOrNull() ?: NEVER
+
+    /** Whether all but the last weeks before [today] is packed, so that years are read in a moment. */
+    fun packed(today: LocalDate) = PACKABLE.all { packedUntil(it) > today.toEpochDay() - 30 }
+
+    /**
+     * Packs the days before [today], which hardly change any more: a day in one row is read much faster than a thousand
+     * values. They stay as they are as well. A few weeks at a time, so that nothing else has to wait long.
+     */
+    fun pack(today: LocalDate) {
+        for (metric in PACKABLE) {
+            do { val more = inTransaction(counts = false) { it.pack(metric, today.toEpochDay()) } } while (more)
+        }
+    }
+
+    /** Whether there is more. */
+    private fun SQLiteDatabase.pack(metric: Metric, today: Long): Boolean {
+        val until = packedUntil(metric)
+        if (until >= today) return false
+        val next = rows("SELECT start FROM sample WHERE type = ? AND start >= ? ORDER BY start LIMIT 1", metric.id, begin(until)) { getLong(0) }.firstOrNull() ?: Long.MAX_VALUE
+        // Nothing to pack in between.
+        val from = maxOf(until, earliest(next)).coerceAtMost(today)
+        val end = minOf(from + 20, today)
+        eachUnpacked(metric, begin(from), latestEnd(end)) { day, sources ->
+            if (day.toEpochDay() in from until end) for ((source, readings) in sources) execSQL(
+                "INSERT INTO packed (type, day, source, first, last, newest, count, average, readings) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                // The day after stands for any on which it is over.
+                arrayOf<Any?>(
+                    metric.id, day.toEpochDay(), source, readings.first().start, readings.last().start, readings.maxOf { it.end }, readings.size,
+                    if (metric == Metric.HEART_RATE) heartRateOfDay(day, readings, day.plusDays(1)) else null, readings.packed(),
+                ),
+            )
+        }
+        execSQL("INSERT OR REPLACE INTO packed_until VALUES (?, ?)", arrayOf<Any>(metric.id, end))
+        return end < today
+    }
+
+    /** All sources that are shown, by their number. */
+    private fun names(): Map<Long, String> = readableDatabase.rows("SELECT id, name FROM source WHERE $SHOWN ORDER BY id") { getLong(0) to getString(1) }.toMap()
+
     /** Which source counts for each type: the one with values on the most days since a time. */
     fun order(since: Long): Order {
+        val today = LocalDate.now()
+        fun days(metric: Metric) = mutableMapOf<String, Int>().apply { eachDay(metric, since) { day, sources -> if (day <= today) for (source in sources.keys) merge(source, 1, Int::plus) } }
         fun days(table: String, type: Int, time: String, shift: Long = 0) = readableDatabase.rows(
             // Not the coming night, which begins at 18:00.
             "SELECT name, count(DISTINCT ($time / 1000 + offset_s + $shift) / 86400) FROM $table $FROM_SOURCE " +
                 "WHERE type = ? AND $time >= ? AND ($time / 1000 + offset_s + $shift) / 86400 <= ? GROUP BY source",
-            type, since - shift * 1000, LocalDate.now().toEpochDay(),
+            type, since - shift * 1000, today.toEpochDay(),
         ) { getString(0) to getInt(1) }.toMap()
         val nights = sessions(SessionType.SLEEP, since).groupBy { it.first }.mapValues { (_, own) -> Night.of(own).size }
         // First also on days before that time, even if it has nothing newer.
         val scales = readableDatabase.rows("SELECT name FROM source WHERE name LIKE '$OPEN_SCALE%' AND $SHOWN") { getString(0) to 0 }.toMap()
         return Order.automatic(
-            Order.METRICS.associate { Sheet.typeOf(it) to (if (it in BODY) scales else emptyMap()) + days("sample", it.id, "start", shift(it)) } +
+            Order.METRICS.associate { Sheet.typeOf(it) to (if (it in BODY) scales else emptyMap()) + if (it in PACKABLE && it !in AT_NIGHT) days(it) else days("sample", it.id, "start", shift(it)) } +
                 Order.SESSIONS.associate { Sheet.typeOf(it) to if (it == SessionType.SLEEP) nights else days("session", it.id, "start") },
         )
     }
@@ -633,7 +816,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     }
 
     private fun ids(from: (String) -> Boolean): String =
-        readableDatabase.rows("SELECT id, name FROM source WHERE $SHOWN") { getLong(0) to getString(1) }.filter { from(it.second) }.joinToString { "${it.first}" }
+        names().filterValues(from).keys.joinToString()
 
     // The index is in the order of time, so both look only at the beginning or the end of years of values.
     private fun oldest(table: String, type: Int, ids: String): Long? =
@@ -642,6 +825,8 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     private fun newest(table: String, type: Int, ids: String): Long? =
         readableDatabase.rows("SELECT end FROM $table WHERE type = ? AND source IN ($ids) ORDER BY start DESC LIMIT 1", type) { getLong(0) }.firstOrNull()
 
+    fun has(metric: Metric): Boolean = oldest("sample", metric.id, ids { true }) != null
+
     /** All that have values of a type. */
     fun sources(metric: Metric): List<String> = sources("sample", metric.id)
 
@@ -649,7 +834,14 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
 
     private fun sources(table: String, type: Int) = readableDatabase.rows("SELECT name FROM source WHERE $SHOWN AND id IN (SELECT DISTINCT source FROM $table WHERE type = ?)", type) { getString(0) }
 
-    fun delivered(metric: Metric): List<Delivered> = delivered("sample", metric.id)
+    fun delivered(metric: Metric): List<Delivered> = if (metric !in PACKABLE) delivered("sample", metric.id) else atOnce {
+        val names = names()
+        val until = packedUntil(metric)
+        fun of(sql: String, vararg values: Any) = readableDatabase.rows(sql, metric.id, *values) { names[getLong(0)]?.let { Delivered(it, getInt(1), getLong(2)) } }.filterNotNull()
+        val packed = of("SELECT source, sum(count), max(newest) FROM packed WHERE type = ? GROUP BY source")
+        val others = of("SELECT source, count(*), max(end) FROM sample WHERE type = ? AND start >= ? AND start / 1000 + offset_s >= ? GROUP BY source", begin(until), until * 86_400)
+        (packed + others).groupBy { it.source }.map { (source, all) -> Delivered(source, all.sumOf { it.count }, all.maxOf { it.newest }) }.sortedByDescending { it.newest }
+    }
 
     fun delivered(type: SessionType): List<Delivered> = delivered("session", type.id)
 
@@ -658,7 +850,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     ) { Delivered(getString(0), getInt(1), getLong(2)) }
 
     /** Everything has to be sent, because the copy starts from nothing or may have missed something, also that values were deleted. */
-    fun sendAll() = inTransaction { db ->
+    fun sendAll() = inTransaction(counts = false) { db ->
         db.execSQL("INSERT OR REPLACE INTO waiting (kind, type, source, day) SELECT kind, type, source, day FROM sent")
         db.execSQL("DELETE FROM sent")
         for ((table, kind) in TABLES) db.execSQL("INSERT OR REPLACE INTO waiting (kind, type, source, day) SELECT DISTINCT $kind, type, name, start / $DAY FROM $table $FROM_SOURCE")
@@ -695,7 +887,7 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
     }
 
     /** What the mailbox has taken. A sheet that changed meanwhile stays on the list. */
-    fun sent(sheets: List<Waiting>) = inTransaction { db ->
+    fun sent(sheets: List<Waiting>) = inTransaction(counts = false) { db ->
         for (it in sheets) {
             db.execSQL("INSERT OR REPLACE INTO sent VALUES (?, ?, ?, ?, ?)", arrayOf<Any>(it.kind, it.type, it.sheet.source, it.sheet.day, hash(it.sheet.json())))
             done(it)
@@ -764,25 +956,62 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
             rows("SELECT last_insert_rowid()") { getLong(0) }.single()
         }
 
-    private fun <T> SQLiteDatabase.rows(sql: String, vararg values: Any, row: Cursor.() -> T): List<T> = buildList { each(sql, *values) { add(row()) } }
+    private fun <T> SQLiteDatabase.rows(sql: String, vararg values: Any, row: Row.() -> T): List<T> = buildList { each(sql, *values) { add(row()) } }
 
-    private fun SQLiteDatabase.each(sql: String, vararg values: Any, row: Cursor.() -> Unit) =
-        rawQueryWithFactory({ _, driver, table, query ->
-            // rawQuery binds everything as text, which does not match numbers in expressions.
-            values.forEachIndexed { i, it -> if (it is Number) query.bindLong(i + 1, it.toLong()) else query.bindString(i + 1, it.toString()) }
-            android.database.sqlite.SQLiteCursor(driver, table, query)
-        }, sql, null, "").use { cursor -> while (cursor.moveToNext()) cursor.row() }
+    /** The columns of a row. */
+    private class Row(private val query: SQLiteRawStatement) {
+        fun getLong(column: Int) = query.getColumnLong(column)
+        fun getInt(column: Int) = query.getColumnInt(column)
+        fun getDouble(column: Int) = query.getColumnDouble(column)
+        fun getText(column: Int): String? = query.getColumnText(column)
+        fun getString(column: Int): String = getText(column)!!
+        fun getBlob(column: Int): ByteArray = query.getColumnBlob(column)!!
+        fun isNull(column: Int) = query.getColumnType(column) == SQLiteRawStatement.SQLITE_DATA_TYPE_NULL
+    }
+
+    /** Row by row, without the copies and the looking back of a cursor: that is several times as fast. It needs a transaction. */
+    private fun SQLiteDatabase.each(sql: String, vararg values: Any, row: Row.() -> Unit) {
+        fun read() = createRawStatement(sql).use { query ->
+            values.forEachIndexed { i, it -> if (it is Number) query.bindLong(i + 1, it.toLong()) else query.bindText(i + 1, it.toString()) }
+            val its = Row(query)
+            while (query.step()) its.row()
+        }
+        if (inTransaction()) read() else atOnce(::read)
+    }
+
+    /** All that is read meanwhile is from the same moment, whatever is stored at the same time. */
+    fun <T> atOnce(read: () -> T): T = readableDatabase.atOnce(read)
+
+    private fun <T> SQLiteDatabase.atOnce(read: () -> T): T {
+        if (inTransaction()) return read()
+        beginTransactionReadOnly()
+        try {
+            return read().also { setTransactionSuccessful() }
+        } finally {
+            endTransaction()
+        }
+    }
 
     /** Everything that is stored meanwhile counts as a whole or not at all. */
     fun together(work: () -> Unit) = inTransaction { work() }
 
-    private fun <T> inTransaction(work: (SQLiteDatabase) -> T): T {
+    /** [counts]: whether it may change what the screens show. */
+    private fun <T> inTransaction(counts: Boolean = true, work: (SQLiteDatabase) -> T): T {
         val db = writableDatabase
+        val whole = !db.inTransaction()
         db.beginTransaction()
+        var counted = false
         try {
-            return work(db).also { db.setTransactionSuccessful() }
+            return work(db).also {
+                if (counts) changed = true
+                counted = whole && changed
+                db.setTransactionSuccessful()
+            }
         } finally {
+            if (whole) changed = false
             db.endTransaction()
+            // Only now others see it.
+            if (counted) versions.incrementAndGet()
         }
     }
 
@@ -830,7 +1059,37 @@ class Store(context: Context, name: String? = "health.db") : SQLiteOpenHelper(co
         fun sportName(start: Long) = "${Metric.SPORT.id} at $start"
 
         const val DAY = 24 * HOUR
+
+        /** A record with more samples is not compared with what is stored. */
+        const val FEW = 10
+
+        /** What has so many values that a day of them is packed into one row. */
+        val PACKABLE = listOf(Metric.STEPS, Metric.HEART_RATE, Metric.HRV, Metric.HRV_SDNN, Metric.RESPIRATORY_RATE, Metric.OXYGEN_SATURATION, Metric.SKIN_TEMPERATURE)
+
+        // Before everything, as a day.
+        const val NEVER = -100_000_000L
+
+        /** A time zone can be so many hours behind or ahead. */
+        const val ZONES = 18
+
+        /** The first day on which it can be this time anywhere, and the last one. */
+        fun earliest(time: Long) = Math.floorDiv(time - ZONES * HOUR, DAY)
+        fun latest(time: Long) = if (time == Long.MAX_VALUE) time else Math.floorDiv(time + ZONES * HOUR, DAY)
+
+        /** When a day begins where it begins first, and when it ends where it ends last. */
+        fun begin(day: Long) = day * DAY - ZONES * HOUR
+        fun latestEnd(day: Long) = day * DAY + ZONES * HOUR
         val TABLES = listOf("sample" to 0, "session" to 1)
+
+        /** Days that are over, packed by [pack]: only to read them fast. All of it can be worked out again from sample. */
+        const val PACKED = """
+            CREATE TABLE packed (
+              type INTEGER NOT NULL, day INTEGER NOT NULL, source INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL,
+              newest INTEGER NOT NULL, count INTEGER NOT NULL, average REAL, readings BLOB NOT NULL,
+              PRIMARY KEY (type, day, source)
+            );
+            CREATE TABLE packed_until (type INTEGER PRIMARY KEY, day INTEGER NOT NULL)
+        """
 
         /** For the encrypted copy: days that changed, and a hash of what was sent. docs/sync.md. */
         const val OUTGOING = """

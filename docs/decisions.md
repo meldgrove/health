@@ -120,6 +120,9 @@
 - **Older values are read only when somebody looks at them.** The app reads the last two years, a year and the
   one before it, and the rest once a page needs it, until the app is closed. Effort is worked out only for the last
   6 months, because that reads every heart rate value.
+- **Days that are over are also stored packed,** one row per type, day and source. Two years of heart rate are
+  more than a million rows, and reading them took most of the time at the start. Averages per day would be
+  smaller, but effort, zones and the values of the night need the readings. It takes about a tenth more space.
 - **All years have a point per month and mark where the device changed.** They have no usual range and no
   change, because most of them come from more than one device. In a month with two devices the one with more days stands for it.
 - **Four pages and "+" at the bottom.** Today is the look in the morning, Journal is what the person

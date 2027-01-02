@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -59,6 +60,8 @@ import io.github.meldgrove.health.core.ZEPP
 import io.github.meldgrove.health.core.sourceText
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class Tab(val title: String, val sign: Sign) { TODAY("Today", Sign.SUN), JOURNAL("Journal", Sign.BOOK), INSIGHTS("Insights", Sign.CHART), DATA("Data", Sign.GRID) }
 
@@ -255,14 +258,16 @@ class MainActivity : ComponentActivity() {
     /** Why there is nothing to see. Null when all is well. */
     @Composable
     private fun notice(data: Snapshot): Notice? {
-        app.changes.collectAsState().value
-        val allowed = HealthConnect.Type.entries.count { app.healthConnect.allowed(it.permission) }
+        val change = app.changes.collectAsState().value
+        val types = HealthConnect.Type.entries.filter { app.healthConnect.allowed(it.permission) }.map { it.name }
+        val allowed = types.size
+        val failed by produceState(false, change) { value = withContext(Dispatchers.IO) { app.store.failed(types) } }
         fun sources(text: String, button: String = "Choose sources") = Notice(text, button, SOURCES)
         return when {
             data.empty && app.reading && allowed > 0 -> sources("Reading your data for the first time. This can take a few minutes.")
             data.empty && allowed == 0 -> sources("Health shows sleep, heart rate, steps, weight and activities from your other apps in one place. Choose what it may read, or type in your own measurements with +.")
             data.empty -> sources("No data yet. The apps that measure have to write to Health Connect first. Your own measurements you can type in with +.")
-            HealthConnect.Type.entries.any { app.healthConnect.allowed(it.permission) && app.store.progress(it.name)?.error != null } -> sources("Some data could not be read.", "Open sources")
+            failed -> sources("Some data could not be read.", "Open sources")
             else -> app.sync.state?.error?.let { Notice(it, "Open encrypted copy", COPY) }
         }
     }
